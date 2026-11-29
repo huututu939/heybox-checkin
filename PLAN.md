@@ -49,7 +49,7 @@
 - 自检补「自启动 / 后台清理」条目：`CheckItem` 加 `verifiable`，ROM 探测不到的项用「!」显示、只给行动建议，自检文本以「·」标记。
 - 工程收尾：SettingsScreen 拆出 `SettingsWidgets.kt`（行组件/图标/自检与权限对话框），五个 UI 文件的 import 全部清到实际使用；`AutoPlan` 收拢 `(scheduled, nextAt, startHour, endHour)` 数据团；`CheckInService` 通知后顺手刷备份。
 - 平台跟进：compileSdk 37 + `compileSdkMinor = 1`（AGP 9 的 minor DSL）、BOM 2026.11.01（Compose 1.13，解掉 Dependabot PR #1）、targetSdk 36；R8 release 重验通过。
-- 上一轮遗留：v1.9.0 的图标与依赖已随 v1.9.0 发布，单色剪影主题图标的染色仍待 Android 13+ 真机确认。
+- 上一轮遗留：v1.9.0 的图标单色剪影已随 v1.10.0 在真机确认染色正常，2026-11-29 使用者验证 v1.10.0 无误。
 
 ## 本轮（v1.9.0）落地
 
