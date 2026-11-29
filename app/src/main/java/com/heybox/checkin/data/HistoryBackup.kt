@@ -23,6 +23,17 @@ object HistoryBackup {
     private const val FILE_NAME = "盒签备份.json"
 
     fun write(context: Context, history: List<RunRecord>) {
+        val store = SessionStore(context)
+        // 没内容可写时不碰备份文件：重装/清数据后第一次定时跑（多半还没登录），
+        // 空历史会把设备里的完整备份抹成 0 条，恢复提示就成了空话。
+        if (history.isEmpty()) return
+        // 历史数据损坏待恢复时也别写：现在的 1 条会把长备份压掉
+        if (store.historyCorrupted()) return
+        // 本机比备份还少，多半是还没导入恢复：没点过「不用恢复」前不许把长备份压短
+        if (!store.backupPrompted()) {
+            val existing = findBackup(context)
+            if (existing != null && existing.size > history.size) return
+        }
         val text = historyJson(history)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

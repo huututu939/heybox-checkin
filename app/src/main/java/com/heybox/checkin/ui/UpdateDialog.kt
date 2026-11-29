@@ -98,6 +98,7 @@ internal fun UpdateDialog(
             runCatching {
                 ApkInstaller.download(
                     context = context,
+                    tag = info.tag,
                     apkUrl = url,
                     shaUrl = info.shaUrl,
                     onSource = { line -> scope.launch { source = UpdateSources.label(line) } },

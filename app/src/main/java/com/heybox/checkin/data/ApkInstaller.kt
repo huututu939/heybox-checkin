@@ -31,6 +31,7 @@ object ApkInstaller {
     private const val MIME = "application/vnd.android.package-archive"
     private const val APK_NAME = "heybox-update.apk"
     private const val UA = "heybox-checkin"
+    private const val CACHE_PREFS = "apk_cache"
 
     /** 8.0 起「安装未知应用」是逐应用开关，没开的话连安装器都调不起来。 */
     fun canInstall(context: Context): Boolean =
@@ -40,21 +41,25 @@ object ApkInstaller {
     fun requestPermission(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         runCatching {
+            // 跳系统授权页不算「用户离开」：最近任务隐藏开着时任务被结束，授权回来流程就断了
+            com.heybox.checkin.ui.MainActivity.skipHideOnLeave = true
             context.startActivity(
                 Intent(
                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                     Uri.parse("package:${context.packageName}"),
                 ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
-        }
+        }.onFailure { com.heybox.checkin.ui.MainActivity.skipHideOnLeave = false }
     }
 
     /**
      * 先并发探一遍所有线路，再按首字节延迟从快到慢依次试，哪条能下完就用哪条。
      * [onSource] 回报当前地址（界面显示成线路名），[onProgress] 传 null 表示总长度未知。
+     * 成功后把实测 SHA-256 记进缓存元数据，[cachedApk] 复用前会重新核对。
      */
     suspend fun download(
         context: Context,
+        tag: String,
         apkUrl: String,
         shaUrl: String? = null,
         onSource: (String) -> Unit,
@@ -73,14 +78,24 @@ object ApkInstaller {
             val result = runCatching {
                 withContext(Dispatchers.IO) {
                     val file = fetch(context, url, onProgress)
-                    if (expected != null) require(file.sha256() == expected) { "校验和不一致" }
-                    file
+                    val actual = file.sha256()
+                    if (expected != null) require(actual == expected) { "校验和不一致" }
+                    actual to file
                 }
             }
-            result.getOrNull()?.let { return it }
-            lastError = result.exceptionOrNull() ?: lastError
+            val (sha, file) = result.getOrNull() ?: run {
+                lastError = result.exceptionOrNull() ?: lastError
+                continue
+            }
+            rememberSha(context, tag, sha)
+            return file
         }
         throw lastError ?: IllegalStateException("没有可用的下载线路")
+    }
+
+    private fun rememberSha(context: Context, tag: String, sha: String) {
+        context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+            .edit().putString(tag, sha).apply()
     }
 
     /** Release 里那个 `.sha256` 小文件，走同样的线路，取第一条能拿到的。 */
@@ -193,6 +208,10 @@ object ApkInstaller {
             require(target.looksLikeApk()) { "下载到的文件不是 APK" }
             onProgress(1f)
             return target
+        } catch (e: Throwable) {
+            // 失败的残留文件会被 cachedApk 当成已下载的包复用，必须删干净
+            target.delete()
+            throw e
         } finally {
             conn.disconnect()
         }
@@ -205,11 +224,22 @@ object ApkInstaller {
 
     /**
      * 之前已经下好的包（比如权限没给、App 被系统重建过），版本对得上就直接复用，
-     * 不用再下一遍 8 MB。
+     * 不用再下一遍 8 MB。缓存绑定 tag + 下载时实测的 SHA-256：哈希对不上
+     * （镜像给过坏包、或被别的东西写坏）就删掉重下，绝不把存疑的包交给安装器。
      */
     fun cachedApk(context: Context, tag: String): File? {
         val file = File(File(context.cacheDir, "updates"), APK_NAME)
+        val sha = context.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+            .getString(tag, null)
+        if (sha == null) {
+            file.delete()
+            return null
+        }
         if (!file.exists() || file.length() < 1_000_000L) return null
+        if (runCatching { file.sha256() }.getOrNull() != sha) {
+            file.delete()
+            return null
+        }
         val expected = tag.trim().removePrefix("v")
         val version = runCatching {
             context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)?.versionName
@@ -224,7 +254,11 @@ object ApkInstaller {
             setDataAndType(uri, MIME)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(intent)
+        // 安装器在另一个进程；同 requestPermission，别让「最近任务隐藏」把流程切断
+        runCatching {
+            com.heybox.checkin.ui.MainActivity.skipHideOnLeave = true
+            context.startActivity(intent)
+        }.onFailure { com.heybox.checkin.ui.MainActivity.skipHideOnLeave = false }
     }
 
     /** 包必须和当前应用同签名，否则系统安装器也会拒，先在这里给出人话错误。 */

@@ -18,6 +18,12 @@ class CheckInReceiver : BroadcastReceiver() {
         if (!store.scheduledEnabled()) return
         // 凭据被清掉（退出登录 / 重登中）时不要空跑一次再报失败；等重新登录后首页重排。
         if (!store.hasCredentials()) return
+        // 登录已过期：再跑也是每天一条过期通知 + 一次无效请求。重排到明天维持周期，
+        // 用户重新登录后首页会立刻按新时刻排。
+        if (store.sessionExpired()) {
+            Scheduler.scheduleNext(context, skipToday = true)
+            return
+        }
 
         try {
             // 长流程（几十秒到两分钟）必须靠前台服务承载；在接收器里硬跑会被系统按 ANR 掐断。

@@ -15,9 +15,6 @@ import kotlinx.coroutines.withContext
  */
 class LoginFlow(private val context: Context, private val store: SessionStore) {
 
-    private var pending: HeyboxConfig? = null
-    private var pendingPhone: String? = null
-
     suspend fun requestCode(rawPhone: String): String = withContext(Dispatchers.IO) {
         val phone = LoginApi.normalizePhone(rawPhone)
         val token = store.load()?.session?.tokenId?.takeIf { TOKEN_PATTERN.matches(it) }
@@ -62,6 +59,11 @@ class LoginFlow(private val context: Context, private val store: SessionStore) {
     }
 
     private companion object {
+        // 发码到验证之间要跨 Activity 重建（旋屏、跳去短信 App 取码再回来）：
+        // 状态挂类级，跟进程走；verify 成功或 cancel 时清掉
+        var pending: HeyboxConfig? = null
+        var pendingPhone: String? = null
+
         val TOKEN_PATTERN = Regex("^B[A-Za-z0-9+/=_-]{88}$")
     }
 }

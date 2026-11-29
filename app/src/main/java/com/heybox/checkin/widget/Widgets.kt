@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 import com.heybox.checkin.R
+import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.signStreak
 import com.heybox.checkin.ui.MainActivity
@@ -22,6 +23,8 @@ object Widgets {
 
     fun refresh(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
+        // 历史只读一次：每个组件实例各解析一遍 365 条 JSON 是纯浪费
+        val history = SessionStore(context).history()
         val targets = listOf(
             Widget4x1Provider::class.java to R.layout.widget_4x1,
             Widget2x2Provider::class.java to R.layout.widget_2x2,
@@ -29,25 +32,24 @@ object Widgets {
         for ((provider, layout) in targets) {
             val ids = manager.getAppWidgetIds(ComponentName(context, provider))
             if (ids.isEmpty()) continue
-            for (id in ids) manager.updateAppWidget(id, build(context, layout))
+            val views = build(context, layout, history)
+            for (id in ids) manager.updateAppWidget(id, views)
         }
     }
 
-    fun build(context: Context, layout: Int): RemoteViews {
-        val data = read(context)
+    fun build(context: Context, layout: Int, history: List<RunRecord> = SessionStore(context).history()): RemoteViews {
+        val data = read(context, history)
         val views = RemoteViews(context.packageName, layout)
         if (layout == R.layout.widget_4x1) {
-            views.setTextViewText(R.id.widget_status, data.line)
+            views.setTextViewText(R.id.widget_status, data.status)
+            views.setTextViewText(R.id.widget_schedule, data.schedule)
+            if (data.tone != WidgetTone.NORMAL) {
+                views.setTextColor(R.id.widget_status, toneColor(data.tone))
+            }
         } else {
             views.setTextViewText(R.id.widget_badge, data.badge)
             if (data.tone != WidgetTone.NORMAL) {
-                // setTextColor 只收死值，host 端不会跟深色模式重解析资源；
-                // 挑了明暗两种桌面上都可读的中明度颜色
-                views.setTextColor(R.id.widget_badge, when (data.tone) {
-                    WidgetTone.GOOD -> 0xFF2E7D52.toInt()
-                    WidgetTone.BAD -> 0xFFC2473F.toInt()
-                    WidgetTone.NORMAL -> 0
-                })
+                views.setTextColor(R.id.widget_badge, toneColor(data.tone))
             }
             views.setTextViewText(R.id.widget_delta, data.delta)
             views.setTextViewText(R.id.widget_next, data.next)
@@ -63,7 +65,13 @@ object Widgets {
         return views
     }
 
-    private fun read(context: Context): WidgetData {
+    private fun toneColor(tone: WidgetTone): Int = when (tone) {
+        WidgetTone.GOOD -> 0xFF2E7D52.toInt()
+        WidgetTone.BAD -> 0xFFC2473F.toInt()
+        WidgetTone.NORMAL -> 0
+    }
+
+    private fun read(context: Context, history: List<RunRecord>): WidgetData {
         val prefs = context.getSharedPreferences(SessionStore.PREFS_NAME, Context.MODE_PRIVATE)
         val raw = prefs.getString(SessionStore.KEY_RUN_RECORD, null)
         val record = runCatching { raw?.let { JSONObject(it) } }.getOrNull()
@@ -79,7 +87,7 @@ object Widgets {
             now = System.currentTimeMillis(),
             loginRequired = !hasLogin || expired,
             enabledShares = enabledShares,
-            streak = signStreak(SessionStore(context).history()),
+            streak = signStreak(history),
         )
     }
 

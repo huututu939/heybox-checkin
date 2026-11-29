@@ -22,9 +22,23 @@ internal fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         .onFailure {
             MainActivity.skipHideOnLeave = false
-            Toast.makeText(context, "没有可打开链接的应用", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
         }
 }
+
+/**
+ * 跳去系统的界面（设置页 / 文件选择器 / 分享面板 / 安装器）。
+ * 「最近任务隐藏」开启时，离开瞬间任务可能被结束掉，授权页、导入回调和下载流程都会断——
+ * 所以所有离开入口都要置位 skipHideOnLeave，回来 onResume 会自动复位。
+ */
+internal fun startActivityKept(context: Context, intent: Intent): Boolean =
+    runCatching {
+        MainActivity.skipHideOnLeave = true
+        context.startActivity(intent)
+        true
+    }.onFailure {
+        MainActivity.skipHideOnLeave = false
+    }.isSuccess
 
 internal fun formatTime(millis: Long): String =
     SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(millis))

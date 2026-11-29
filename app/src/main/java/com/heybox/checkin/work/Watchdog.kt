@@ -119,10 +119,15 @@ object Watchdog {
     /** 看门狗该做什么：正常补签 / 当晚补签 / 什么都不做。 */
     private enum class Decision { NONE, CATCH_UP, LATE_RETRY }
 
-    private fun decide(context: Context, now: Long): Decision = when {
-        shouldRun(context, now) -> Decision.CATCH_UP
-        shouldLateRetry(context, now) -> Decision.LATE_RETRY
-        else -> Decision.NONE
+    private fun decide(context: Context, now: Long): Decision {
+        // 服务正在跑的那次自己会排下一次；此刻再补只会白扣一次补签预算，
+        // 拉起服务也会撞 RunLock 直接退出
+        if (RunLock.isBusy()) return Decision.NONE
+        return when {
+            shouldRun(context, now) -> Decision.CATCH_UP
+            shouldLateRetry(context, now) -> Decision.LATE_RETRY
+            else -> Decision.NONE
+        }
     }
 
     private fun start(context: Context): Boolean = runCatching {
@@ -136,6 +141,8 @@ object Watchdog {
     private fun shouldRun(context: Context, now: Long): Boolean {
         val store = SessionStore(context)
         if (!store.scheduledEnabled() || !store.hasCredentials()) return false
+        // 登录过期时补签也是空跑：等用户重新登录（首页会重排）
+        if (store.sessionExpired()) return false
         val record = store.loadRun()?.takeIf { Scheduler.isSameLocalDay(it.at, now) }
         return shouldCatchUp(
             now = now,
@@ -149,6 +156,7 @@ object Watchdog {
     private fun shouldLateRetry(context: Context, now: Long): Boolean {
         val store = SessionStore(context)
         if (!store.scheduledEnabled() || !store.hasCredentials()) return false
+        if (store.sessionExpired()) return false
         val next = store.nextTrigger()
         return shouldLateRetry(
             now = now,

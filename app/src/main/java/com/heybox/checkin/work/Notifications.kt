@@ -73,6 +73,9 @@ object Notifications {
         streak: Int = 0,
         kind: FailureKind? = null,
     ) {
+        // 通道多半已在进程启动时建好，但第一次闹钟就可能走到这里（服务还没 onCreate）；
+        // 向不存在的通道发通知在 Android 8+ 会被静默丢弃，最需要提醒的失败场景反而没声
+        ensureChannel(context)
         val session = kind == FailureKind.SESSION
         val warn = !success && !session && streak >= 2
         val manager = context.getSystemService(NotificationManager::class.java)

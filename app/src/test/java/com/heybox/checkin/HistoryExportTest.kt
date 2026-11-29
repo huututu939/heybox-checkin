@@ -10,6 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.heybox.checkin.data.historyJson
 import com.heybox.checkin.data.recordsFromJson
+import com.heybox.checkin.data.toJsonObject
 import org.junit.Assert.assertNull
 
 class HistoryExportTest {
@@ -126,5 +127,27 @@ class HistoryExportTest {
             setOf(com.heybox.checkin.data.dayKey(at(2026, 11, 25))),
         )
         assertTrue(clash.contains("涉及 1 天"))
+    }
+
+    @Test
+    fun `坏记录被丢弃且同天只留一条`() {
+        val good = done(at(2026, 11, 24))
+        val json = """{"app":"heybox-checkin","schema":1,"records":[
+            {},
+            {"at":0},
+            {"at":${System.currentTimeMillis() + 48L * 3600_000L}, "executed": true},
+            ${good.toJsonObject()},
+            ${good.toJsonObject()}
+        ]}"""
+        val records = recordsFromJson(json)!!
+        assertEquals(1, records.size)
+        assertEquals(good.at, records[0].at)
+    }
+
+    @Test
+    fun `条数离谱的备份整份拒绝`() {
+        val many = (0 until 500).joinToString(",") { """{"at":${1760000000000L + it * 60000L}}""" }
+        val json = """{"app":"heybox-checkin","schema":1,"records":[$many]}"""
+        assertNull(recordsFromJson(json))
     }
 }

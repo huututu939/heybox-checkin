@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,11 +71,12 @@ fun LoginScreen(
 ) {
     val scope = rememberCoroutineScope()
     val flow = remember { LoginFlow(context, store) }
-    var phone by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
+    // 输入与发码状态用 Saveable：发码后旋屏 / 跳短信 App 回来，流程不能断
+    var phone by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf("") }
+    var message by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var codeSent by remember { mutableStateOf(previewCode) }
+    var codeSent by rememberSaveable { mutableStateOf(previewCode) }
     val scroll = rememberScrollState()
     val codeRequester = remember { BringIntoViewRequester() }
     var codeFocused by remember { mutableStateOf(false) }

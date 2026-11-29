@@ -18,6 +18,9 @@ internal data class WidgetData(
     val loginRequired: Boolean = false,
     /** 徽标的颜色倾向：成功给绿、失败给红，其余保持默认强调色。 */
     val tone: WidgetTone = WidgetTone.NORMAL,
+    /** 4×1 用的拆分文案：状态词单独染色，排程保持灰色。 */
+    val status: String = line,
+    val schedule: String = "",
 )
 
 internal enum class WidgetTone { NORMAL, GOOD, BAD }
@@ -39,6 +42,8 @@ internal fun describeWidget(
             next = "重新登录后恢复定时",
             loginRequired = true,
             tone = WidgetTone.BAD,
+            status = "登录已过期",
+            schedule = "点击重新登录",
         )
     }
 
@@ -73,21 +78,29 @@ internal fun describeWidget(
         nextAt <= 0L -> "定时已开启 · 尚未排定"
         else -> "下次 ${shortTime(nextAt, now)}"
     }
-    val status = if (signed) "已签到" else if (today) "待签到" else "未同步"
-    val schedule = when {
+    val statusText = if (signed) "已签到" else if (today) "待签到" else "未同步"
+    val scheduleText = when {
         !scheduled -> "定时未开启"
         nextAt <= 0L -> "尚未排定"
         else -> "下次 ${shortTime(nextAt, now)}"
     }
     // 4×1 只有一行：连续天数比「已签到」更值得看，但只在有两天以上时替换
-    val first = if (signed && streak >= 2) "连续 $streak 天" else status
+    val first = if (signed && streak >= 2) "连续 $streak 天" else statusText
     val tone = when {
         signed -> WidgetTone.GOOD
         // 今天的请求真的跑过但没签上，或登录态坏了：桌面上一眼分辨出红
         executed && error != null -> WidgetTone.BAD
         else -> WidgetTone.NORMAL
     }
-    return WidgetData(line = "$first · $schedule", badge = badge, delta = delta, next = next, tone = tone)
+    return WidgetData(
+        line = "$first · $scheduleText",
+        badge = badge,
+        delta = delta,
+        next = next,
+        tone = tone,
+        status = first,
+        schedule = scheduleText,
+    )
 }
 
 internal fun isSameDay(ms: Long, now: Long): Boolean {

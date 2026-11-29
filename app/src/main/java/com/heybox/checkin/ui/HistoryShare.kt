@@ -13,32 +13,69 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 把历史写成 cacheDir/exports 下的 CSV，再走系统分享。
+ * 把历史写成 cacheDir/exports 下的文件，再走系统分享。
  *
  * 用分享而不是直接写公共目录：免存储权限，也能发到微信/邮件/网盘，用户自己决定去哪。
+ * CSV 是人看的版本，JSON 是换机恢复用的备份，两个入口共用同一条分享链路。
  */
 internal fun shareHistoryCsv(context: Context, history: List<RunRecord>) {
+    shareHistoryFile(
+        context = context,
+        history = history,
+        filePrefix = "盒签记录",
+        extension = "csv",
+        mime = "text/csv",
+        chooserTitle = "导出签到记录",
+        subject = "盒签签到记录",
+        render = ::historyCsv,
+    )
+}
+
+/** JSON 备份走同一套分享：收进微信/网盘，或者直接发到电脑上。 */
+internal fun shareHistoryJson(context: Context, history: List<RunRecord>) {
+    shareHistoryFile(
+        context = context,
+        history = history,
+        filePrefix = "盒签备份",
+        extension = "json",
+        mime = "application/json",
+        chooserTitle = "导出备份",
+        subject = "盒签签到记录备份",
+        render = ::historyJson,
+    )
+}
+
+private fun shareHistoryFile(
+    context: Context,
+    history: List<RunRecord>,
+    filePrefix: String,
+    extension: String,
+    mime: String,
+    chooserTitle: String,
+    subject: String,
+    render: (List<RunRecord>) -> String,
+) {
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val name = "盒签记录-${SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())}.csv"
+    val name = "$filePrefix-${SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())}.$extension"
     val file = File(dir, name)
-    file.writeText(historyCsv(history), Charsets.UTF_8)
+    file.writeText(render(history), Charsets.UTF_8)
 
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-    // 部分精简 ROM / 模拟器没有注册 text/csv，退回 text/plain 至少还能发到短信、邮件或网盘
-    val type = if (context.hasSendTarget("text/csv")) "text/csv" else "text/plain"
+    // 部分精简 ROM / 模拟器没有注册目标 MIME，退回 text/plain 至少还能发到短信、邮件或网盘
+    val type = if (context.hasSendTarget(mime)) mime else "text/plain"
     val intent = Intent(Intent.ACTION_SEND).apply {
         this.type = type
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, "盒签签到记录")
+        putExtra(Intent.EXTRA_SUBJECT, subject)
         // 分享面板跑在另一个进程里，只有 setClipData 才能把 URI 读权限带过去；
         // 只加 FLAG_GRANT_READ_URI_PERMISSION 时 chooser 会报 Permission Denial。
-        clipData = ClipData.newRawUri("盒签签到记录", uri)
+        clipData = ClipData.newRawUri(subject, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    val chooser = Intent.createChooser(intent, "导出签到记录").apply {
+    val chooser = Intent.createChooser(intent, chooserTitle).apply {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(chooser)
+    startActivityKept(context, chooser)
 }
 
 private fun Context.hasSendTarget(type: String): Boolean =
@@ -46,25 +83,3 @@ private fun Context.hasSendTarget(type: String): Boolean =
         Intent(Intent.ACTION_SEND).setType(type),
         0,
     ).isNotEmpty()
-
-/** JSON 备份走同一套分享：收进微信/网盘，或者直接发到电脑上。 */
-internal fun shareHistoryJson(context: Context, history: List<RunRecord>) {
-    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val name = "盒签备份-${SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())}.json"
-    val file = File(dir, name)
-    file.writeText(historyJson(history), Charsets.UTF_8)
-
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
-    val type = if (context.hasSendTarget("application/json")) "application/json" else "text/plain"
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        this.type = type
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, "盒签签到记录备份")
-        clipData = ClipData.newRawUri("盒签签到记录备份", uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    val chooser = Intent.createChooser(intent, "导出备份").apply {
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    context.startActivity(chooser)
-}

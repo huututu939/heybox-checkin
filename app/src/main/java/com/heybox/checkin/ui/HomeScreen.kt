@@ -94,7 +94,6 @@ fun HomeScreen(
     onRelogin: () -> Unit,
     onLogout: () -> Unit,
 ) {
-    var record by remember { mutableStateOf(previewHistory?.lastOrNull() ?: store.loadRun()) }
     var history by remember { mutableStateOf(previewHistory ?: recentHistory(store)) }
     var tab by remember { mutableStateOf(HomeTab.Today) }
     var showAbout by remember { mutableStateOf(false) }
@@ -181,8 +180,26 @@ fun HomeScreen(
     }
 
     val now = System.currentTimeMillis()
+    // 值守设备可能整天不锁屏：过了午夜没有重组，「今天」就还挂在昨天。
+    // 睡到下一个零点把自己叫醒一次，让下面的派生全部重算。
+    var dayTick by remember { mutableStateOf(dayKey(now)) }
+    LaunchedEffect(Unit) {
+        if (previewHistory != null) return@LaunchedEffect
+        while (true) {
+            val midnight = java.util.Calendar.getInstance().apply {
+                add(java.util.Calendar.DAY_OF_YEAR, 1)
+                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                set(java.util.Calendar.MINUTE, 0)
+                set(java.util.Calendar.SECOND, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            delay((midnight - System.currentTimeMillis()).coerceAtLeast(1_000L))
+            dayTick = dayKey(System.currentTimeMillis())
+        }
+    }
     // 只有同一天的记录才能当「今天」用，否则跨天之后首页会挂着昨天的完成态和增量。
-    val todayRecord = record.todayOrNull(now)
+    // 从 history 派生而不是单独存一份：导入备份后两条数据源会短暂不一致
+    val todayRecord = history.firstOrNull { isSameLocalDay(it.at, now) }
     val ranToday = todayRecord != null
     val shareDone = todayRecord?.let { run ->
         enabledShares.all { run.taskStates[it] == "finish" }
@@ -195,12 +212,11 @@ fun HomeScreen(
         ranToday && todayRecord.error != null -> TodayStatus.FAILED
         else -> TodayStatus.PENDING
     }
-    // 这两行每次重组都会执行，包上 remember；key 带当天日期，跨天后自然重算
-    val dayStamp = dayKey(now)
-    val cells = remember(history, dayStamp) { weekCells(history, now) }
+    // 这两行每次重组都会执行，包上 remember；key 带当天日期（午夜 tick 会变），跨天后自然重算
+    val cells = remember(history, dayTick) { weekCells(history, now) }
     // 连续没签上也属于「今天该知道的事」：闹钟被 ROM 清掉不会留下失败记录，
     // 只靠记录页等用户自己翻是发现不了的
-    val missed = remember(history, dayStamp) { missStreak(history, now) }
+    val missed = remember(history, dayTick) { missStreak(history, now) }
     val lastFailure = history.firstOrNull { !it.signed && it.error != null }
     val lastReason = lastFailure?.error
     // 登录过期时横幅直接给「重新登录」，比让用户点进记录页自己判断有用
@@ -227,7 +243,6 @@ fun HomeScreen(
         plan = AutoPlan(scheduledNow, nextAtNow, store.windowStart(), store.windowEnd())
         expired = store.sessionExpired()
         history = recentHistory(store)
-        record = store.loadRun()
         Widgets.refresh(context)
     }
     LaunchedEffect(running) {
@@ -245,7 +260,6 @@ fun HomeScreen(
         )
         expired = store.sessionExpired()
         history = recentHistory(store)
-        record = store.loadRun()
         // 只在「这次界面亲眼看到过一次执行结束」后回填错误，
         // 避免冷启动时把昨天留下的失败文案又顶到横幅里。
         if (sawRunning) {
@@ -479,7 +493,11 @@ fun HomeScreen(
             }) {
                 DialogTitle("发现签到备份")
                 Spacer(Modifier.height(10.dp))
-                DialogBody(backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet()))
+                DialogBody(
+                    remember(foundBackup) {
+                        backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet())
+                    },
+                )
                 DialogActions(
                     primary = "导入",
                     onPrimary = {
@@ -515,33 +533,30 @@ private fun readPermissions(context: Context): Permissions = Permissions(
 private fun requestIgnoreBattery(context: Context) {
     val manager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     if (manager.isIgnoringBatteryOptimizations(context.packageName)) return
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
+    startActivityKept(
+        context,
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
 }
 
 private fun requestExactAlarm(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     if (manager.canScheduleExactAlarms()) return
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
+    startActivityKept(
+        context,
+        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
 }
 
 private fun openAppSettings(context: Context) {
-    runCatching {
-        context.startActivity(
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-        )
-    }
+    startActivityKept(
+        context,
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
 }
 
 /** 各家 ROM 的自启动页都不是公开 API：按最常见的几个组件名依次尝试，全部失败就退回应用详情。 */
@@ -554,11 +569,10 @@ private fun openStartupSettings(context: Context) {
         ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
     )
     for (component in candidates) {
-        val launched = runCatching {
-            context.startActivity(
-                Intent().setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-            )
-        }.isSuccess
+        val launched = startActivityKept(
+            context,
+            Intent().setComponent(component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
         if (launched) return
     }
     openAppSettings(context)

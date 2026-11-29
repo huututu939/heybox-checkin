@@ -15,6 +15,7 @@ import com.heybox.checkin.data.HistoryBackup
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.classifyFailure
+import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.missStreak
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,7 +44,9 @@ class CheckInService : Service() {
         // 同一实例重复收到 start 时，不要用「准备中」覆盖正在跑的那次进度。
         startForeground(SERVICE_ID, Notifications.serviceNotification(this, RunState.stage.value.ifEmpty { "准备中…" }))
         val force = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
-        if (job?.isActive != true) job = scope.launch { runDaily(force) }
+        // 触发时刻就是本次任务的归属时刻：23:58 排的任务跨到 00:02 结束，
+        // 记录、已跑标记、增量合并都要算回 23:58 那一天，不能全按结束时的时间算
+        if (job?.isActive != true) job = scope.launch { runDaily(force, System.currentTimeMillis()) }
         return START_NOT_STICKY
     }
 
@@ -54,29 +57,29 @@ class CheckInService : Service() {
         super.onDestroy()
     }
 
-    private fun todayRun(store: SessionStore): RunRecord? =
-        store.loadRun()?.takeIf { Scheduler.isSameLocalDay(it.at, System.currentTimeMillis()) }
+    private fun todayRun(store: SessionStore, runDay: Long): RunRecord? =
+        store.loadRun()?.takeIf { Scheduler.isSameLocalDay(it.at, runDay) }
 
     /** 本次有真正执行：同一天多次执行时把增量累加。 */
-    private fun mergeRun(store: SessionStore, fresh: RunRecord): RunRecord =
-        todayRun(store)?.withAnotherRun(fresh) ?: fresh
+    private fun mergeRun(store: SessionStore, fresh: RunRecord, runDay: Long): RunRecord =
+        todayRun(store, runDay)?.withAnotherRun(fresh.copy(at = runDay)) ?: fresh.copy(at = runDay)
 
     /**
      * 失败也记一笔，记录页才能说清哪天为什么没签上。
      * 今天已经成功过就不再写入：别把一次手动重试的失败盖在成功记录上。
      */
-    private fun recordFailure(store: SessionStore, message: String, kind: FailureKind) {
-        val today = todayRun(store)
+    private fun recordFailure(store: SessionStore, message: String, kind: FailureKind, runDay: Long) {
+        val today = todayRun(store, runDay)
         if (today?.signed == true) return
-        val failure = RunRecord.failure(System.currentTimeMillis(), message, kind)
+        val failure = RunRecord.failure(runDay, message, kind)
         store.saveRun(today?.let { failure.withBalanceOf(it) } ?: failure)
     }
 
     /** 本次只是发现「今天已完成」：余额按最新刷新，增量沿用今天已记录的那次。 */
-    private fun mergeBalance(store: SessionStore, fresh: RunRecord): RunRecord =
-        todayRun(store)?.withBalanceOnly(fresh) ?: fresh
+    private fun mergeBalance(store: SessionStore, fresh: RunRecord, runDay: Long): RunRecord =
+        todayRun(store, runDay)?.withBalanceOnly(fresh.copy(at = runDay)) ?: fresh.copy(at = runDay)
 
-    private suspend fun runDaily(force: Boolean) {
+    private suspend fun runDaily(force: Boolean, runDay: Long) {
         val store = SessionStore(this)
         if (!RunLock.tryAcquire()) {
             // 另一次执行持有锁，它自己会负责排下一次。这里只是重复启动，
@@ -87,14 +90,14 @@ class CheckInService : Service() {
         }
         RunState.start("检查今日状态…")
         try {
-            execute(store, force)
+            execute(store, force, runDay)
         } finally {
             RunLock.release()
             RunState.finish()
         }
     }
 
-    private suspend fun execute(store: SessionStore, force: Boolean) {
+    private suspend fun execute(store: SessionStore, force: Boolean, runDay: Long) {
         val config = store.load()
         if (config == null) {
             finish(store, false, "还没有登录小黑盒账号，打开 App 登录一次再开启定时")
@@ -120,8 +123,8 @@ class CheckInService : Service() {
                 TaskParser.SHARE_IDS.filter { it in enabled }.all { inspection.snapshot.stateOf(it) == "finish" }
             if (done) {
                 store.setLastResult("今天已完成，跳过")
-                store.markRanToday()
-                store.saveRun(mergeBalance(store, RunRecord.from(inspection.snapshot, true)))
+                store.markRanToday(dayKey(runDay))
+                store.saveRun(mergeBalance(store, RunRecord.from(inspection.snapshot, true), runDay))
                 finish(store, true, "今天已完成，跳过")
                 return
             }
@@ -134,9 +137,9 @@ class CheckInService : Service() {
                 if (executed.isNotEmpty()) append("\n本次执行：${executed.joinToString("、") { name(it) }}")
             }
             store.setLastResult(text)
-            store.markRanToday()
+            store.markRanToday(dayKey(runDay))
             store.clearSessionExpired()
-            store.saveRun(mergeRun(store, RunRecord.from(report.snapshot, true, report)))
+            store.saveRun(mergeRun(store, RunRecord.from(report.snapshot, true, report), runDay))
             finish(store, true, text)
         } catch (e: CancellationException) {
             // 服务被系统回收 / 主动停止：把取消继续往上抛，不要报成签到失败。
@@ -145,12 +148,12 @@ class CheckInService : Service() {
             val failure = classifyFailure(e)
             store.markSessionExpired()
             store.setLastResult("登录已过期：${failure.message}")
-            recordFailure(store, failure.message, failure.kind)
+            recordFailure(store, failure.message, failure.kind, runDay)
             finish(store, false, failure.message, retry = false, failure = failure)
         } catch (e: Exception) {
             val failure = classifyFailure(e)
             store.setLastResult("失败：${failure.message}")
-            recordFailure(store, failure.message, failure.kind)
+            recordFailure(store, failure.message, failure.kind, runDay)
             // 手动点「立即重试」时不再自动重试，避免连点造成的循环；
             // 人机验证重试多少次都过不去，也直接省掉这次重试预算。
             val retry = !force && failure.kind != FailureKind.CAPTCHA

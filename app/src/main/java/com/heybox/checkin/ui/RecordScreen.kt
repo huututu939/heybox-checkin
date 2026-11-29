@@ -135,7 +135,8 @@ fun RecordScreen(history: List<RunRecord>, onBack: () -> Unit) {
             MonthCard(
                 grid = it,
                 selected = selected,
-                miss = remember(history, selectedMonth) { missBreakdown(history, it.days) },
+                // key 带上「今天」：页面开着跨了午夜，漏签分布不能沿用昨天算的那份
+                miss = remember(history, selectedMonth, dayStamp) { missBreakdown(history, it.days) },
                 onSelect = { day -> selected = day },
             )
         }

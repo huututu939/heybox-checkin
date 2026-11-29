@@ -89,6 +89,20 @@ suspend fun runSelfCheck(context: Context): List<CheckItem> = withContext(Dispat
                 detail = if (watchdog) "已注册" else "未注册，闹钟被清后没人补",
             ),
         )
+        // 历史解析失败时原文被抢救到 run_history_broken，备份写入同时暂停：
+        // 让用户在自检里看见，指引去导入备份恢复
+        val corrupted = store.historyCorrupted()
+        add(
+            CheckItem(
+                label = "签到历史",
+                ok = !corrupted,
+                detail = if (corrupted) {
+                    "本地历史数据损坏，自动备份已暂停；到设置 → 导入备份恢复（可先导出备份留底）"
+                } else {
+                    "正常"
+                },
+            ),
+        )
         add(
             CheckItem(
                 label = "设备令牌",

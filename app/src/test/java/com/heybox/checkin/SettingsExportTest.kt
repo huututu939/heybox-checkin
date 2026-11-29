@@ -31,8 +31,15 @@ class SettingsExportTest {
     @Test
     fun `时段越界会夹回合理范围`() {
         val config = SettingsExport.decode("盒签配置 v1\nwindow=25:24\ndaily=on")!!
-        assertTrue(config.startHour in 0..22)
-        assertTrue(config.endHour in (config.startHour + 1)..23)
+        assertTrue(config.startHour in 0..23)
+        assertTrue(config.endHour in (config.startHour + 1)..24)
+    }
+
+    @Test
+    fun `24点结束的窗口导入后不缩水`() {
+        val config = SettingsExport.decode("盒签配置 v1\nwindow=23:00-24:00")!!
+        assertEquals(23, config.startHour)
+        assertEquals(24, config.endHour)
     }
 
     @Test

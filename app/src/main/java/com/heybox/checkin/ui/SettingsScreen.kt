@@ -240,6 +240,9 @@ internal fun SettingsTab(
             })
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("导入备份", RowGlyph.Import, onClick = {
+                // 文件选择器在系统侧：「最近任务隐藏」开启时离开瞬间任务可能被结束，
+                // 选完回来回调就丢了——和其他外部跳转一样先置位
+                com.heybox.checkin.ui.MainActivity.skipHideOnLeave = true
                 pickBackup.launch(arrayOf("*/*"))
             })
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
@@ -336,7 +339,12 @@ internal fun SettingsTab(
         GlassDialog(onDismissRequest = { pendingImport = null }) {
             DialogTitle("导入备份")
             Spacer(Modifier.height(8.dp))
-            DialogBody(backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet()))
+            // 全量历史 + 求交集只算一次，别在弹窗的每次重组里重读 JSON
+            DialogBody(
+                remember(pendingImport) {
+                    backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet())
+                },
+            )
             DialogActions(
                 primary = "导入",
                 onPrimary = {

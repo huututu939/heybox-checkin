@@ -23,15 +23,21 @@ class SessionStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun save(config: HeyboxConfig) {
-        val editor = prefs.edit()
-        editor.putString(KEY_HEYBOX_ID, encrypt(config.session.heyboxId))
-        editor.putString(KEY_PKEY, encrypt(config.session.pkey))
-        editor.putString(KEY_DEVICE_ID, encrypt(config.session.deviceId))
-        editor.putString(KEY_TOKEN, encrypt(config.session.tokenId))
-        editor.putString(KEY_MODEL, config.device.model)
-        editor.putString(KEY_OS, config.device.osVersion)
-        editor.putBoolean(KEY_EXPIRED, false)
-        editor.apply()
+        // 加密失败必须抛出来：静默写 null 等价于删掉登录态，而登录页还会以为成功。
+        // 四个密文全部拿到才提交，中途失败一个也不能把前面的落下去。
+        val heyboxId = encryptOrThrow(config.session.heyboxId)
+        val pkey = encryptOrThrow(config.session.pkey)
+        val deviceId = encryptOrThrow(config.session.deviceId)
+        val token = encryptOrThrow(config.session.tokenId)
+        prefs.edit()
+            .putString(KEY_HEYBOX_ID, heyboxId)
+            .putString(KEY_PKEY, pkey)
+            .putString(KEY_DEVICE_ID, deviceId)
+            .putString(KEY_TOKEN, token)
+            .putString(KEY_MODEL, config.device.model)
+            .putString(KEY_OS, config.device.osVersion)
+            .putBoolean(KEY_EXPIRED, false)
+            .apply()
     }
 
     fun load(): HeyboxConfig? {
@@ -87,13 +93,27 @@ class SessionStore(context: Context) {
     }.getOrNull()
 
     /** 最近 N 天的记录，按时间倒序；同一天只保留最后一次写入。 */
-    fun history(): List<RunRecord> = runCatching {
+    fun history(): List<RunRecord> {
         val raw = prefs.getString(KEY_RUN_HISTORY, null) ?: return emptyList()
-        val array = org.json.JSONArray(raw)
-        (0 until array.length()).mapNotNull { index ->
-            array.optJSONObject(index)?.let { runRecordFromJson(it) }
+        return runCatching {
+            val array = org.json.JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)?.let { runRecordFromJson(it) }
+            }
+        }.getOrElse {
+            // 解析失败不等于「没有历史」：先把损坏原文抢救到独立键，不让下一次
+            // append 用单条记录把它盖掉；备份写入在恢复前也会暂停（见 HistoryBackup）。
+            prefs.edit().putString(KEY_RUN_HISTORY_BROKEN, raw).remove(KEY_RUN_HISTORY).apply()
+            emptyList()
         }
-    }.getOrDefault(emptyList())
+    }
+
+    /** 历史数据解析失败过，原文还留在 [historyBrokenRaw]；导入备份成功后清掉。 */
+    fun historyCorrupted(): Boolean = prefs.getString(KEY_RUN_HISTORY_BROKEN, null) != null
+
+    fun historyBrokenRaw(): String? = prefs.getString(KEY_RUN_HISTORY_BROKEN, null)
+
+    fun clearHistoryCorrupted() = prefs.edit().remove(KEY_RUN_HISTORY_BROKEN).apply()
 
     private fun appendHistory(record: RunRecord) {
         val day = dayKey(record.at)
@@ -113,6 +133,8 @@ class SessionStore(context: Context) {
         val array = org.json.JSONArray()
         merged.forEach { array.put(it.toJsonObject()) }
         prefs.edit().putString(KEY_RUN_HISTORY, array.toString()).apply()
+        // 用户明确恢复了历史，损坏残留的原文可以清掉
+        clearHistoryCorrupted()
         return merged.size
     }
 
@@ -221,9 +243,10 @@ class SessionStore(context: Context) {
     fun setNextTrigger(ms: Long) = prefs.edit().putLong(KEY_NEXT_TRIGGER, ms).apply()
 
     /** 今天是否已经跑过（成功或确认无需再跑）。用于避免同一天排第二次、以及在窗口过期时补跑。 */
-    fun ranToday(): Boolean = prefs.getInt(KEY_LAST_RUN_DAY, 0) == todayKey()
+    fun ranToday(day: Int = todayKey()): Boolean = prefs.getInt(KEY_LAST_RUN_DAY, 0) == day
 
-    fun markRanToday() = prefs.edit().putInt(KEY_LAST_RUN_DAY, todayKey()).apply()
+    /** 标记「已跑」；跨午夜执行的任务要标回触发那天（[day]），不能占用次日。 */
+    fun markRanToday(day: Int = todayKey()) = prefs.edit().putInt(KEY_LAST_RUN_DAY, day).apply()
 
     /** 当天失败后的重试预算，避免夜里失败后每两分钟重试一次、把失败打成高频请求。 */
     fun takeRetry(): Boolean = takeDailyBudget(KEY_RETRY_DAY, KEY_RETRY_COUNT, MAX_RETRIES)
@@ -252,13 +275,15 @@ class SessionStore(context: Context) {
             calendar.get(java.util.Calendar.DAY_OF_MONTH)
     }
 
-    private fun encrypt(value: String): String? = runCatching {
+    private fun encryptOrThrow(value: String): String = runCatching {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         val iv = cipher.iv
         val body = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         base64(iv) + ":" + base64(body)
-    }.getOrNull()
+    }.getOrElse {
+        throw IllegalStateException("Keystore 加密失败，登录态无法安全保存；重启设备或稍后再试", it)
+    }
 
     private fun decrypt(value: String?): String? = runCatching {
         if (value == null) return null
@@ -301,6 +326,7 @@ class SessionStore(context: Context) {
         private const val KEY_LAST_RESULT = "last_result"
         internal const val KEY_RUN_RECORD = "run_record"
         private const val KEY_RUN_HISTORY = "run_history"
+        private const val KEY_RUN_HISTORY_BROKEN = "run_history_broken"
         internal const val KEY_EXPIRED = "session_expired"
         internal const val KEY_SCHEDULED = "scheduled"
         private const val KEY_WINDOW_START = "window_start"

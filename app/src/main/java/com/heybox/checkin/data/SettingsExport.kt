@@ -61,8 +61,9 @@ object SettingsExport {
             .toMap()
 
         val window = map["window"]?.split('-')?.mapNotNull { it.substringBefore(':').toIntOrNull() }
-        val start = (window?.getOrNull(0) ?: 8).coerceIn(0, 22)
-        val end = (window?.getOrNull(1) ?: 20).coerceIn(start + 1, 23)
+        // 调度器与 UI 都支持 23:00–24:00 这种贴零点的窗口，别在导入时静默缩水
+        val start = (window?.getOrNull(0) ?: 8).coerceIn(0, 23)
+        val end = (window?.getOrNull(1) ?: 20).coerceIn(start + 1, 24)
         return SharedSettings(
             scheduled = map["daily"] == "on",
             startHour = start,
