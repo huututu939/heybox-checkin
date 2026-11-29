@@ -30,6 +30,8 @@ import com.heybox.checkin.data.SettingsExport
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.HistoryBackup
+import com.heybox.checkin.data.backupImportSummary
 import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.missStreak
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -41,7 +43,9 @@ import com.heybox.checkin.work.RunLock
 import com.heybox.checkin.work.RunState
 import com.heybox.checkin.work.Scheduler
 import com.heybox.checkin.widget.Widgets
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -111,6 +115,7 @@ fun HomeScreen(
     var hideRecent by remember { mutableStateOf(store.hideFromRecents()) }
     var successNotify by remember { mutableStateOf(store.successNotify()) }
     var nightQuiet by remember { mutableStateOf(store.nightQuiet()) }
+    var windowBias by remember { mutableStateOf(store.windowBias()) }
     var enabledShares by remember {
         mutableStateOf(
             if (previewHistory != null) setOf(SHARE_POST, SHARE_GAME, SHARE_REVIEW) else store.enabledShares(),
@@ -123,6 +128,8 @@ fun HomeScreen(
     // 启动时自动查一次更新；失败就静默，别拿网络问题烦人
     var update by remember { mutableStateOf(previewUpdate) }
     var showPermissionHelp by remember { mutableStateOf(false) }
+    // 首启发现设备上已有自动备份时，弹窗问一次要不要恢复
+    var foundBackup by remember { mutableStateOf<List<RunRecord>?>(null) }
     LaunchedEffect(Unit) {
         if (previewHistory != null || previewUpdate != null) return@LaunchedEffect
         // 12 小时内查过就不再打 GitHub：未认证接口 60 次/小时/IP，开关几次 App 就会撞 403
@@ -144,6 +151,15 @@ fun HomeScreen(
         if (previewHistory == null && !store.permissionHelpSeen() && permissions.readyCount < 3) {
             showPermissionHelp = true
         }
+    }
+
+    // 重装 / 清数据后本机没有历史，但自动备份还躺在公共目录里——问一次要不要恢复。
+    // 问过（导入或不要）就不再弹；重装后 prefs 清零自然再问。
+    LaunchedEffect(Unit) {
+        if (previewHistory != null) return@LaunchedEffect
+        if (store.backupPrompted() || store.history().isNotEmpty()) return@LaunchedEffect
+        val records = withContext(Dispatchers.IO) { HistoryBackup.findBackup(context) } ?: return@LaunchedEffect
+        foundBackup = records
     }
 
     update?.let { info ->
@@ -329,6 +345,15 @@ fun HomeScreen(
                         nextAt = if (plan.scheduled) Scheduler.scheduleNext(context) else plan.nextAt,
                     )
                 },
+                windowBias = windowBias,
+                onWindowBias = { style ->
+                    store.setWindowBias(style)
+                    windowBias = style
+                    // 已排定的闹钟还按旧样式抽的时刻，换样式就重抽一次
+                    plan = plan.copy(
+                        nextAt = if (plan.scheduled) Scheduler.scheduleNext(context) else plan.nextAt,
+                    )
+                },
                 onToggleHideRecent = { enabled ->
                     if (enabled) {
                         askHideRecent = true
@@ -361,6 +386,7 @@ fun HomeScreen(
                     SettingsExport.save(store, cfg)
                     successNotify = cfg.successNotify
                     nightQuiet = cfg.nightQuiet
+                    windowBias = cfg.windowBias
                     enabledShares = store.enabledShares()
                     hideRecent = cfg.hideFromRecents
                     onAppearanceChange(cfg.appearance)
@@ -442,6 +468,32 @@ fun HomeScreen(
                     },
                     secondary = "知道了",
                     onSecondary = { startupHelp = false },
+                )
+            }
+        }
+
+        foundBackup?.let { records ->
+            GlassDialog(onDismissRequest = {
+                store.markBackupPrompted()
+                foundBackup = null
+            }) {
+                DialogTitle("发现签到备份")
+                Spacer(Modifier.height(10.dp))
+                DialogBody(backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet()))
+                DialogActions(
+                    primary = "导入",
+                    onPrimary = {
+                        store.mergeHistory(records)
+                        store.markBackupPrompted()
+                        history = recentHistory(store)
+                        Widgets.refresh(context)
+                        foundBackup = null
+                    },
+                    secondary = "不用",
+                    onSecondary = {
+                        store.markBackupPrompted()
+                        foundBackup = null
+                    },
                 )
             }
         }

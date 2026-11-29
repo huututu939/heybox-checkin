@@ -1,5 +1,6 @@
 package com.heybox.checkin
 
+import com.heybox.checkin.widget.WidgetTone
 import com.heybox.checkin.widget.describeWidget
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -134,5 +135,23 @@ class WidgetLogicTest {
         val data = describeWidget(raw, scheduled = true, nextAt = now + 3600_000, now = now, loginRequired = false)
         assertEquals("失败", data.badge)
         assertTrue(data.delta.contains("登录已过期"))
+    }
+
+    @Test
+    fun `徽标颜色随状态变化`() {
+        val now = at(2026, 11, 24, 18, 0)
+        val failed = record(now, signed = false, executed = true).put("error", "连接超时")
+        assertEquals(
+            WidgetTone.BAD,
+            describeWidget(failed, scheduled = true, nextAt = 0L, now = now, loginRequired = false).tone,
+        )
+        assertEquals(
+            WidgetTone.GOOD,
+            describeWidget(record(now, signed = true), scheduled = true, nextAt = 0L, now = now, loginRequired = false).tone,
+        )
+        assertEquals(
+            WidgetTone.NORMAL,
+            describeWidget(null, scheduled = true, nextAt = now + 60_000, now = now, loginRequired = false).tone,
+        )
     }
 }

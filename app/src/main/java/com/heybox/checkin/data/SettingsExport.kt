@@ -15,6 +15,7 @@ data class SharedSettings(
     val appearance: String,
     val successNotify: Boolean = true,
     val nightQuiet: Boolean = false,
+    val windowBias: String = SessionStore.WINDOW_BIAS_UNIFORM,
 )
 
 object SettingsExport {
@@ -32,6 +33,7 @@ object SettingsExport {
         appearance = store.appearance(),
         successNotify = store.successNotify(),
         nightQuiet = store.nightQuiet(),
+        windowBias = store.windowBias(),
     )
 
     /** 纯文本、一行一项，方便微信里发给自己再从另一台机器粘贴。 */
@@ -39,6 +41,7 @@ object SettingsExport {
         appendLine(HEADER)
         appendLine("daily=${if (settings.scheduled) "on" else "off"}")
         appendLine("window=${"%02d:00".format(settings.startHour)}-${"%02d:00".format(settings.endHour)}")
+        appendLine("windowBias=${settings.windowBias}")
         appendLine("shares=${settings.shares.sorted().joinToString(",")}")
         appendLine("hideRecent=${if (settings.hideFromRecents) "on" else "off"}")
         appendLine("successNotify=${if (settings.successNotify) "on" else "off"}")
@@ -73,12 +76,15 @@ object SettingsExport {
             appearance = map["appearance"]?.takeIf { it in APPEARANCES } ?: "auto",
             successNotify = map["successNotify"] != "off",
             nightQuiet = map["nightQuiet"] == "on",
+            windowBias = map["windowBias"].takeIf { it == SessionStore.WINDOW_BIAS_EARLY }
+                ?: SessionStore.WINDOW_BIAS_UNIFORM,
         )
     }
 
     fun save(store: SessionStore, settings: SharedSettings) {
         store.setScheduled(settings.scheduled)
         store.setWindow(settings.startHour, settings.endHour)
+        store.setWindowBias(settings.windowBias)
         SHARE_IDS.forEach { id -> store.setShareTaskEnabled(id, id in settings.shares) }
         store.setHideFromRecents(settings.hideFromRecents)
         store.setSuccessNotify(settings.successNotify)

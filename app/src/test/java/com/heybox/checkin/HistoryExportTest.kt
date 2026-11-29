@@ -111,4 +111,20 @@ class HistoryExportTest {
         assertNull(recordsFromJson("""{"app":"other","records":[]}"""))
         assertNull(recordsFromJson("""{"app":"heybox-checkin"}"""))
     }
+
+    @Test
+    fun `备份导入摘要给出范围与覆盖天数`() {
+        val backup = listOf(done(at(2026, 11, 24)), done(at(2026, 11, 25)))
+        val summary = com.heybox.checkin.data.backupImportSummary(backup, emptySet())
+        assertTrue(summary.contains("2 天签到记录"))
+        assertTrue(summary.contains("2026/11/24"))
+        assertTrue(summary.contains("2026/11/25"))
+        assertTrue(!summary.contains("涉及"))
+
+        val clash = com.heybox.checkin.data.backupImportSummary(
+            backup,
+            setOf(com.heybox.checkin.data.dayKey(at(2026, 11, 25))),
+        )
+        assertTrue(clash.contains("涉及 1 天"))
+    }
 }

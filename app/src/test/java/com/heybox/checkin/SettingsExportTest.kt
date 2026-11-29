@@ -72,4 +72,27 @@ class SettingsExportTest {
         assertTrue(config.successNotify)
         assertTrue(!config.nightQuiet)
     }
+
+    @Test
+    fun `抽签样式在配置里往返且旧文本退回均匀`() {
+        val early = SharedSettings(
+            scheduled = true,
+            startHour = 8,
+            endHour = 20,
+            shares = emptySet(),
+            hideFromRecents = false,
+            appearance = "auto",
+            windowBias = com.heybox.checkin.data.SessionStore.WINDOW_BIAS_EARLY,
+        )
+        assertEquals(early, SettingsExport.decode(SettingsExport.encode(early)))
+        // 旧版本文本没有 windowBias 行 → 全天散布；认不出也退回 uniform
+        assertEquals(
+            com.heybox.checkin.data.SessionStore.WINDOW_BIAS_UNIFORM,
+            SettingsExport.decode("盒签配置 v1\ndaily=on")!!.windowBias,
+        )
+        assertEquals(
+            com.heybox.checkin.data.SessionStore.WINDOW_BIAS_UNIFORM,
+            SettingsExport.decode("盒签配置 v1\nwindowBias=weird")!!.windowBias,
+        )
+    }
 }

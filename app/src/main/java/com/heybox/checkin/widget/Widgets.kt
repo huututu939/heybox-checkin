@@ -40,6 +40,15 @@ object Widgets {
             views.setTextViewText(R.id.widget_status, data.line)
         } else {
             views.setTextViewText(R.id.widget_badge, data.badge)
+            if (data.tone != WidgetTone.NORMAL) {
+                // setTextColor 只收死值，host 端不会跟深色模式重解析资源；
+                // 挑了明暗两种桌面上都可读的中明度颜色
+                views.setTextColor(R.id.widget_badge, when (data.tone) {
+                    WidgetTone.GOOD -> 0xFF2E7D52.toInt()
+                    WidgetTone.BAD -> 0xFFC2473F.toInt()
+                    WidgetTone.NORMAL -> 0
+                })
+            }
             views.setTextViewText(R.id.widget_delta, data.delta)
             views.setTextViewText(R.id.widget_next, data.next)
         }

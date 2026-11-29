@@ -33,6 +33,34 @@ object HistoryBackup {
         }
     }
 
+    /**
+     * 找设备上已有的自动备份：重装或换机后首次启动时用来提示恢复。
+     * 内容校验在 [recordsFromJson]（app 标记不符 / JSON 坏掉都返回 null），不会把别的文件当备份。
+     */
+    fun findBackup(context: Context): List<RunRecord>? {
+        val text = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                readFromMediaStore(context)
+            } else {
+                readFromFile(context)
+            }
+        }.getOrNull() ?: return null
+        return recordsFromJson(text)?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun readFromMediaStore(context: Context): String? {
+        val resolver = context.contentResolver
+        val uri = findExisting(context, MediaStore.Files.getContentUri("external")) ?: return null
+        return resolver.openInputStream(uri)?.use { stream ->
+            stream.readBytes().toString(Charsets.UTF_8)
+        }
+    }
+
+    private fun readFromFile(context: Context): String? {
+        val file = File(File(context.getExternalFilesDir(null), "backup"), FILE_NAME)
+        return if (file.exists()) file.readText(Charsets.UTF_8) else null
+    }
+
     /** 同名文件覆盖写，不每天堆一个新备份。 */
     private fun writeToMediaStore(context: Context, text: String) {
         val resolver = context.contentResolver

@@ -76,4 +76,27 @@ class SchedulerTest {
         val calendar = Calendar.getInstance().apply { timeInMillis = trigger }
         assertTrue(calendar.get(Calendar.HOUR_OF_DAY) in startHour until endHour)
     }
+
+    @Test
+    fun earlyBiasSkewsTowardWindowStart() {
+        val now = at(2026, 11, 24, 21, 30) // 窗口已过，走「明天全窗」分支，量程稳定
+        val spanMs = (endHour - startHour) * 3600_000L
+        val fractions = (0 until 400).map { i ->
+            val trigger = Scheduler.nextTriggerMillis(
+                now = now,
+                startHour = startHour,
+                endHour = endHour,
+                random = Random(i * 7919 + 3),
+                bias = com.heybox.checkin.data.SessionStore.WINDOW_BIAS_EARLY,
+            )
+            // 抽签点是明天窗口内的时刻：减去明天的窗口起点再除以窗宽
+            val offset = trigger - (at(2026, 11, 25, startHour, 0))
+            assertTrue("必须落在明天窗口内", offset in 0 until spanMs)
+            offset.toDouble() / spanMs
+        }
+        // U² 偏态均值 1/3、约七成落在前半段；阈值留足余量避免随机波动误报
+        val mean = fractions.average()
+        assertTrue("均值应明显偏向窗口开头，实际 $mean", mean < 0.45)
+        assertTrue("前半段占比应过七成，实际 ${fractions.count { it < 0.5 } / 4}%", fractions.count { it < 0.5 } > 280)
+    }
 }

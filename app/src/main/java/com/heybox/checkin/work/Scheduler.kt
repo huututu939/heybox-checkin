@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Build
 import com.heybox.checkin.data.SessionStore
 import java.util.Calendar
+import kotlin.math.pow
 import kotlin.random.Random
 
 /**
@@ -33,6 +34,7 @@ object Scheduler {
         startHour: Int = SessionStore.DEFAULT_START_HOUR,
         endHour: Int = SessionStore.DEFAULT_END_HOUR,
         random: Random = Random.Default,
+        bias: String = SessionStore.WINDOW_BIAS_UNIFORM,
     ): Long {
         val start = startHour.coerceIn(0, 23)
         val end = endHour.coerceIn(start + 1, 24)
@@ -44,10 +46,22 @@ object Scheduler {
 
         if (from >= dayEnd) {
             // 今天窗口已经过完 → 在明天窗口里随机
-            return dayStart + DAY_MS + random.nextLong(0, windowMs)
+            return dayStart + DAY_MS + skewed(windowMs, random, bias)
         }
-        return from + random.nextLong(0, dayEnd - from)
+        return from + skewed(dayEnd - from, random, bias)
     }
+
+    /**
+     * 窗口内抽一次签。uniform 全窗均匀；early 用 U² 偏态：密度从窗口开头递减，
+     * 约七成落在前半段、均值在三分之一处——比截成「前三分之一均匀」自然，
+     * 也不会像固定时刻那样一眼能看出来。
+     */
+    private fun skewed(spanMs: Long, random: Random, bias: String): Long =
+        if (bias == SessionStore.WINDOW_BIAS_EARLY) {
+            (spanMs * random.nextDouble().pow(2)).toLong()
+        } else {
+            random.nextLong(0, spanMs)
+        }
 
     /** 今天窗口的结束时刻，用于把下一次强制排到明天。 */
     fun todayWindowEnd(
@@ -75,11 +89,12 @@ object Scheduler {
         val store = SessionStore(context)
         val start = store.windowStart()
         val end = store.windowEnd()
+        val bias = store.windowBias()
 
-        var at = nextTriggerMillis(now, start, end)
+        var at = nextTriggerMillis(now, start, end, bias = bias)
         val sameDay = isSameLocalDay(at, now)
         if (skipToday || store.ranToday()) {
-            if (sameDay) at = nextTriggerMillis(todayWindowEnd(now, start, end), start, end)
+            if (sameDay) at = nextTriggerMillis(todayWindowEnd(now, start, end), start, end, bias = bias)
         } else if (!sameDay && catchUp) {
             // 今天还没跑，但今天的随机窗口已经过完 → 补一次，1–3 分钟后执行
             at = now + 60_000L + Random.nextLong(0, 120_000L)

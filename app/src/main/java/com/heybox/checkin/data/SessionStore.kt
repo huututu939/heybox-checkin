@@ -148,6 +148,11 @@ class SessionStore(context: Context) {
 
     fun skipVersion(tag: String) = prefs.edit().putString(KEY_SKIPPED_VERSION, tag).apply()
 
+    /** 首启时已问过「要不要恢复设备上的备份」；问一次就够，重装后 prefs 清零自然再问。 */
+    fun backupPrompted(): Boolean = prefs.getBoolean(KEY_BACKUP_PROMPTED, false)
+
+    fun markBackupPrompted() = prefs.edit().putBoolean(KEY_BACKUP_PROMPTED, true).apply()
+
     /**
      * 上次自动查更新的时刻。GitHub 未认证接口按 IP 限流 60 次/小时，
      * 而首页每次冷启动都会查一次——反复开关 App 会把自己查进 403。
@@ -180,6 +185,13 @@ class SessionStore(context: Context) {
     fun setWindow(startHour: Int, endHour: Int) = prefs.edit()
         .putInt(KEY_WINDOW_START, startHour)
         .putInt(KEY_WINDOW_END, endHour)
+        .apply()
+
+    /** 窗口内抽签的样式：uniform 全窗均匀；early 偏向窗口开头，早上签完更踏实。 */
+    fun windowBias(): String = prefs.getString(KEY_WINDOW_BIAS, WINDOW_BIAS_UNIFORM) ?: WINDOW_BIAS_UNIFORM
+
+    fun setWindowBias(value: String) = prefs.edit()
+        .putString(KEY_WINDOW_BIAS, if (value == WINDOW_BIAS_EARLY) WINDOW_BIAS_EARLY else WINDOW_BIAS_UNIFORM)
         .apply()
 
     /** 签到成功后是否发通知；失败与连续漏签提醒不受这个开关影响。 */
@@ -293,6 +305,7 @@ class SessionStore(context: Context) {
         internal const val KEY_SCHEDULED = "scheduled"
         private const val KEY_WINDOW_START = "window_start"
         private const val KEY_WINDOW_END = "window_end"
+        private const val KEY_WINDOW_BIAS = "window_bias"
         private const val KEY_SUCCESS_NOTIFY = "success_notify"
         private const val KEY_NIGHT_QUIET = "night_quiet"
         internal const val KEY_NEXT_TRIGGER = "next_trigger"
@@ -307,6 +320,7 @@ class SessionStore(context: Context) {
 
         private const val KEY_SKIPPED_VERSION = "skipped_version"
         private const val KEY_PERMISSION_HELP = "permission_help_seen"
+        private const val KEY_BACKUP_PROMPTED = "backup_prompted"
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
         private const val KEY_UPDATE_CHECK_OK = "update_check_ok"
 
@@ -316,6 +330,10 @@ class SessionStore(context: Context) {
         const val HISTORY_DAYS = 365
         const val DEFAULT_START_HOUR = 8
         const val DEFAULT_END_HOUR = 20
+
+        /** 抽签样式：均匀散布 / 尽量早上。 */
+        const val WINDOW_BIAS_UNIFORM = "uniform"
+        const val WINDOW_BIAS_EARLY = "early"
 
         /** 夜间静音窗口：22 点到次日 8 点。 */
         const val QUIET_START_HOUR = 22

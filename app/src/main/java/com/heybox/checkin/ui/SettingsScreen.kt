@@ -30,6 +30,8 @@ import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.SettingsExport
 import com.heybox.checkin.data.SharedSettings
+import com.heybox.checkin.data.backupImportSummary
+import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.recordsFromJson
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
@@ -51,10 +53,12 @@ internal fun SettingsTab(
     appearance: String,
     successNotify: Boolean,
     nightQuiet: Boolean,
+    windowBias: String,
     error: String?,
     scroll: ScrollState,
     onToggleScheduled: (Boolean) -> Unit,
     onWindow: (Int, Int) -> Unit,
+    onWindowBias: (String) -> Unit,
     onToggleHideRecent: (Boolean) -> Unit,
     onSuccessNotify: (Boolean) -> Unit,
     onNightQuiet: (Boolean) -> Unit,
@@ -147,6 +151,31 @@ internal fun SettingsTab(
                     onChange = { onWindow(plan.startHour, it) },
                 )
             }
+            HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
+            Text("抽签样式", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Ink.raised, RoundedCornerShape(14.dp))
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SegmentedOption("全天散布", windowBias == SessionStore.WINDOW_BIAS_UNIFORM, Modifier.weight(1f)) {
+                    onWindowBias(SessionStore.WINDOW_BIAS_UNIFORM)
+                }
+                SegmentedOption("尽量早上", windowBias == SessionStore.WINDOW_BIAS_EARLY, Modifier.weight(1f)) {
+                    onWindowBias(SessionStore.WINDOW_BIAS_EARLY)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (windowBias == SessionStore.WINDOW_BIAS_EARLY) "时刻偏向时段开头，多数日子更早签完"
+                else "时刻在时段内均匀随机",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.muted,
+                fontSize = 11.sp,
+            )
         }
 
         GroupLabel("值守")
@@ -280,15 +309,16 @@ internal fun SettingsTab(
                     secondary = null,
                 )
             } else {
-                DialogBody(
-                    "将导入：\n" +
-                        "每天自动签到 ${if (decoded.scheduled) "开启" else "关闭"}\n" +
-                        "执行时段 ${"%02d:00".format(decoded.startHour)} – ${"%02d:00".format(decoded.endHour)}\n" +
-                        "分享任务 ${decoded.shares.size} 项\n" +
-                        "最近任务隐藏 ${if (decoded.hideFromRecents) "开启" else "关闭"}\n" +
-                        "成功通知 ${if (decoded.successNotify) "开启" else "关闭"} · 夜间静音 ${if (decoded.nightQuiet) "开启" else "关闭"}\n" +
-                        "外观 ${when (decoded.appearance) { "light" -> "白天"; "dark" -> "夜间"; else -> "跟随系统" }}",
-                )
+                    DialogBody(
+                        "将导入：\n" +
+                            "每天自动签到 ${if (decoded.scheduled) "开启" else "关闭"}\n" +
+                            "执行时段 ${"%02d:00".format(decoded.startHour)} – ${"%02d:00".format(decoded.endHour)}\n" +
+                            "抽签样式 ${if (decoded.windowBias == SessionStore.WINDOW_BIAS_EARLY) "尽量早上" else "全天散布"}\n" +
+                            "分享任务 ${decoded.shares.size} 项\n" +
+                            "最近任务隐藏 ${if (decoded.hideFromRecents) "开启" else "关闭"}\n" +
+                            "成功通知 ${if (decoded.successNotify) "开启" else "关闭"} · 夜间静音 ${if (decoded.nightQuiet) "开启" else "关闭"}\n" +
+                            "外观 ${when (decoded.appearance) { "light" -> "白天"; "dark" -> "夜间"; else -> "跟随系统" }}",
+                    )
                 DialogActions(
                     primary = "导入",
                     onPrimary = {
@@ -306,10 +336,7 @@ internal fun SettingsTab(
         GlassDialog(onDismissRequest = { pendingImport = null }) {
             DialogTitle("导入备份")
             Spacer(Modifier.height(8.dp))
-            DialogBody(
-                "备份里有 ${records.size} 天签到记录。\n\n" +
-                    "同一天已有记录会被备份里的版本覆盖，其余不动。",
-            )
+            DialogBody(backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet()))
             DialogActions(
                 primary = "导入",
                 onPrimary = {

@@ -133,3 +133,18 @@ fun recordsFromJson(text: String): List<RunRecord>? = runCatching {
         array.optJSONObject(index)?.let { runRecordFromJson(it) }
     }
 }.getOrNull()
+
+/**
+ * 导入备份确认弹窗的正文：给出备份覆盖的时间范围，本机已有记录的天数也在导入前说清。
+ * 一天一条记录，重复天数 = 备份的 dayKey 与本机 dayKey 的交集。
+ */
+internal fun backupImportSummary(records: List<RunRecord>, existingDayKeys: Set<Int>): String {
+    val span = SimpleDateFormat("yyyy/M/d", Locale.CHINA)
+    val from = span.format(Date(records.minOf { it.at }))
+    val to = span.format(Date(records.maxOf { it.at }))
+    val overlap = records.map { dayKey(it.at) }.toSet().intersect(existingDayKeys).size
+    val range = if (from == to) "时间 $from" else "时间 $from 至 $to"
+    val clash = if (overlap > 0) "（涉及 ${overlap} 天）" else ""
+    return "备份里有 ${records.size} 天签到记录，$range。\n\n" +
+        "同一天已有记录会被备份里的版本覆盖$clash，其余不动。"
+}
