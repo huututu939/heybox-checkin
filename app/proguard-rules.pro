@@ -1,4 +1,4 @@
-# R8 keep 规则（v1.8.1 起 release 启用；新增反射/JS 桥时先按 docs/r8-checklist.md 回归）
+# R8 keep 规则（v1.8.1 起 release 启用；新增反射/JS 桥时先补 keep 规则并在真机回归登录与小组件）
 #
 # 项目里没有 @JavascriptInterface、没有 Class.forName；设备指纹走 evaluateJavascript 回调，
 # 小组件用显式 RemoteViews id。所以规则保持最小：只兜住 WebView 回调和 device / widget 包。
