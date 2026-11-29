@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.signStreak
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
@@ -67,19 +68,21 @@ private val WeekdayHeader = listOf("一", "二", "三", "四", "五", "六", "�
 fun RecordScreen(history: List<RunRecord>, onBack: () -> Unit) {
     BackHandler { onBack() }
     val now = System.currentTimeMillis()
+    // remember 的 key 带上「今天是哪天」：页面开着跨了午夜也能换到新一天，不然「今天」的点会标在昨天
+    val dayStamp = dayKey(now)
     // 365 格带日期格式化，包一层 remember 避免每次重组都重算
-    val cells = remember(history) { weekCells(history, now, SessionStore.HISTORY_DAYS) }
+    val cells = remember(history, dayStamp) { weekCells(history, now, SessionStore.HISTORY_DAYS) }
     val doneAll = cells.count { it.state == DayState.DONE }
     val missedAll = cells.count { it.state == DayState.NONE || it.state == DayState.FAILED }
-    val months = remember(history) { monthGrids(history, now, SessionStore.HISTORY_DAYS) }
-    val streak = remember(history) { signStreak(history, now) }
-    val share = remember(history) { shareSummary(history, now) }
+    val months = remember(history, dayStamp) { monthGrids(history, now, SessionStore.HISTORY_DAYS) }
+    val streak = remember(history, dayStamp) { signStreak(history, now) }
+    val share = remember(history, dayStamp) { shareSummary(history, now) }
     val milestone = remember(streak) { nextMilestone(streak) }
     val thisMonth = remember(months) { months.firstOrNull()?.let { monthSummary(it.days) } }
     // 默认选当前月份；今天还没记录就选本月最近一个有记录的日子，保证选中态落在可见日历里
     val newestMonth = months.firstOrNull()
     val newestKey = newestMonth?.monthKey
-    var selected by remember(history) { mutableStateOf(defaultDay(cells, newestKey)) }
+    var selected by remember(history, dayStamp) { mutableStateOf(defaultDay(cells, newestKey)) }
     // 一年有十三个月，一次只展示选中的那个月
     var selectedMonth by remember(months) { mutableStateOf(newestKey) }
     val grid = months.firstOrNull { it.monthKey == selectedMonth } ?: newestMonth

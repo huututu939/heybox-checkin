@@ -18,14 +18,17 @@ fun missStreak(
     maxDays: Int = SessionStore.HISTORY_DAYS,
 ): Int {
     if (history.isEmpty()) return 0
-    val firstDay = history.minOf { dayKey(it.at) }
+    // 历史有一年 365 条，按天建索引再查表：逐格扫全量是 365×365 次 Calendar 分配，
+    // 小组件 onUpdate 在主线程跑这个会卡
+    val byDay = history.associateBy { dayKey(it.at) }
+    val firstDay = byDay.keys.min()
     var streak = 0
     val base = Calendar.getInstance().apply { timeInMillis = now }
     for (offset in 0..maxDays) {
         val day = (base.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -offset) }
-        val millis = day.timeInMillis
-        if (dayKey(millis) < firstDay) break
-        val record = history.firstOrNull { dayKey(it.at) == dayKey(millis) }
+        val key = dayKey(day.timeInMillis)
+        if (key < firstDay) break
+        val record = byDay[key]
         // signed = 真签上了；!executed = 今天已被别的入口做完，也算完成
         if (record != null && (record.signed || !record.executed)) break
         if (offset == 0 && record == null) continue
@@ -50,14 +53,15 @@ fun signStreak(
     maxDays: Int = SessionStore.HISTORY_DAYS,
 ): Int {
     if (history.isEmpty()) return 0
-    val firstDay = history.minOf { dayKey(it.at) }
+    val byDay = history.associateBy { dayKey(it.at) }
+    val firstDay = byDay.keys.min()
     var streak = 0
     val base = Calendar.getInstance().apply { timeInMillis = now }
     for (offset in 0..maxDays) {
         val day = (base.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -offset) }
-        val millis = day.timeInMillis
-        if (dayKey(millis) < firstDay) break
-        val record = history.firstOrNull { dayKey(it.at) == dayKey(millis) }
+        val key = dayKey(day.timeInMillis)
+        if (key < firstDay) break
+        val record = byDay[key]
         val signed = record != null && (record.signed || !record.executed)
         if (!signed) {
             // 今天的随机时刻可能还没到，没记录不代表断

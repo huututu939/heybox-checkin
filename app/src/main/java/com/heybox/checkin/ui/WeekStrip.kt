@@ -1,6 +1,7 @@
 package com.heybox.checkin.ui
 
 import com.heybox.checkin.data.RunRecord
+import com.heybox.checkin.data.dayKey
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -42,15 +43,22 @@ data class WeekCell(
  */
 internal fun weekCells(history: List<RunRecord>, now: Long, days: Int = 7): List<WeekCell> {
     val base = Calendar.getInstance().apply { timeInMillis = now }
+    // 落库时按天去重，一天最多一条记录：建一次 dayKey 索引，每格查表而不是扫全量
+    // （记录页一年 365 格 × 全量扫描是十几万次 Calendar 分配，进来会明显卡一下）
+    val byDay = history.associateBy { dayKey(it.at) }
+    val timeFormat = SimpleDateFormat("HH:mm", Locale.CHINA)
+    val dayFormat = SimpleDateFormat("M/d", Locale.CHINA)
+    val monthFormat = SimpleDateFormat("M月", Locale.CHINA)
+    val weekdayFormat = SimpleDateFormat("E", Locale.CHINA)
     val cells = ArrayList<WeekCell>(days)
     for (offset in days - 1 downTo 0) {
         val day = (base.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -offset) }
         val millis = day.timeInMillis
-        val record = history.firstOrNull { isSameLocalDay(it.at, millis) }
+        val record = byDay[dayKey(millis)]
         cells += WeekCell(
-            monthDay = formatMonthDay(millis),
-            monthLabel = formatMonth(millis),
-            weekday = weekdayShort(millis),
+            monthDay = dayFormat.format(Date(millis)),
+            monthLabel = monthFormat.format(Date(millis)),
+            weekday = weekdayFormat.format(Date(millis)).removePrefix("周"),
             state = when {
                 record == null -> DayState.NONE
                 !record.executed -> DayState.SKIPPED
@@ -58,7 +66,7 @@ internal fun weekCells(history: List<RunRecord>, now: Long, days: Int = 7): List
                 else -> DayState.FAILED
             },
             today = offset == 0,
-            time = record?.let { SimpleDateFormat("HH:mm", Locale.CHINA).format(Date(it.at)) },
+            time = record?.let { timeFormat.format(Date(it.at)) },
             executed = record?.executed == true,
             expDelta = record?.expDelta,
             coinDelta = record?.coinDelta ?: 0,
@@ -113,8 +121,3 @@ internal fun mondayIndex(year: Int, month: Int, day: Int): Int {
     }
     return (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7
 }
-
-private fun formatMonth(millis: Long): String = SimpleDateFormat("M月", Locale.CHINA).format(Date(millis))
-
-private fun weekdayShort(millis: Long): String =
-    SimpleDateFormat("E", Locale.CHINA).format(Date(millis)).removePrefix("周")

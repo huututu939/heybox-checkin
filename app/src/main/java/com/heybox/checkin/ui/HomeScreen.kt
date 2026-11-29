@@ -30,6 +30,7 @@ import com.heybox.checkin.data.SettingsExport
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.missStreak
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.heybox.checkin.ui.theme.LocalBackdrop
@@ -178,10 +179,12 @@ fun HomeScreen(
         ranToday && todayRecord.error != null -> TodayStatus.FAILED
         else -> TodayStatus.PENDING
     }
-    val cells = weekCells(history, now)
+    // 这两行每次重组都会执行，包上 remember；key 带当天日期，跨天后自然重算
+    val dayStamp = dayKey(now)
+    val cells = remember(history, dayStamp) { weekCells(history, now) }
     // 连续没签上也属于「今天该知道的事」：闹钟被 ROM 清掉不会留下失败记录，
     // 只靠记录页等用户自己翻是发现不了的
-    val missed = missStreak(history, now)
+    val missed = remember(history, dayStamp) { missStreak(history, now) }
     val lastFailure = history.firstOrNull { !it.signed && it.error != null }
     val lastReason = lastFailure?.error
     // 登录过期时横幅直接给「重新登录」，比让用户点进记录页自己判断有用
