@@ -136,12 +136,14 @@ object Scheduler {
     private fun scheduleAt(context: Context, atMillis: Long, pending: PendingIntent): Boolean {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms()
+        if (!exact) {
+            // inexact 广播没有前台服务豁免（Android 12+），定时触发必然起不来服务，
+            // 然后按预算重排再一次失败——纯烧预算。宁可不排：界面显示「未排定」、
+            // 自检里精确闹钟一项可见，权限给回后首页 resume 会重排。
+            return false
+        }
         return runCatching {
-            if (exact) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-            else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
-        }.recoverCatching {
-            // 精确闹钟被拒时退回非精确，至少别把这次执行整段丢掉。
-            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
         }.isSuccess
     }
 

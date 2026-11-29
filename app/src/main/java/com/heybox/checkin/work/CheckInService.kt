@@ -44,9 +44,19 @@ class CheckInService : Service() {
         // 同一实例重复收到 start 时，不要用「准备中」覆盖正在跑的那次进度。
         startForeground(SERVICE_ID, Notifications.serviceNotification(this, RunState.stage.value.ifEmpty { "准备中…" }))
         val force = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
+        if (job?.isActive == true) return START_NOT_STICKY
+        // 在主线程同步取锁：放协程里取的话，「服务已 start 但协程还没拿到锁」的窗口内，
+        // 截止检查会误判成可以补签，白扣一次当晚预算
+        if (!RunLock.tryAcquire()) {
+            // 另一次执行持有锁，它自己会负责排下一次。这里只是重复启动，
+            // 既不能覆盖它的闹钟，也不该发一条「签到失败」通知。
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
         // 触发时刻就是本次任务的归属时刻：23:58 排的任务跨到 00:02 结束，
         // 记录、已跑标记、增量合并都要算回 23:58 那一天，不能全按结束时的时间算
-        if (job?.isActive != true) job = scope.launch { runDaily(force, System.currentTimeMillis()) }
+        job = scope.launch { runDaily(force, System.currentTimeMillis()) }
         return START_NOT_STICKY
     }
 
@@ -81,13 +91,6 @@ class CheckInService : Service() {
 
     private suspend fun runDaily(force: Boolean, runDay: Long) {
         val store = SessionStore(this)
-        if (!RunLock.tryAcquire()) {
-            // 另一次执行持有锁，它自己会负责排下一次。这里只是重复启动，
-            // 既不能覆盖它的闹钟，也不该发一条「签到失败」通知。
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return
-        }
         RunState.start("检查今日状态…")
         try {
             execute(store, force, runDay)
@@ -100,7 +103,7 @@ class CheckInService : Service() {
     private suspend fun execute(store: SessionStore, force: Boolean, runDay: Long) {
         val config = store.load()
         if (config == null) {
-            finish(store, false, "还没有登录小黑盒账号，打开 App 登录一次再开启定时")
+            finish(store, false, "还没有登录小黑盒账号，打开 App 登录一次再开启定时", runDay = runDay)
             return
         }
 
@@ -125,7 +128,7 @@ class CheckInService : Service() {
                 store.setLastResult("今天已完成，跳过")
                 store.markRanToday(dayKey(runDay))
                 store.saveRun(mergeBalance(store, RunRecord.from(inspection.snapshot, true), runDay))
-                finish(store, true, "今天已完成，跳过")
+                finish(store, true, "今天已完成，跳过", runDay = runDay)
                 return
             }
             val report = runner.runDaily(inspection)
@@ -140,7 +143,7 @@ class CheckInService : Service() {
             store.markRanToday(dayKey(runDay))
             store.clearSessionExpired()
             store.saveRun(mergeRun(store, RunRecord.from(report.snapshot, true, report), runDay))
-            finish(store, true, text)
+            finish(store, true, text, runDay = runDay)
         } catch (e: CancellationException) {
             // 服务被系统回收 / 主动停止：把取消继续往上抛，不要报成签到失败。
             throw e
@@ -149,7 +152,7 @@ class CheckInService : Service() {
             store.markSessionExpired()
             store.setLastResult("登录已过期：${failure.message}")
             recordFailure(store, failure.message, failure.kind, runDay)
-            finish(store, false, failure.message, retry = false, failure = failure)
+            finish(store, false, failure.message, retry = false, failure = failure, runDay = runDay)
         } catch (e: Exception) {
             val failure = classifyFailure(e)
             store.setLastResult("失败：${failure.message}")
@@ -157,13 +160,14 @@ class CheckInService : Service() {
             // 手动点「立即重试」时不再自动重试，避免连点造成的循环；
             // 人机验证重试多少次都过不去，也直接省掉这次重试预算。
             val retry = !force && failure.kind != FailureKind.CAPTCHA
-            finish(store, false, failure.message, retry = retry, failure = failure)
+            finish(store, false, failure.message, retry = retry, failure = failure, runDay = runDay)
         }
     }
 
     /**
      * @param retry 失败时是否用当天重试预算再试一次（10–25 分钟后），预算用完就排到明天。
      * @param failure 失败分类；连续漏签天数会把今天这次算进去，≥2 天时通知会响一声。
+     * @param runDay 本次任务的归属日：跨午夜完成的任务要拿它判断「今天」还该不该跳过。
      */
     private fun finish(
         store: SessionStore,
@@ -171,6 +175,7 @@ class CheckInService : Service() {
         text: String,
         retry: Boolean = false,
         failure: Failure? = null,
+        runDay: Long,
     ) {
         // 必须在 recordFailure 之后算，否则今天这次还没落库，连续天数会少一天
         val streak = if (success) 0 else missStreak(store.history())
@@ -187,17 +192,20 @@ class CheckInService : Service() {
                 kind = failure?.kind,
             )
         }
+        // 任务归属日还是「今天」时才跳过今天：23:58 的任务 00:02 跑完，markRanToday 标的是
+        // 昨天与新的一天都不再排主闹钟，整天只剩一个截止闹钟兜底——ROM 把它清掉就漏一天
+        val skipToday = Scheduler.isSameLocalDay(runDay, System.currentTimeMillis())
         when {
             success -> {
                 store.resetRetry()
-                Scheduler.scheduleNext(this, skipToday = true)
+                Scheduler.scheduleNext(this, skipToday = skipToday)
             }
             retry && store.takeRetry() -> {
                 val at = System.currentTimeMillis() + Random.nextLong(600_000L, 1_500_000L)
                 val ok = Scheduler.schedule(this, at)
                 store.setNextTrigger(if (ok) at else 0L)
             }
-            else -> Scheduler.scheduleNext(this, skipToday = true)
+            else -> Scheduler.scheduleNext(this, skipToday = skipToday)
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         Widgets.refresh(this)

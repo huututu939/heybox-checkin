@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
-import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.signStreak
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
@@ -65,11 +64,11 @@ private val WeekdayHeader = listOf("一", "二", "三", "四", "五", "六", "�
  * 颜色就是状态，空白就是没记录。文字只留选中那天的结果。
  */
 @Composable
-fun RecordScreen(history: List<RunRecord>, onBack: () -> Unit) {
+fun RecordScreen(history: List<RunRecord>, dayStamp: Int, onBack: () -> Unit) {
     BackHandler { onBack() }
-    val now = System.currentTimeMillis()
-    // remember 的 key 带上「今天是哪天」：页面开着跨了午夜也能换到新一天，不然「今天」的点会标在昨天
-    val dayStamp = dayKey(now)
+    // 「今天是哪天」由宿主（首页的午夜 ticker）下发：页面开着跨了午夜也能换到新一天，
+    // 不然「今天」的点会标在昨天、漏签分布也还是昨天算的那份
+    val now = remember(dayStamp) { System.currentTimeMillis() }
     // 365 格带日期格式化，包一层 remember 避免每次重组都重算
     val cells = remember(history, dayStamp) { weekCells(history, now, SessionStore.HISTORY_DAYS) }
     val doneAll = cells.count { it.state == DayState.DONE }

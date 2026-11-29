@@ -88,32 +88,56 @@ internal fun RunRecord.toJsonObject(): org.json.JSONObject {
     }
 }
 
-internal fun runRecordFromJson(json: org.json.JSONObject): RunRecord? {
+/**
+ * 单条记录从 JSON 读回。
+ *
+ * 两套校验层级（默认宽松，备份导入传 [rejectFuture] = true）：
+ * - 本地落库读回必须宽容——设备时钟被回调超过一天时，已存记录的 at 会落到「未来」，
+ *   这里若丢弃，下一次 [appendHistory][SessionStore.appendHistory] 会用过滤后的列表
+ *   重写 prefs，那些记录连同自动备份一起永久消失；
+ * - 备份导入来自文件，时间在未来、数值离谱、任务状态不认识的一律视为伪造处理。
+ */
+internal fun runRecordFromJson(json: org.json.JSONObject, rejectFuture: Boolean = false): RunRecord? {
     val at = json.optLong("at")
-    // at 缺失（补成 0 → 19700101）或离谱到未来，都说明这条不可信：宁可丢掉，
-    // 也不能让坏文件污染统计、连签告警，甚至覆盖当天的真实结果
-    if (at <= 0L || at > System.currentTimeMillis() + FUTURE_TOLERANCE_MS) return null
+    if (at <= 0L) return null
+    if (rejectFuture && at > System.currentTimeMillis() + FUTURE_TOLERANCE_MS) return null
+    // 数值边界：挡「coin = -99999999」这类会污染走势与统计的伪造值。离谱但方向合理的
+    // 数值夹回边界而不是整条丢弃，能多救回一天是一天
+    fun bounded(name: String, min: Long, max: Long): Long = json.optLong(name).coerceIn(min, max)
+    fun optionalBounded(name: String, min: Long, max: Long): Long? =
+        if (json.has(name)) bounded(name, min, max) else null
     val tasksJson = json.optJSONObject("tasks")
     val states = buildMap {
-        tasksJson?.keys()?.forEach { key -> put(key, tasksJson.optString(key)) }
+        tasksJson?.keys()?.forEach { key ->
+            val state = tasksJson.optString(key)
+            if (state in TASK_STATES && key.length <= TASK_ID_MAX) put(key, state)
+        }
     }
     return RunRecord(
         at = at,
         executed = json.optBoolean("executed"),
-        expDelta = if (json.has("exp_delta")) json.optLong("exp_delta") else null,
-        coinDelta = json.optLong("coin_delta"),
-        batteryDelta = if (json.has("battery_delta")) json.optLong("battery_delta") else null,
-        exp = json.optLong("exp"),
-        coin = json.optLong("coin"),
-        battery = if (json.has("battery")) json.optLong("battery") else null,
-        level = if (json.has("level")) json.optLong("level") else null,
-        maxExp = if (json.has("max_exp")) json.optLong("max_exp") else null,
+        expDelta = optionalBounded("exp_delta", -TASK_DELTA_LIMIT, TASK_DELTA_LIMIT),
+        coinDelta = bounded("coin_delta", -TASK_DELTA_LIMIT, TASK_DELTA_LIMIT),
+        batteryDelta = optionalBounded("battery_delta", -TASK_DELTA_LIMIT, TASK_DELTA_LIMIT),
+        exp = bounded("exp", 0, EXP_LIMIT),
+        coin = bounded("coin", 0, COIN_LIMIT),
+        battery = optionalBounded("battery", 0, COIN_LIMIT),
+        level = optionalBounded("level", 0, LEVEL_LIMIT),
+        maxExp = optionalBounded("max_exp", 0, EXP_LIMIT),
         signed = json.optBoolean("signed"),
         taskStates = states,
-        error = json.optString("error").takeIf { it.isNotEmpty() },
-        errorKind = json.optString("error_kind").takeIf { it.isNotEmpty() },
+        error = json.optString("error").takeIf { it.isNotEmpty() }?.take(ERROR_MAX),
+        errorKind = json.optString("error_kind").takeIf { it.isNotEmpty() }?.take(ERROR_MAX),
     )
 }
+
+private val TASK_STATES = setOf("waiting", "executed", "finish")
+private const val TASK_ID_MAX = 24
+private const val TASK_DELTA_LIMIT = 10_000_000L
+private const val EXP_LIMIT = 100_000_000L
+private const val COIN_LIMIT = 1_000_000_000L
+private const val LEVEL_LIMIT = 1_000L
+private const val ERROR_MAX = 200
 
 /** 整份历史导出成 JSON：机器可读，换机恢复用。CSV 仍然是人看的版本。 */
 fun historyJson(history: List<RunRecord>): String = org.json.JSONObject().apply {
@@ -137,7 +161,8 @@ fun recordsFromJson(text: String): List<RunRecord>? = runCatching {
     if (array.length() > MAX_IMPORT_RECORDS) return null
     val byDay = LinkedHashMap<Int, RunRecord>()
     for (index in 0 until array.length()) {
-        array.optJSONObject(index)?.let { runRecordFromJson(it) }?.let { byDay[dayKey(it.at)] = it }
+        array.optJSONObject(index)?.let { runRecordFromJson(it, rejectFuture = true) }
+            ?.let { byDay[dayKey(it.at)] = it }
     }
     byDay.values.sortedBy { it.at }
 }.getOrNull()

@@ -47,13 +47,20 @@ jobs:
             exit 1
           fi
           PREV_TAG=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
-          if [ -n "$PREV_TAG" ]; then
-            PREV_VC=$(git show "$PREV_TAG:app/build.gradle.kts" | grep -m1 '^ *versionCode' | sed -E 's/.*versionCode = ([0-9]+).*/\1/')
-            echo "prev tag $PREV_TAG versionCode=$PREV_VC"
-            if [ "$VC" -le "$PREV_VC" ]; then
-              echo "versionCode=$VC 没有大于上一版 $PREV_TAG 的 $PREV_VC，覆盖安装会被系统拒绝" >&2
+          # 遍历所有历史 tag 取最大 versionCode（不比最近的 tag——别的分支可能发过更大的号）
+          MAX_VC=""
+          for t in $(git tag -l 'v*' | grep -v "^$GITHUB_REF_NAME$" || true); do
+            VC_T=$(git show "$t:app/build.gradle.kts" | grep -m1 '^ *versionCode' | sed -E 's/.*versionCode = ([0-9]+).*/\1/')
+            if [ -n "$VC_T" ] && { [ -z "$MAX_VC" ] || [ "$VC_T" -gt "$MAX_VC" ]; }; then MAX_VC=$VC_T; fi
+          done
+          if [ -n "$MAX_VC" ]; then
+            echo "历史最大 versionCode=$MAX_VC${PREV_TAG:+（最近 tag $PREV_TAG）}"
+            if [ "$VC" -le "$MAX_VC" ]; then
+              echo "versionCode=$VC 没有大于历史最大的 $MAX_VC，覆盖安装会被系统拒绝" >&2
               exit 1
             fi
+          else
+            echo "没有历史 tag，跳过 versionCode 递增比较（首个版本）"
           fi
 
       - name: Restore signing config

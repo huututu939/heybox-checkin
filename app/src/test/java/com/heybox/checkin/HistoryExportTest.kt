@@ -150,4 +150,37 @@ class HistoryExportTest {
         val json = """{"app":"heybox-checkin","schema":1,"records":[$many]}"""
         assertNull(recordsFromJson(json))
     }
+
+    @Test
+    fun `本地读回宽容保留未来时间戳，导入才拒绝`() {
+        val future = System.currentTimeMillis() + 48L * 3600_000L
+        val json = """{"at":$future, "executed": true, "signed": true}"""
+        // 本地落库读回必须保留：设备时钟被回调时不能丢记录（appendHistory 会重写 prefs）
+        val kept = com.heybox.checkin.data.runRecordFromJson(org.json.JSONObject(json))
+        assertEquals(future, kept?.at)
+        // 备份导入严格：未来的记录视为伪造，过滤后一条不剩就是空列表
+        val imported = recordsFromJson("""{"app":"heybox-checkin","schema":1,"records":[$json]}""")
+        assertTrue(imported != null && imported.isEmpty())
+    }
+
+    @Test
+    fun `离谱数值被夹回边界`() {
+        val json = """{"at":${System.currentTimeMillis()}, "coin": -99999999, "level": 999999, "signed": true}"""
+        val record = com.heybox.checkin.data.runRecordFromJson(org.json.JSONObject(json), rejectFuture = true)!!
+        assertEquals(0L, record.coin)
+        assertEquals(1000L, record.level)
+    }
+
+    @Test
+    fun `备份合并保留本机没有的旧日，同天以本机为准`() {
+        val backup = listOf(done(at(2026, 10, 1)), done(at(2026, 10, 2)), done(at(2026, 11, 20)))
+        val local = listOf(done(at(2026, 11, 20)), done(at(2026, 11, 21)))
+        val merged = com.heybox.checkin.data.HistoryBackup.mergeByDay(backup, local)
+        // 备份 3 天全保留（本机没有 10 月的两条）+ 本机新增 11/21，11/20 同天去重
+        assertEquals(4, merged.size)
+        assertTrue(merged.any { it.at == at(2026, 10, 1) })
+        assertTrue(merged.any { it.at == at(2026, 10, 2) })
+        assertEquals(at(2026, 11, 21), merged.first().at)
+        assertEquals(1, merged.count { it.at == at(2026, 11, 20) })
+    }
 }

@@ -324,7 +324,13 @@ private fun App(
             LoginScreen(
                 context = context,
                 store = store,
-                onLoggedIn = { config = it },
+                onLoggedIn = {
+                    config = it
+                    // 重新登录补当天：过期当天 09:00 的闹钟已被排到次日，21:00 才重登的话
+                    // 当天没有闹钟、截止检查也过了（当时还是过期态）——不补就静默丢一天。
+                    // 窗口内重抽今天的点；窗口已过（catchUp）1–3 分钟后立刻补跑
+                    if (!store.ranToday()) Scheduler.scheduleNext(context)
+                },
                 previewCode = previewCode,
             )
         } else {

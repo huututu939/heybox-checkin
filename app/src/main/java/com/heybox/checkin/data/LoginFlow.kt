@@ -58,6 +58,9 @@ class LoginFlow(private val context: Context, private val store: SessionStore) {
         pendingPhone = null
     }
 
+    /** 发过码还没验证：进程被杀后为 false，界面据此解锁重发，而不是让用户永远填不了码。 */
+    fun hasPending(): Boolean = pending != null
+
     private companion object {
         // 发码到验证之间要跨 Activity 重建（旋屏、跳去短信 App 取码再回来）：
         // 状态挂类级，跟进程走；verify 成功或 cancel 时清掉

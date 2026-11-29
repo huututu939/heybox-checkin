@@ -92,7 +92,16 @@ fun LoginScreen(
                     message = ""
                     onLoggedIn(it)
                 }
-                .onFailure { message = "登录失败：${describe(it)}" }
+                .onFailure {
+                    if (!flow.hasPending()) {
+                        // 进程被杀会把发码状态清掉（rememberSaveable 只救了界面标志）：
+                        // 解锁验证码框引导重新发码，别让用户永远卡在「请先获取验证码」
+                        codeSent = false
+                        message = "验证码状态已失效，请重新获取"
+                    } else {
+                        message = "登录失败：${describe(it)}"
+                    }
+                }
             busy = false
         }
     }

@@ -21,6 +21,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +39,9 @@ import com.heybox.checkin.ui.theme.NumberTiny
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 
 
@@ -72,6 +76,7 @@ internal fun SettingsTab(
     onHistoryChanged: () -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // 退出会清掉登录态、历史和定时，先问一句，免得误触
     var askLogout by remember { mutableStateOf(false) }
     var exportText by remember { mutableStateOf<String?>(null) }
@@ -82,16 +87,21 @@ internal fun SettingsTab(
     var importMessage by remember { mutableStateOf<String?>(null) }
     val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val text = runCatching {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                stream.readBytes().toString(Charsets.UTF_8)
+        // 读文件 + 解析放 IO 线程：一年备份上百 KB，主线程读会让界面顿一下
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.readBytes().toString(Charsets.UTF_8)
+                    }
+                }.getOrNull()
             }
-        }.getOrNull()
-        val records = text?.let { recordsFromJson(it) }
-        if (records.isNullOrEmpty()) {
-            importMessage = "没有读到盒签备份。选「导出备份」生成的 JSON 文件。"
-        } else {
-            pendingImport = records
+            val records = text?.let { recordsFromJson(it) }
+            if (records.isNullOrEmpty()) {
+                importMessage = "没有读到盒签备份。选「导出备份」生成的 JSON 文件。"
+            } else {
+                pendingImport = records
+            }
         }
     }
 

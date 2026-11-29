@@ -23,15 +23,20 @@ object Widgets {
 
     fun refresh(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
-        // 历史只读一次：每个组件实例各解析一遍 365 条 JSON 是纯浪费
-        val history = SessionStore(context).history()
         val targets = listOf(
             Widget4x1Provider::class.java to R.layout.widget_4x1,
             Widget2x2Provider::class.java to R.layout.widget_2x2,
         )
-        for ((provider, layout) in targets) {
+        // 先查有哪些组件实例挂在桌面上：一个都没有就不用读历史——
+        // 否则每次 resume 都白解析一遍最多 365 条 JSON
+        val pending = targets.mapNotNull { (provider, layout) ->
             val ids = manager.getAppWidgetIds(ComponentName(context, provider))
-            if (ids.isEmpty()) continue
+            if (ids.isEmpty()) null else layout to ids
+        }
+        if (pending.isEmpty()) return
+        // 历史只读一次：每个组件实例各解析一遍是纯浪费
+        val history = SessionStore(context).history()
+        for ((layout, ids) in pending) {
             val views = build(context, layout, history)
             for (id in ids) manager.updateAppWidget(id, views)
         }

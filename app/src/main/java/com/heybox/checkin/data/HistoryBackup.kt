@@ -29,12 +29,10 @@ object HistoryBackup {
         if (history.isEmpty()) return
         // 历史数据损坏待恢复时也别写：现在的 1 条会把长备份压掉
         if (store.historyCorrupted()) return
-        // 本机比备份还少，多半是还没导入恢复：没点过「不用恢复」前不许把长备份压短
-        if (!store.backupPrompted()) {
-            val existing = findBackup(context)
-            if (existing != null && existing.size > history.size) return
-        }
-        val text = historyJson(history)
+        // 用户明确说过「不用恢复」之后才允许全量覆盖；否则按天合并——
+        // 只比条数不够（本机 10 天也可能比备份 8 天少 6 个旧日），合并天然不丢
+        val merged = if (store.backupPrompted()) history else mergeWithBackup(context, history)
+        val text = historyJson(merged)
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 writeToMediaStore(context, text)
@@ -42,6 +40,17 @@ object HistoryBackup {
                 writeToFile(context, text)
             }
         }
+    }
+
+    /** 设备上已有备份与本机历史按天合并，同一天以本机为准（数据更新）。 */
+    internal fun mergeWithBackup(context: Context, history: List<RunRecord>): List<RunRecord> =
+        findBackup(context)?.let { mergeByDay(it, history) } ?: history
+
+    /** 纯函数部分，JVM 单测用：备份里本机还没有的日子一律保留。 */
+    internal fun mergeByDay(existing: List<RunRecord>, history: List<RunRecord>): List<RunRecord> {
+        val byDay = existing.associateBy { dayKey(it.at) }.toMutableMap()
+        history.forEach { byDay[dayKey(it.at)] = it }
+        return byDay.values.sortedByDescending { it.at }.take(SessionStore.HISTORY_DAYS)
     }
 
     /**

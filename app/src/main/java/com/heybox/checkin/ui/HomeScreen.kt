@@ -152,12 +152,17 @@ fun HomeScreen(
         }
     }
 
-    // 重装 / 清数据后本机没有历史，但自动备份还躺在公共目录里——问一次要不要恢复。
-    // 问过（导入或不要）就不再弹；重装后 prefs 清零自然再问。
+    // 重装 / 清数据后，设备里的自动备份是唯一完整历史——问一次要不要恢复。
+    // 条件只看「问过没有」：本机已有 1 条失败记录也不能把提示锁死；
+    // 本机不比备份少（老用户升级、备份本就是本机写出的）就静默跳过，不打扰
     LaunchedEffect(Unit) {
         if (previewHistory != null) return@LaunchedEffect
-        if (store.backupPrompted() || store.history().isNotEmpty()) return@LaunchedEffect
+        if (store.backupPrompted()) return@LaunchedEffect
         val records = withContext(Dispatchers.IO) { HistoryBackup.findBackup(context) } ?: return@LaunchedEffect
+        if (store.history().size >= records.size) {
+            store.markBackupPrompted()
+            return@LaunchedEffect
+        }
         foundBackup = records
     }
 
@@ -170,19 +175,10 @@ fun HomeScreen(
         )
     }
 
-    if (showAbout) {
-        AboutScreen(onBack = { showAbout = false }, resumeTick = resumeTick)
-        return
-    }
-    if (showRecord) {
-        RecordScreen(history = history, onBack = { showRecord = false })
-        return
-    }
-
-    val now = System.currentTimeMillis()
     // 值守设备可能整天不锁屏：过了午夜没有重组，「今天」就还挂在昨天。
-    // 睡到下一个零点把自己叫醒一次，让下面的派生全部重算。
-    var dayTick by remember { mutableStateOf(dayKey(now)) }
+    // 睡到下一个零点把自己叫醒一次。放在 showAbout/showRecord 的提前 return 之前——
+    // 不然进了记录页 ticker 就离开组合，记录页跨午夜还是昨天的格子
+    var dayTick by remember { mutableStateOf(dayKey(System.currentTimeMillis())) }
     LaunchedEffect(Unit) {
         if (previewHistory != null) return@LaunchedEffect
         while (true) {
@@ -197,6 +193,17 @@ fun HomeScreen(
             dayTick = dayKey(System.currentTimeMillis())
         }
     }
+
+    if (showAbout) {
+        AboutScreen(onBack = { showAbout = false }, resumeTick = resumeTick)
+        return
+    }
+    if (showRecord) {
+        RecordScreen(history = history, dayStamp = dayTick, onBack = { showRecord = false })
+        return
+    }
+
+    val now = System.currentTimeMillis()
     // 只有同一天的记录才能当「今天」用，否则跨天之后首页会挂着昨天的完成态和增量。
     // 从 history 派生而不是单独存一份：导入备份后两条数据源会短暂不一致
     val todayRecord = history.firstOrNull { isSameLocalDay(it.at, now) }
