@@ -82,6 +82,8 @@ internal fun SettingsTab(
     var exportText by remember { mutableStateOf<String?>(null) }
     var importOpen by remember { mutableStateOf(false) }
     var selfCheckOpen by remember { mutableStateOf(false) }
+    var wecomOpen by remember { mutableStateOf(false) }
+    var wecomEnabled by remember { mutableStateOf(store.wecomEnabled()) }
     // 备份导入：选完文件先确认再写入；选错了给一句能行动的提示
     var pendingImport by remember { mutableStateOf<List<RunRecord>?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
@@ -212,6 +214,13 @@ internal fun SettingsTab(
                 note = "${SessionStore.QUIET_START_HOUR}:00 – 次日 ${SessionStore.QUIET_END_HOUR}:00 的成功通知不弹，失败照常",
                 checked = nightQuiet,
                 onChange = onNightQuiet,
+            )
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow(
+                text = "企业微信推送",
+                note = "签到成功或失败都推到群里",
+                status = if (wecomEnabled) "已开启" else "未开启",
+                onClick = { wecomOpen = true },
             )
         }
 
@@ -383,5 +392,13 @@ internal fun SettingsTab(
 
     if (selfCheckOpen) {
         SelfCheckDialog(context, onClose = { selfCheckOpen = false })
+    }
+
+    if (wecomOpen) {
+        WeComDialog(
+            store = store,
+            onClose = { wecomOpen = false },
+            onChanged = { wecomEnabled = it },
+        )
     }
 }

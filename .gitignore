@@ -19,6 +19,7 @@ keystore.properties
 
 # 本机工具与截图
 tools/*.png
+tools/*.html
 *.log
 
 # 开发侧笔记：仓库对外只放代码与使用者需要的内容

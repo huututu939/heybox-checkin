@@ -149,7 +149,13 @@ internal fun PermissionRow(
 }
 
 @Composable
-internal fun ChevronRow(text: String, glyph: RowGlyph? = null, onClick: () -> Unit) {
+internal fun ChevronRow(
+    text: String,
+    glyph: RowGlyph? = null,
+    note: String? = null,
+    status: String? = null,
+    onClick: () -> Unit,
+) {
     val muted = Ink.muted
     Row(
         modifier = Modifier
@@ -159,24 +165,41 @@ internal fun ChevronRow(text: String, glyph: RowGlyph? = null, onClick: () -> Un
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             if (glyph != null) {
                 RowIcon(glyph)
                 Spacer(Modifier.width(12.dp))
             }
-            Text(text, style = MaterialTheme.typography.titleMedium, color = Ink.ink)
-        }
-        Canvas(Modifier.size(8.dp, 13.dp)) {
-            val path = Path().apply {
-                moveTo(size.width * 0.2f, size.height * 0.12f)
-                lineTo(size.width * 0.8f, size.height * 0.5f)
-                lineTo(size.width * 0.2f, size.height * 0.88f)
+            Column {
+                Text(text, style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                if (note != null) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.5.sp,
+                    )
+                }
             }
-            drawPath(
-                path,
-                color = muted,
-                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (status != null) {
+                Text(status, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Canvas(Modifier.size(8.dp, 13.dp)) {
+                val path = Path().apply {
+                    moveTo(size.width * 0.2f, size.height * 0.12f)
+                    lineTo(size.width * 0.8f, size.height * 0.5f)
+                    lineTo(size.width * 0.2f, size.height * 0.88f)
+                }
+                drawPath(
+                    path,
+                    color = muted,
+                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
         }
     }
 }

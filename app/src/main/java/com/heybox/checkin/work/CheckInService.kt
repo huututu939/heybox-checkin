@@ -14,6 +14,7 @@ import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.HistoryBackup
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.WeComWebhook
 import com.heybox.checkin.data.classifyFailure
 import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.missStreak
@@ -192,6 +193,9 @@ class CheckInService : Service() {
                 kind = failure?.kind,
             )
         }
+        // 企业微信推送独立于本地通知开关（成功通知/夜间静音只影响手机通知），
+        // 开着就推；发不出去只当没发，绝不影响签到、排程与备份
+        pushWeCom(store, success, text, failure, streak)
         // 任务归属日还是「今天」时才跳过今天：23:58 的任务 00:02 跑完，markRanToday 标的是
         // 昨天与新的一天都不再排主闹钟，整天只剩一个截止闹钟兜底——ROM 把它清掉就漏一天
         val skipToday = Scheduler.isSameLocalDay(runDay, System.currentTimeMillis())
@@ -212,6 +216,20 @@ class CheckInService : Service() {
         // 历史刚落库，顺手把自动备份刷一遍；失败也不能影响签到流程本身
         HistoryBackup.write(this, store.history())
         stopSelf()
+    }
+
+    /** 企业微信推送：配置了地址且开关打开就发一条；任何异常都吞掉，不影响签到主流程。 */
+    private fun pushWeCom(
+        store: SessionStore,
+        success: Boolean,
+        text: String,
+        failure: Failure?,
+        streak: Int,
+    ) {
+        if (!store.wecomEnabled()) return
+        val url = store.wecomWebhook()?.takeIf { it.isNotBlank() } ?: return
+        val markdown = WeComWebhook.resultMarkdown(success, text, failure?.hint, streak)
+        runCatching { WeComWebhook.send(url, markdown).getOrThrow() }
     }
 
     private fun stageText(stage: String): String = when {

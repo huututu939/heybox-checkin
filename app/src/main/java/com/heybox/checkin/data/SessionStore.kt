@@ -226,6 +226,18 @@ class SessionStore(context: Context) {
 
     fun setNightQuiet(enabled: Boolean) = prefs.edit().putBoolean(KEY_NIGHT_QUIET, enabled).apply()
 
+    /** 企业微信推送的 webhook 地址；null 表示未配置。地址里的 key 是发送凭证，只存本机。 */
+    fun wecomWebhook(): String? = prefs.getString(KEY_WECOM_WEBHOOK, null)
+
+    fun setWecomWebhook(url: String?) = prefs.edit().apply {
+        if (url.isNullOrBlank()) remove(KEY_WECOM_WEBHOOK) else putString(KEY_WECOM_WEBHOOK, url)
+    }.apply()
+
+    /** 企业微信推送开关；有地址且开启才推。 */
+    fun wecomEnabled(): Boolean = prefs.getBoolean(KEY_WECOM_ENABLED, false)
+
+    fun setWecomEnabled(enabled: Boolean) = prefs.edit().putBoolean(KEY_WECOM_ENABLED, enabled).apply()
+
     /**
      * 分享任务开关。签到始终执行，三个分享任务默认关闭：
      * 签到是领自己的奖励，分享是给平台造互动数据，两件事性质不同，默认不该替用户决定。
@@ -334,6 +346,8 @@ class SessionStore(context: Context) {
         private const val KEY_WINDOW_BIAS = "window_bias"
         private const val KEY_SUCCESS_NOTIFY = "success_notify"
         private const val KEY_NIGHT_QUIET = "night_quiet"
+        private const val KEY_WECOM_WEBHOOK = "wecom_webhook"
+        private const val KEY_WECOM_ENABLED = "wecom_enabled"
         internal const val KEY_NEXT_TRIGGER = "next_trigger"
         private const val KEY_LAST_RUN_DAY = "last_run_day"
         private const val KEY_RETRY_DAY = "retry_day"
