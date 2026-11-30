@@ -1,0 +1,382 @@
+package com.heybox.checkin.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.heybox.checkin.data.PushKind
+import com.heybox.checkin.data.PushWebhooks
+import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.testMessage
+import com.heybox.checkin.ui.theme.Ink
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 推送渠道配置弹窗。
+ *
+ * 单窗口两层：先列渠道，点进去是地址与密钥表单，靠 [selected] 切换。
+ * 不嵌套 Dialog——GlassDialog 的遮罩点击关闭在嵌套下会打架，而且多一层窗口没有收益。
+ *
+ * 地址和密钥都等同发送凭证：已保存的值不回显，只展示尾号；输入框留空表示「不改」。
+ */
+@Composable
+internal fun PushDialog(
+    store: SessionStore,
+    onClose: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    var selected by remember { mutableStateOf<PushKind?>(null) }
+    // 表单保存后回到列表，列表状态得重算；用它当 remember 的 key
+    var revision by remember { mutableStateOf(0) }
+
+    GlassDialog(onDismissRequest = onClose) {
+        val kind = selected
+        if (kind == null) {
+            ChannelList(
+                store = store,
+                revision = revision,
+                onPick = { selected = it },
+                onClose = onClose,
+            )
+        } else {
+            ChannelForm(
+                store = store,
+                kind = kind,
+                onBack = { selected = null; revision++ },
+                onChanged = onChanged,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChannelList(
+    store: SessionStore,
+    revision: Int,
+    onPick: (PushKind) -> Unit,
+    onClose: () -> Unit,
+) {
+    DialogTitle("推送渠道")
+    Spacer(Modifier.height(8.dp))
+    DialogBody("签到成功或失败都会推到群里。备用机不在身边时，用主力手机也能看到结果。")
+    Spacer(Modifier.height(10.dp))
+
+    PushKind.entries.forEachIndexed { index, kind ->
+        if (index > 0) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
+        }
+        val status = remember(kind, revision) { statusOf(store, kind) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onPick(kind) }
+                .padding(vertical = 13.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(kind.label, style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.5.sp,
+                )
+            }
+            ChevronGlyph()
+        }
+    }
+
+    DialogActions(primary = "关闭", onPrimary = onClose, secondary = null)
+}
+
+/** 列表里的状态词；开启但没地址要单独说，否则用户以为在推其实一条也发不出去。 */
+private fun statusOf(store: SessionStore, kind: PushKind): String {
+    val url = store.pushUrl(kind)
+    val tail = url?.let { PushWebhooks.byKind(kind).tail(it) }
+    return when {
+        url.isNullOrBlank() -> "未配置"
+        store.pushEnabled(kind) -> "已开启 · 尾号 $tail"
+        else -> "未开启 · 尾号 $tail"
+    }
+}
+
+@Composable
+private fun ChannelForm(
+    store: SessionStore,
+    kind: PushKind,
+    onBack: () -> Unit,
+    onChanged: () -> Unit,
+) {
+    val channel = remember(kind) { PushWebhooks.byKind(kind) }
+    val savedUrl = remember(kind) { store.pushUrl(kind) }
+    var savedSecret by remember(kind) { mutableStateOf(store.pushSecret(kind)) }
+    // 密钥框留空 = 不改；要清掉（比如从「加签」改回「关键词」）得显式要求，
+    // 否则每次保存都会把旧密钥写回去，用户永远去不掉
+    var clearSecret by remember(kind) { mutableStateOf(false) }
+    var urlInput by remember(kind) { mutableStateOf("") }
+    var secretInput by remember(kind) { mutableStateOf("") }
+    var enabled by remember(kind) { mutableStateOf(store.pushEnabled(kind)) }
+    var message by remember(kind) { mutableStateOf<String?>(null) }
+    var messageError by remember(kind) { mutableStateOf(false) }
+    var busy by remember(kind) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    val tail = remember(kind, savedUrl) { savedUrl?.let { channel.tail(it) } }
+
+    fun candidateUrl(): String? = urlInput.trim().ifBlank { savedUrl }
+
+    fun candidateSecret(): String {
+        val typed = secretInput.trim()
+        if (typed.isNotEmpty()) return typed
+        return if (clearSecret) "" else savedSecret.orEmpty()
+    }
+
+    fun reject(text: String) {
+        message = text
+        messageError = true
+    }
+
+    fun save() {
+        val url = candidateUrl() ?: return reject("先粘贴 ${kind.label} 的 webhook 地址")
+        channel.validate(url)?.let { return reject(it) }
+        store.setPushUrl(kind, url)
+        if (channel.secretLabel != null) {
+            val secret = candidateSecret()
+            store.setPushSecret(kind, secret)
+            savedSecret = secret.ifBlank { null }
+            clearSecret = false
+            secretInput = ""
+        }
+        store.setPushEnabled(kind, true)
+        enabled = true
+        onChanged()
+        onBack()
+    }
+
+    fun test() {
+        val url = candidateUrl() ?: return reject("先粘贴 ${kind.label} 的 webhook 地址")
+        channel.validate(url)?.let { return reject(it) }
+        busy = true
+        message = null
+        val secret = candidateSecret()
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                PushWebhooks.send(channel, url, secret, testMessage())
+            }
+            busy = false
+            result.onSuccess {
+                message = "已发送，去群里看看"
+                messageError = false
+            }.onFailure {
+                message = "发送失败：${it.message}"
+                messageError = true
+            }
+        }
+    }
+
+    DialogTitle("${kind.label}推送")
+    Spacer(Modifier.height(8.dp))
+    DialogBody("签到成功或失败都会推到${kind.label}群里。")
+    Spacer(Modifier.height(12.dp))
+
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (enabled) Ink.success else Ink.error),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            when {
+                enabled && tail != null -> "已开启 · 尾号 $tail"
+                tail != null -> "已关闭 · 尾号 $tail"
+                else -> "未配置 webhook 地址"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink.muted,
+            fontSize = 12.5.sp,
+        )
+    }
+
+    Spacer(Modifier.height(10.dp))
+    WebhookField(
+        value = urlInput,
+        onValueChange = { urlInput = it },
+        placeholder = if (savedUrl != null) "粘贴新地址可替换" else "粘贴群机器人 webhook 地址",
+        onDone = ::save,
+    )
+    val secretLabel = channel.secretLabel
+    if (secretLabel != null) {
+        Spacer(Modifier.height(8.dp))
+        WebhookField(
+            value = secretInput,
+            onValueChange = { secretInput = it; if (it.isNotBlank()) clearSecret = false },
+            placeholder = when {
+                clearSecret -> "保存后会清掉已保存的密钥"
+                savedSecret != null -> "密钥已保存，留空则不修改"
+                else -> secretLabel
+            },
+        )
+        if (savedSecret != null && !clearSecret && secretInput.isBlank()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "清掉密钥",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.muted,
+                fontSize = 11.sp,
+                modifier = Modifier.clickable { clearSecret = true; secretInput = "" },
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
+    Text(
+        buildString {
+            append(channel.guide)
+            // 只有钉钉/飞书有加签这回事；企业微信没有，别让用户白找
+            if (secretLabel != null) {
+                append("安全设置选「加签」或「签名校验」时填密钥；只选「自定义关键词」可以留空，关键词填「盒签」即可。")
+            }
+            append("地址和密钥只保存在本机，不进配置导出与历史备份。")
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = Ink.muted,
+        fontSize = 10.8.sp,
+        lineHeight = 16.sp,
+    )
+
+    message?.let {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            it,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (messageError) Ink.error else Ink.success,
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
+        )
+    }
+
+    Row(
+        modifier = Modifier.padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Text(
+            if (busy) "发送中…" else "发送测试",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (busy) Ink.muted else Ink.accent,
+            modifier = Modifier.clickable(enabled = !busy, onClick = ::test),
+        )
+        if (enabled) {
+            Text(
+                "关闭推送",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.muted,
+                modifier = Modifier.clickable(enabled = !busy) {
+                    store.setPushEnabled(kind, false)
+                    enabled = false
+                    onChanged()
+                },
+            )
+        }
+    }
+
+    DialogActions(
+        primary = if (enabled) "保存" else "保存并开启",
+        onPrimary = ::save,
+        secondary = "返回",
+        onSecondary = onBack,
+    )
+}
+
+/** 列表行右侧的箭头，和 SettingsWidgets 里 ChevronRow 画的是同一个形状。 */
+@Composable
+private fun ChevronGlyph() {
+    val muted = Ink.muted
+    Canvas(Modifier.size(8.dp, 13.dp)) {
+        val path = Path().apply {
+            moveTo(size.width * 0.2f, size.height * 0.12f)
+            lineTo(size.width * 0.8f, size.height * 0.5f)
+            lineTo(size.width * 0.2f, size.height * 0.88f)
+        }
+        drawPath(
+            path,
+            color = muted,
+            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+/** webhook 输入框：等宽小字，容器用 raised 色和弹窗表面区分开。 */
+@Composable
+internal fun WebhookField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    onDone: (() -> Unit)? = null,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        placeholder = {
+            Text(placeholder, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+        },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+        shape = RoundedCornerShape(14.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = Ink.raised,
+            unfocusedContainerColor = Ink.raised,
+            focusedBorderColor = Ink.accent,
+            unfocusedBorderColor = Ink.line,
+            focusedTextColor = Ink.ink,
+            unfocusedTextColor = Ink.ink,
+            cursorColor = Ink.accent,
+        ),
+        textStyle = MaterialTheme.typography.bodySmall.copy(
+            fontFamily = FontFamily.Monospace,
+            fontSize = 12.sp,
+            letterSpacing = 0.sp,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}

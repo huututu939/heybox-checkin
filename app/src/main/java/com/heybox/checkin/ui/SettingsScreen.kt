@@ -82,8 +82,9 @@ internal fun SettingsTab(
     var exportText by remember { mutableStateOf<String?>(null) }
     var importOpen by remember { mutableStateOf(false) }
     var selfCheckOpen by remember { mutableStateOf(false) }
-    var wecomOpen by remember { mutableStateOf(false) }
-    var wecomEnabled by remember { mutableStateOf(store.wecomEnabled()) }
+    var pushOpen by remember { mutableStateOf(false) }
+    // 弹窗里改了任一渠道后 +1：设置页那行的「已开启 N 个」要跟着重算
+    var pushRevision by remember { mutableStateOf(0) }
     // 备份导入：选完文件先确认再写入；选错了给一句能行动的提示
     var pendingImport by remember { mutableStateOf<List<RunRecord>?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
@@ -216,11 +217,12 @@ internal fun SettingsTab(
                 onChange = onNightQuiet,
             )
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            val enabledPush = remember(pushRevision) { store.enabledPushCount() }
             ChevronRow(
-                text = "企业微信推送",
+                text = "推送渠道",
                 note = "签到成功或失败都推到群里",
-                status = if (wecomEnabled) "已开启" else "未开启",
-                onClick = { wecomOpen = true },
+                status = if (enabledPush > 0) "已开启 $enabledPush 个" else "未开启",
+                onClick = { pushOpen = true },
             )
         }
 
@@ -394,11 +396,11 @@ internal fun SettingsTab(
         SelfCheckDialog(context, onClose = { selfCheckOpen = false })
     }
 
-    if (wecomOpen) {
-        WeComDialog(
+    if (pushOpen) {
+        PushDialog(
             store = store,
-            onClose = { wecomOpen = false },
-            onChanged = { wecomEnabled = it },
+            onClose = { pushOpen = false },
+            onChanged = { pushRevision++ },
         )
     }
 }

@@ -12,18 +12,23 @@ import com.heybox.checkin.widget.Widgets
 import com.heybox.checkin.data.Failure
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.HistoryBackup
+import com.heybox.checkin.data.PushMessage
+import com.heybox.checkin.data.PushWebhooks
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
-import com.heybox.checkin.data.WeComWebhook
 import com.heybox.checkin.data.classifyFailure
 import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.missStreak
+import com.heybox.checkin.data.resultMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
@@ -170,7 +175,7 @@ class CheckInService : Service() {
      * @param failure 失败分类；连续漏签天数会把今天这次算进去，≥2 天时通知会响一声。
      * @param runDay 本次任务的归属日：跨午夜完成的任务要拿它判断「今天」还该不该跳过。
      */
-    private fun finish(
+    private suspend fun finish(
         store: SessionStore,
         success: Boolean,
         text: String,
@@ -193,9 +198,6 @@ class CheckInService : Service() {
                 kind = failure?.kind,
             )
         }
-        // 企业微信推送独立于本地通知开关（成功通知/夜间静音只影响手机通知），
-        // 开着就推；发不出去只当没发，绝不影响签到、排程与备份
-        pushWeCom(store, success, text, failure, streak)
         // 任务归属日还是「今天」时才跳过今天：23:58 的任务 00:02 跑完，markRanToday 标的是
         // 昨天与新的一天都不再排主闹钟，整天只剩一个截止闹钟兜底——ROM 把它清掉就漏一天
         val skipToday = Scheduler.isSameLocalDay(runDay, System.currentTimeMillis())
@@ -215,21 +217,39 @@ class CheckInService : Service() {
         Widgets.refresh(this)
         // 历史刚落库，顺手把自动备份刷一遍；失败也不能影响签到流程本身
         HistoryBackup.write(this, store.history())
-        stopSelf()
+        // 推送放最后：闹钟、小组件、备份都已经落定，墙外网络卡满 10 秒也拖不到它们。
+        // finally 里 stopSelf：服务若在这一步被系统回收，也不能留着一个不走的服务
+        try {
+            pushAll(store, resultMessage(success, text, failure?.hint, streak))
+        } finally {
+            stopSelf()
+        }
     }
 
-    /** 企业微信推送：配置了地址且开关打开就发一条；任何异常都吞掉，不影响签到主流程。 */
-    private fun pushWeCom(
-        store: SessionStore,
-        success: Boolean,
-        text: String,
-        failure: Failure?,
-        streak: Int,
-    ) {
-        if (!store.wecomEnabled()) return
-        val url = store.wecomWebhook()?.takeIf { it.isNotBlank() } ?: return
-        val markdown = WeComWebhook.resultMarkdown(success, text, failure?.hint, streak)
-        runCatching { WeComWebhook.send(url, markdown).getOrThrow() }
+    /**
+     * 推送签到结果：对每个「已开启 + 配了地址」的渠道并行发一条。
+     *
+     * 独立于本地通知开关（成功通知/夜间静音只影响手机通知）。每个渠道各自 runCatching，
+     * 任何一家失败都只当没发，绝不影响签到、排程与备份；并行是为了三家串行时最坏会多等 30 秒。
+     */
+    private suspend fun pushAll(store: SessionStore, message: PushMessage) {
+        coroutineScope {
+            PushWebhooks.all.mapNotNull { channel ->
+                if (!store.pushEnabled(channel.kind)) return@mapNotNull null
+                val url = store.pushUrl(channel.kind)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val secret = store.pushSecret(channel.kind).orEmpty()
+                async {
+                    try {
+                        PushWebhooks.send(channel, url, secret, message).getOrThrow()
+                    } catch (e: CancellationException) {
+                        // 服务被回收：别把取消当成「这家没发出去」吞掉
+                        throw e
+                    } catch (_: Throwable) {
+                        // 单渠道失败只当没发，另外两家照常
+                    }
+                }
+            }.awaitAll()
+        }
     }
 
     private fun stageText(stage: String): String = when {

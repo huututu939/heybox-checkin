@@ -226,17 +226,45 @@ class SessionStore(context: Context) {
 
     fun setNightQuiet(enabled: Boolean) = prefs.edit().putBoolean(KEY_NIGHT_QUIET, enabled).apply()
 
-    /** 企业微信推送的 webhook 地址；null 表示未配置。地址里的 key 是发送凭证，只存本机。 */
-    fun wecomWebhook(): String? = prefs.getString(KEY_WECOM_WEBHOOK, null)
+    /**
+     * 推送渠道的 webhook 地址；null 表示未配置。
+     * 地址里的 key/token 等同发送凭证，只存本机，不进配置导出与历史备份。
+     *
+     * 企业微信在 v1.12 时用的是 `wecom_webhook`，这里回落到旧键，老用户升级不用重贴。
+     */
+    internal fun pushUrl(kind: PushKind): String? =
+        prefs.getString(keyPush(kind, "url"), null)
+            ?: if (kind == PushKind.WeCom) prefs.getString(KEY_WECOM_WEBHOOK, null) else null
 
-    fun setWecomWebhook(url: String?) = prefs.edit().apply {
-        if (url.isNullOrBlank()) remove(KEY_WECOM_WEBHOOK) else putString(KEY_WECOM_WEBHOOK, url)
+    internal fun setPushUrl(kind: PushKind, url: String?) = prefs.edit().apply {
+        val key = keyPush(kind, "url")
+        if (url.isNullOrBlank()) remove(key) else putString(key, url)
+        // 写新键后旧键就没用了，留着只会在「清空再重开」时把旧地址翻出来
+        if (kind == PushKind.WeCom) remove(KEY_WECOM_WEBHOOK)
     }.apply()
 
-    /** 企业微信推送开关；有地址且开启才推。 */
-    fun wecomEnabled(): Boolean = prefs.getBoolean(KEY_WECOM_ENABLED, false)
+    /** 加签密钥；只有钉钉、飞书用得上，企业微信恒为 null。 */
+    internal fun pushSecret(kind: PushKind): String? = prefs.getString(keyPush(kind, "secret"), null)
 
-    fun setWecomEnabled(enabled: Boolean) = prefs.edit().putBoolean(KEY_WECOM_ENABLED, enabled).apply()
+    internal fun setPushSecret(kind: PushKind, secret: String?) = prefs.edit().apply {
+        val key = keyPush(kind, "secret")
+        if (secret.isNullOrBlank()) remove(key) else putString(key, secret)
+    }.apply()
+
+    /** 推送开关；有地址且开启才推。 */
+    internal fun pushEnabled(kind: PushKind): Boolean =
+        prefs.getBoolean(keyPush(kind, "enabled"), false) ||
+            (kind == PushKind.WeCom && prefs.getBoolean(KEY_WECOM_ENABLED, false))
+
+    internal fun setPushEnabled(kind: PushKind, enabled: Boolean) = prefs.edit().apply {
+        putBoolean(keyPush(kind, "enabled"), enabled)
+        if (kind == PushKind.WeCom) remove(KEY_WECOM_ENABLED)
+    }.apply()
+
+    /** 已开启且配置了地址的渠道数，设置页那行状态文字用。 */
+    internal fun enabledPushCount(): Int = PushKind.entries.count { pushEnabled(it) && !pushUrl(it).isNullOrBlank() }
+
+    private fun keyPush(kind: PushKind, field: String) = "push_${kind.key}_$field"
 
     /**
      * 分享任务开关。签到始终执行，三个分享任务默认关闭：
@@ -346,6 +374,7 @@ class SessionStore(context: Context) {
         private const val KEY_WINDOW_BIAS = "window_bias"
         private const val KEY_SUCCESS_NOTIFY = "success_notify"
         private const val KEY_NIGHT_QUIET = "night_quiet"
+        // v1.12 的企业微信键：只作为读回落的来源，写入会顺手清掉
         private const val KEY_WECOM_WEBHOOK = "wecom_webhook"
         private const val KEY_WECOM_ENABLED = "wecom_enabled"
         internal const val KEY_NEXT_TRIGGER = "next_trigger"
