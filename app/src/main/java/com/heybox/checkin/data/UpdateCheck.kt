@@ -53,7 +53,11 @@ object UpdateCheck {
         lastCheckedAt: Long,
         lastOk: Boolean = true,
         now: Long = System.currentTimeMillis(),
+        checkedVersion: Int = 0,
+        currentVersion: Int = 0,
     ): Boolean {
+        // 刚覆盖安装完：旧时间戳属于上一个包，不能拿它挡住新版本的第一次检查
+        if (currentVersion > 0 && checkedVersion != currentVersion) return true
         if (lastCheckedAt <= 0L) return true
         // 时钟回拨 / 改过系统时间：别把用户永久卡在「不检查」
         if (lastCheckedAt > now) return true
@@ -63,14 +67,31 @@ object UpdateCheck {
     private const val API =
         "https://api.github.com/repos/huututu939/heybox-checkin/releases/latest"
 
+    /**
+     * 更新检查的备用线路。直连 api.github.com 在国内时通时不通，
+     * 而这些下载镜像只代理公开 Release，检查本身不含任何账号信息。
+     */
+    private val API_MIRRORS = listOf(
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+    )
+
     suspend fun latest(): Result<UpdateInfo> = withContext(Dispatchers.IO) {
-        runCatching { parse(read(API)) }
+        var failure: Throwable? = null
+        val urls = listOf(API) + API_MIRRORS.map { it + API }
+        for ((index, url) in urls.withIndex()) {
+            // 直连多等一会儿；备用线路只是兜底，别让手动检查等太久
+            val result = runCatching { parse(read(url, if (index == 0) 8_000 else 6_000)) }
+            result.getOrNull()?.let { return@withContext Result.success(it) }
+            failure = result.exceptionOrNull()
+        }
+        Result.failure(failure ?: IllegalStateException("检查更新失败"))
     }
 
-    private fun read(url: String): String {
+    private fun read(url: String, timeoutMs: Int = 8_000): String {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8_000
-            readTimeout = 8_000
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs
             requestMethod = "GET"
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("User-Agent", "heybox-checkin")

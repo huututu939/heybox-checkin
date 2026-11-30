@@ -184,12 +184,17 @@ class SessionStore(context: Context) {
     /** 上次自动检查是否成功：失败只等一小时就重试，成功等十二小时。 */
     fun updateCheckOk(): Boolean = prefs.getBoolean(KEY_UPDATE_CHECK_OK, true)
 
+    /** 上次自动检查时的 versionCode；装了新版本要立刻重查，不能被旧时间戳挡住。 */
+    fun updateCheckedVersion(): Int = prefs.getInt(KEY_UPDATE_CHECKED_VERSION, 0)
+
     fun markUpdateChecked(
+        versionCode: Int,
         at: Long = System.currentTimeMillis(),
         ok: Boolean = true,
     ) = prefs.edit()
         .putLong(KEY_UPDATE_CHECKED_AT, at)
         .putBoolean(KEY_UPDATE_CHECK_OK, ok)
+        .putInt(KEY_UPDATE_CHECKED_VERSION, versionCode)
         .apply()
 
     fun setHideFromRecents(enabled: Boolean) =
@@ -259,6 +264,34 @@ class SessionStore(context: Context) {
     internal fun setPushEnabled(kind: PushKind, enabled: Boolean) = prefs.edit().apply {
         putBoolean(keyPush(kind, "enabled"), enabled)
         if (kind == PushKind.WeCom) remove(KEY_WECOM_ENABLED)
+    }.apply()
+
+    /** 上次推送成功的时间；只在真正推送成功后写入，手动测试不算。 */
+    internal fun pushLastSuccessAt(kind: PushKind): Long = prefs.getLong(keyPush(kind, "last_ok"), 0L)
+
+    /** 上次推送失败的原因；成功一次就清掉。 */
+    internal fun pushLastError(kind: PushKind): String? = prefs.getString(keyPush(kind, "last_error"), null)
+
+    internal fun pushLastErrorAt(kind: PushKind): Long = prefs.getLong(keyPush(kind, "last_error_at"), 0L)
+
+    internal fun markPushSuccess(kind: PushKind, at: Long = System.currentTimeMillis()) = prefs.edit().apply {
+        putLong(keyPush(kind, "last_ok"), at)
+        remove(keyPush(kind, "last_error"))
+        remove(keyPush(kind, "last_error_at"))
+    }.apply()
+
+    internal fun markPushFailure(kind: PushKind, error: String, at: Long = System.currentTimeMillis()) =
+        prefs.edit().apply {
+            // 回执只在本机给用户看，截断避免异常消息把列表撑开
+            putString(keyPush(kind, "last_error"), error.take(160))
+            putLong(keyPush(kind, "last_error_at"), at)
+        }.apply()
+
+    /** 地址或密钥改过：旧地址的回执不再代表当前配置，清掉。 */
+    internal fun clearPushResult(kind: PushKind) = prefs.edit().apply {
+        remove(keyPush(kind, "last_ok"))
+        remove(keyPush(kind, "last_error"))
+        remove(keyPush(kind, "last_error_at"))
     }.apply()
 
     /** 已开启且配置了地址的渠道数，设置页那行状态文字用。 */
@@ -392,6 +425,7 @@ class SessionStore(context: Context) {
         private const val KEY_BACKUP_PROMPTED = "backup_prompted"
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
         private const val KEY_UPDATE_CHECK_OK = "update_check_ok"
+        private const val KEY_UPDATE_CHECKED_VERSION = "update_checked_version"
 
         const val MAX_RETRIES = 2
 

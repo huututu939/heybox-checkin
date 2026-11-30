@@ -425,17 +425,9 @@ internal fun SelfCheckDialog(context: Context, onClose: () -> Unit) {
                 current.forEach { item ->
                     Row(verticalAlignment = Alignment.Top) {
                         Text(
-                            when {
-                                !item.verifiable -> "!"
-                                item.ok -> "✓"
-                                else -> "✕"
-                            },
+                            if (item.ok) "✓" else "✕",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = when {
-                                !item.verifiable -> Ink.accent
-                                item.ok -> Ink.success
-                                else -> Ink.error
-                            },
+                            color = if (item.ok) Ink.success else Ink.error,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.width(22.dp),
                         )
@@ -453,6 +445,15 @@ internal fun SelfCheckDialog(context: Context, onClose: () -> Unit) {
                     }
                 }
             }
+            // 这一项系统不给接口，探测不到；放在列表外当说明，免得设过的人一直看到「没过」
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "自启动与最近任务锁定没法自动检测，不参与上面的结果；到设置页「自启动 / 后台运行」按机型确认一次就行。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.muted,
+                fontSize = 10.8.sp,
+                lineHeight = 15.sp,
+            )
         }
         DialogActions(
             primary = "复制结果",

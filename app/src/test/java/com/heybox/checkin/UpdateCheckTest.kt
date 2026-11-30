@@ -246,4 +246,25 @@ class UpdateCheckTest {
     fun `系统时间被改到过去也不会永久不查`() {
         assertTrue(UpdateCheck.shouldAutoCheck(now + 3600_000L, now = now))
     }
+
+    @Test
+    fun `装了新版本立刻检查，不受十二小时节流`() {
+        // 覆盖安装后 prefs 里的时间戳还是上一个包的：不能拿它挡新版本
+        assertTrue(
+            UpdateCheck.shouldAutoCheck(
+                lastCheckedAt = now - 60_000L,
+                now = now,
+                checkedVersion = 34,
+                currentVersion = 35,
+            ),
+        )
+        assertFalse(
+            UpdateCheck.shouldAutoCheck(
+                lastCheckedAt = now - 60_000L,
+                now = now,
+                checkedVersion = 35,
+                currentVersion = 35,
+            ),
+        )
+    }
 }

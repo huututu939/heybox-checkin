@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.R
 import com.heybox.checkin.data.Diagnostics
+import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.ui.theme.Ink
@@ -261,6 +262,7 @@ private sealed interface UpdateState {
 private fun UpdateRow(resumeTick: Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val store = remember { SessionStore(context) }
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Idle) }
     // 有新版本时不直接跳浏览器，先给「应用内更新 / 浏览器」两个选择
     var dialog by remember { mutableStateOf<UpdateInfo?>(null) }
@@ -284,7 +286,24 @@ private fun UpdateRow(resumeTick: Int) {
     // 失败文案可能很长（例如 DNS 报错），单独占一行，别把后面的下载链接挤出屏幕。
     Column {
         when (val s = state) {
-            UpdateState.Idle -> LinkAction("检查更新", action = check)
+            UpdateState.Idle -> Column {
+                LinkAction("检查更新", action = check)
+                // 自动检查是静默的：把上次时间和结果摆出来，用户不用猜「到底查没查」
+                val checkedAt = store.updateCheckedAt()
+                Text(
+                    when {
+                        checkedAt <= 0L -> "还没有自动检查过"
+                        store.updateCheckOk() ->
+                            "上次自动检查：${formatTime(checkedAt)} · 每 ${UpdateCheck.AUTO_INTERVAL_MS / 3_600_000L} 小时查一次"
+                        else ->
+                            "上次自动检查失败：${formatTime(checkedAt)} · ${UpdateCheck.AUTO_RETRY_MS / 3_600_000L} 小时后重试"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Ink.muted,
+                    fontSize = 10.5.sp,
+                    letterSpacing = 0.sp,
+                )
+            }
             UpdateState.Checking -> Text(
                 "正在检查…",
                 style = MaterialTheme.typography.bodySmall,

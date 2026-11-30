@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.PushKind
 import com.heybox.checkin.data.PushWebhooks
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.pushReceipt
 import com.heybox.checkin.data.testMessage
 import com.heybox.checkin.ui.theme.Ink
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +104,7 @@ private fun ChannelList(
             Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
         }
         val status = remember(kind, revision) { statusOf(store, kind) }
+        val receipt = remember(kind, revision) { receiptOf(store, kind) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -120,6 +122,16 @@ private fun ChannelList(
                     color = Ink.muted,
                     fontSize = 11.5.sp,
                 )
+                receipt?.let {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        it.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (it.failed) Ink.error else Ink.muted,
+                        fontSize = 10.8.sp,
+                        lineHeight = 15.sp,
+                    )
+                }
             }
             ChevronGlyph()
         }
@@ -137,6 +149,17 @@ private fun statusOf(store: SessionStore, kind: PushKind): String {
         store.pushEnabled(kind) -> "已开启 · 尾号 $tail"
         else -> "未开启 · 尾号 $tail"
     }
+}
+
+private data class Receipt(val text: String, val failed: Boolean)
+
+/** 只在开启状态下显示回执；关掉推送后旧的成败已经没有参考意义。 */
+private fun receiptOf(store: SessionStore, kind: PushKind): Receipt? {
+    if (!store.pushEnabled(kind) || store.pushUrl(kind).isNullOrBlank()) return null
+    val error = store.pushLastError(kind)
+    val errorAt = store.pushLastErrorAt(kind)
+    val text = pushReceipt(store.pushLastSuccessAt(kind), error, errorAt) ?: return null
+    return Receipt(text, failed = !error.isNullOrBlank() && errorAt > 0L)
 }
 
 @Composable
@@ -178,9 +201,13 @@ private fun ChannelForm(
     fun save() {
         val url = candidateUrl() ?: return reject("先粘贴 ${kind.label} 的 webhook 地址")
         channel.validate(url)?.let { return reject(it) }
+        val secret = if (channel.secretLabel != null) candidateSecret() else ""
+        // 地址或密钥换了，旧地址的回执不再代表现在的配置
+        if (url != savedUrl || (channel.secretLabel != null && secret != savedSecret.orEmpty())) {
+            store.clearPushResult(kind)
+        }
         store.setPushUrl(kind, url)
         if (channel.secretLabel != null) {
-            val secret = candidateSecret()
             store.setPushSecret(kind, secret)
             savedSecret = secret.ifBlank { null }
             clearSecret = false
@@ -235,6 +262,20 @@ private fun ChannelForm(
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
             fontSize = 12.5.sp,
+        )
+    }
+
+    // 列表只给「上次失败」四个字，具体原因在这里展开，方便对照错误码改配置
+    val lastError = remember(kind) { store.pushLastError(kind) }
+    val lastErrorAt = remember(kind) { store.pushLastErrorAt(kind) }
+    if (enabled && !lastError.isNullOrBlank() && lastErrorAt > 0L) {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "上次推送失败（${formatTime(lastErrorAt)}）：$lastError",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink.error,
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp,
         )
     }
 

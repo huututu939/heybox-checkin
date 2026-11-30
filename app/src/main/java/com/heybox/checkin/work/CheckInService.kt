@@ -241,11 +241,16 @@ class CheckInService : Service() {
                 async {
                     try {
                         PushWebhooks.send(channel, url, secret, message).getOrThrow()
+                        store.markPushSuccess(channel.kind)
                     } catch (e: CancellationException) {
                         // 服务被回收：别把取消当成「这家没发出去」吞掉
                         throw e
-                    } catch (_: Throwable) {
-                        // 单渠道失败只当没发，另外两家照常
+                    } catch (e: Throwable) {
+                        // 单渠道失败只当没发，另外两家照常；回执留给配置页，用户能看到 token 失效
+                        store.markPushFailure(
+                            channel.kind,
+                            e.message?.takeIf { it.isNotBlank() } ?: "发送失败",
+                        )
                     }
                 }
             }.awaitAll()

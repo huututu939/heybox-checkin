@@ -5,6 +5,7 @@ import com.heybox.checkin.data.FeishuChannel
 import com.heybox.checkin.data.PushKind
 import com.heybox.checkin.data.PushWebhooks
 import com.heybox.checkin.data.WeComChannel
+import com.heybox.checkin.data.pushReceipt
 import com.heybox.checkin.data.resultMessage
 import com.heybox.checkin.data.testMessage
 import org.json.JSONObject
@@ -279,6 +280,19 @@ class PushChannelTest {
     }
 
     // ---- 注册表 ----
+
+    @Test
+    fun `推送回执失败优先，没推过返回空`() {
+        assertNull(pushReceipt(lastOkAt = 0L, lastError = null, lastErrorAt = 0L))
+        val ok = pushReceipt(lastOkAt = 1_800_000_000_000L, lastError = null, lastErrorAt = 0L)!!
+        assertTrue(ok.startsWith("上次推送成功"))
+        val failed = pushReceipt(
+            lastOkAt = 1_800_000_000_000L,
+            lastError = "关键词不匹配",
+            lastErrorAt = 1_800_100_000_000L,
+        )!!
+        assertTrue(failed.startsWith("上次推送失败"))
+    }
 
     @Test
     fun `注册表按 kind 取到对应渠道`() {

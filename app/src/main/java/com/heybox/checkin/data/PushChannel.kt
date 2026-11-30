@@ -93,6 +93,13 @@ internal fun testMessage(now: Long = System.currentTimeMillis()): PushMessage =
 internal fun formatStamp(now: Long): String =
     SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(now))
 
+/** 推送渠道列表里的一行回执；失败优先于成功，没推过返回 null。 */
+internal fun pushReceipt(lastOkAt: Long, lastError: String?, lastErrorAt: Long): String? = when {
+    !lastError.isNullOrBlank() && lastErrorAt > 0L -> "上次推送失败 · ${formatStamp(lastErrorAt)}"
+    lastOkAt > 0L -> "上次推送成功 · ${formatStamp(lastOkAt)}"
+    else -> null
+}
+
 /**
  * 渠道注册表与共用发送层。
  *

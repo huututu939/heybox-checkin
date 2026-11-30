@@ -131,10 +131,19 @@ fun HomeScreen(
     var foundBackup by remember { mutableStateOf<List<RunRecord>?>(null) }
     LaunchedEffect(Unit) {
         if (previewHistory != null || previewUpdate != null) return@LaunchedEffect
-        // 12 小时内查过就不再打 GitHub：未认证接口 60 次/小时/IP，开关几次 App 就会撞 403
-        if (!UpdateCheck.shouldAutoCheck(store.updateCheckedAt(), store.updateCheckOk())) return@LaunchedEffect
+        // 12 小时内查过就不再打 GitHub：未认证接口 60 次/小时/IP，开关几次 App 就会撞 403。
+        // 覆盖安装后 versionCode 变了，旧检查时间作废，立刻查一次。
+        if (!UpdateCheck.shouldAutoCheck(
+                lastCheckedAt = store.updateCheckedAt(),
+                lastOk = store.updateCheckOk(),
+                checkedVersion = store.updateCheckedVersion(),
+                currentVersion = BuildConfig.VERSION_CODE,
+            )
+        ) {
+            return@LaunchedEffect
+        }
         val result = UpdateCheck.latest()
-        store.markUpdateChecked(ok = result.isSuccess)
+        store.markUpdateChecked(BuildConfig.VERSION_CODE, ok = result.isSuccess)
         result.onSuccess { info ->
             val skipped = info.tag == store.skippedVersion()
             if (!skipped && UpdateCheck.isNewer(info.tag, BuildConfig.VERSION_NAME)) update = info
