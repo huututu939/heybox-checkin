@@ -13,7 +13,7 @@
     {
       "id": "example-expired",
       "title": "示例公告（已过期，不会显示）",
-      "body": "复制这一条，改 id、title、body、published_at，删掉 expires_at 就会出现在收件箱。published_at 写未来时间可以预约发布；id 要稳定，改 id 会让同一条公告重新变成未读。",
+      "body": "复制这一条，改 id、title、body、published_at，删掉 expires_at 就会出现在收件箱。published_at 写未来时间可以预约发布；id 要稳定，改 id 会让同一条公告重新变成未读。可选 image 填 https 图片地址，展开公告时按卡片宽度显示。",
       "published_at": "2026-01-01T09:00:00+08:00",
       "expires_at": "2026-01-02T00:00:00+08:00",
       "level": "info",
