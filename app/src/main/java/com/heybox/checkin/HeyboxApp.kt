@@ -17,9 +17,12 @@ class HeyboxApp : Application() {
         // 每次进程起来都确认值守兜底还在：JobScheduler 跨重启会恢复，
         // 但覆盖安装、清后台、部分 ROM 的省电策略会把它丢掉，这里幂等补一次。
         val store = SessionStore(this)
-        if (store.scheduledEnabled() && store.hasCredentials()) {
-            Watchdog.schedule(this)
-            Scheduler.armDeadline(this)
+        if (store.scheduledEnabled()) {
+            val slots = store.accountSlots().filter { SessionStore(this, it).hasCredentials() }
+            if (slots.isNotEmpty()) {
+                Watchdog.schedule(this)
+                slots.forEach { Scheduler.armDeadline(this, it) }
+            }
         }
     }
 }

@@ -18,10 +18,11 @@ import java.util.Locale
  * 用分享而不是直接写公共目录：免存储权限，也能发到微信/邮件/网盘，用户自己决定去哪。
  * CSV 是人看的版本，JSON 是换机恢复用的备份，两个入口共用同一条分享链路。
  */
-internal fun shareHistoryCsv(context: Context, history: List<RunRecord>) {
+internal fun shareHistoryCsv(context: Context, history: List<RunRecord>, accountTail: String? = null) {
     shareHistoryFile(
         context = context,
         history = history,
+        accountTail = accountTail,
         filePrefix = "盒签记录",
         extension = "csv",
         mime = "text/csv",
@@ -32,10 +33,11 @@ internal fun shareHistoryCsv(context: Context, history: List<RunRecord>) {
 }
 
 /** JSON 备份走同一套分享：收进微信/网盘，或者直接发到电脑上。 */
-internal fun shareHistoryJson(context: Context, history: List<RunRecord>) {
+internal fun shareHistoryJson(context: Context, history: List<RunRecord>, accountTail: String? = null) {
     shareHistoryFile(
         context = context,
         history = history,
+        accountTail = accountTail,
         filePrefix = "盒签备份",
         extension = "json",
         mime = "application/json",
@@ -48,6 +50,7 @@ internal fun shareHistoryJson(context: Context, history: List<RunRecord>) {
 private fun shareHistoryFile(
     context: Context,
     history: List<RunRecord>,
+    accountTail: String?,
     filePrefix: String,
     extension: String,
     mime: String,
@@ -56,7 +59,9 @@ private fun shareHistoryFile(
     render: (List<RunRecord>) -> String,
 ) {
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    val name = "$filePrefix-${SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())}.$extension"
+    // 两个账号同一天导出时不互相覆盖
+    val suffix = accountTail?.takeLast(4)?.takeIf { it.isNotEmpty() }?.let { "-$it" }.orEmpty()
+    val name = "$filePrefix$suffix-${SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())}.$extension"
     val file = File(dir, name)
     file.writeText(render(history), Charsets.UTF_8)
 

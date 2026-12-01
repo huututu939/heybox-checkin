@@ -64,16 +64,17 @@ internal fun resultMessage(
     text: String,
     hint: String? = null,
     streak: Int = 0,
+    accountLabel: String? = null,
     now: Long = System.currentTimeMillis(),
 ): PushMessage {
-    val title = when {
+    val base = when {
         success && text.contains("今天已完成") -> "盒签 · 今日已完成"
         success -> "盒签 · 签到完成"
         streak >= 2 -> "盒签 · 连续 $streak 天没签上"
         else -> "盒签 · 签到失败"
     }
     return PushMessage(
-        title = title,
+        title = if (accountLabel.isNullOrBlank()) base else "$base · $accountLabel",
         success = success,
         lines = text.trim().lines().map { it.trim() }.filter { it.isNotEmpty() },
         hint = hint?.trim()?.takeIf { it.isNotEmpty() && !success },

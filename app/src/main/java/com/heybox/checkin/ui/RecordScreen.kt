@@ -64,7 +64,12 @@ private val WeekdayHeader = listOf("一", "二", "三", "四", "五", "六", "�
  * 颜色就是状态，空白就是没记录。文字只留选中那天的结果。
  */
 @Composable
-fun RecordScreen(history: List<RunRecord>, dayStamp: Int, onBack: () -> Unit) {
+fun RecordScreen(
+    history: List<RunRecord>,
+    dayStamp: Int,
+    accountLabel: String? = null,
+    onBack: () -> Unit,
+) {
     BackHandler { onBack() }
     // 「今天是哪天」由宿主（首页的午夜 ticker）下发：页面开着跨了午夜也能换到新一天，
     // 不然「今天」的点会标在昨天、漏签分布也还是昨天算的那份
@@ -102,6 +107,10 @@ fun RecordScreen(history: List<RunRecord>, dayStamp: Int, onBack: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         Text("记录", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        if (!accountLabel.isNullOrBlank()) {
+            Spacer(Modifier.height(3.dp))
+            Text(accountLabel, style = com.heybox.checkin.ui.theme.NumberTiny, color = Ink.muted)
+        }
         Spacer(Modifier.height(8.dp))
         Text(
             buildString {

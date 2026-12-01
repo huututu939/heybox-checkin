@@ -168,7 +168,7 @@ fun recordsFromJson(text: String): List<RunRecord>? = runCatching {
 }.getOrNull()
 
 /** 历史最多保留 365 天，备份再多就是伪造就整份拒绝。 */
-private const val MAX_IMPORT_RECORDS = SessionStore.HISTORY_DAYS + 35
+internal const val MAX_IMPORT_RECORDS = SessionStore.HISTORY_DAYS + 35
 
 /** 设备时钟小幅偏移的容忍量，避免正常备份被当成「来自未来」。 */
 private const val FUTURE_TOLERANCE_MS = 24L * 3600_000L

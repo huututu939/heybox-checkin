@@ -13,6 +13,7 @@ import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.signStreak
 import com.heybox.checkin.ui.MainActivity
 import com.heybox.checkin.work.CheckInService
+import com.heybox.checkin.work.Scheduler
 import org.json.JSONObject
 
 /**
@@ -77,21 +78,16 @@ object Widgets {
     }
 
     private fun read(context: Context, history: List<RunRecord>): WidgetData {
-        val prefs = context.getSharedPreferences(SessionStore.PREFS_NAME, Context.MODE_PRIVATE)
-        val raw = prefs.getString(SessionStore.KEY_RUN_RECORD, null)
-        val record = runCatching { raw?.let { JSONObject(it) } }.getOrNull()
-        val hasLogin = prefs.getString(SessionStore.KEY_HEYBOX_ID, null) != null
-        val expired = prefs.getBoolean(SessionStore.KEY_EXPIRED, false)
-        val enabledShares = SessionStore.SHARE_TASK_IDS
-            .filter { prefs.getBoolean(SessionStore.shareTaskKey(it), false) }
-            .toSet()
+        // 小组件跟随当前账号：切换账号后 refresh 一次就换成另一个号的数据
+        val store = SessionStore(context)
+        val record = runCatching { store.runRecordJson()?.let(::JSONObject) }.getOrNull()
         return describeWidget(
             record = record,
-            scheduled = prefs.getBoolean(SessionStore.KEY_SCHEDULED, false),
-            nextAt = prefs.getLong(SessionStore.KEY_NEXT_TRIGGER, 0L),
+            scheduled = store.scheduledEnabled(),
+            nextAt = store.nextTrigger(),
             now = System.currentTimeMillis(),
-            loginRequired = !hasLogin || expired,
-            enabledShares = enabledShares,
+            loginRequired = !store.hasCredentials() || store.sessionExpired(),
+            enabledShares = store.enabledShares(),
             streak = signStreak(history),
         )
     }
@@ -104,10 +100,12 @@ object Widgets {
 
     /** 组件上的按钮直接拉起前台服务，走「立即重试」同一条路径，带 force 标记。 */
     private fun runIntent(context: Context): PendingIntent {
+        val slot = SessionStore(context).currentSlot()
         val intent = Intent(context, CheckInService::class.java)
             .setAction(CheckInService.ACTION_RETRY)
             .putExtra(CheckInService.EXTRA_FORCE, true)
-        return PendingIntent.getForegroundService(context, 2, intent, flags())
+            .putExtra(Scheduler.EXTRA_SLOT, slot)
+        return PendingIntent.getForegroundService(context, 2 + slot * 10, intent, flags())
     }
 
     private fun flags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

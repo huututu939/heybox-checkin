@@ -22,6 +22,9 @@ import java.util.Calendar
  *    不直接起服务——JobService 在后台没有拉起前台服务的豁免。
  * 3. 当晚补签：常规重试都用完、窗口也过了，但失败原因是网络/服务端/核对，且现在有网，
  *    再给一次机会。一天一次，避免把失败打成高频请求。
+ *
+ * 两个账号共用一个周期 Job，内部逐槽位判断；一个账号在跑不影响另一个账号的补签判断
+ * （服务会把自己的那次推迟，不会静默丢掉）。
  */
 object Watchdog {
 
@@ -93,53 +96,64 @@ object Watchdog {
         return FailureKind.from(record.errorKind) in LATE_RETRY_KINDS
     }
 
-    /** 截止闹钟用：能补就当场拉起服务。 */
-    fun catchUp(context: Context, now: Long = System.currentTimeMillis()): Boolean =
-        when (decide(context, now)) {
-            Decision.CATCH_UP -> start(context)
-            // 预算先扣再起服务：起服务失败也不该在下一个 4 小时窗口再打一次
-            Decision.LATE_RETRY -> if (SessionStore(context).takeLateRetry()) start(context) else false
-            Decision.NONE -> false
-        }
+    /** 截止闹钟用：能补就当场拉起该账号的服务。 */
+    fun catchUp(
+        context: Context,
+        slot: Int = SessionStore(context).currentSlot(),
+        now: Long = System.currentTimeMillis(),
+    ): Boolean = when (decide(context, slot, now)) {
+        Decision.CATCH_UP -> start(context, slot)
+        // 预算先扣再起服务：起服务失败也不该在下一个 4 小时窗口再打一次
+        Decision.LATE_RETRY -> if (SessionStore(context, slot).takeLateRetry()) start(context, slot) else false
+        Decision.NONE -> false
+    }
 
     /** 周期任务用：不直接起服务，把下一次排到 1 分钟后，由闹钟去拉起。 */
     fun repairAlarm(context: Context, now: Long = System.currentTimeMillis()) {
-        when (decide(context, now)) {
-            Decision.CATCH_UP -> Scheduler.scheduleNext(context, now = now)
-            Decision.LATE_RETRY -> {
-                val store = SessionStore(context)
-                if (!store.takeLateRetry()) return
-                // rearm 会把截止闹钟与看门狗一起补挂，幂等
-                Scheduler.rearm(context, now + 60_000L)
+        SessionStore(context).accountSlots().forEach { slot ->
+            when (decide(context, slot, now)) {
+                Decision.CATCH_UP -> Scheduler.scheduleNext(context, slot, now = now)
+                Decision.LATE_RETRY -> {
+                    val store = SessionStore(context, slot)
+                    if (!store.takeLateRetry()) return@forEach
+                    // rearm 会把截止闹钟与看门狗一起补挂，幂等
+                    Scheduler.rearm(context, now + 60_000L, slot)
+                }
+                Decision.NONE -> Unit
             }
-            Decision.NONE -> Unit
         }
     }
 
     /** 看门狗该做什么：正常补签 / 当晚补签 / 什么都不做。 */
     private enum class Decision { NONE, CATCH_UP, LATE_RETRY }
 
-    private fun decide(context: Context, now: Long): Decision {
-        // 服务正在跑的那次自己会排下一次；此刻再补只会白扣一次补签预算，
-        // 拉起服务也会撞 RunLock 直接退出
-        if (RunLock.isBusy()) return Decision.NONE
+    private fun decide(context: Context, slot: Int, now: Long): Decision {
+        // 这个账号自己正在跑：跑完会自己排下一次；此刻再补只会白扣预算。
+        // 另一个账号在跑时照常判断，交给服务去推迟。
+        if (RunLock.isBusy(slot)) return Decision.NONE
         return when {
-            shouldRun(context, now) -> Decision.CATCH_UP
-            shouldLateRetry(context, now) -> Decision.LATE_RETRY
+            shouldRun(context, slot, now) -> Decision.CATCH_UP
+            shouldLateRetry(context, slot, now) -> Decision.LATE_RETRY
             else -> Decision.NONE
         }
     }
 
-    private fun start(context: Context): Boolean = runCatching {
-        CheckInService.start(context)
+    private fun start(context: Context, slot: Int): Boolean = runCatching {
+        CheckInService.start(context, slot)
         true
     }.getOrElse {
-        Notifications.result(context, false, "系统拒绝后台启动，补签没跑成；打开 App 手动执行一次")
+        Notifications.result(
+            context,
+            slot = slot,
+            accountLabel = SessionStore(context, slot).accountAlias(slot),
+            success = false,
+            text = "系统拒绝后台启动，补签没跑成；打开 App 手动执行一次",
+        )
         false
     }
 
-    private fun shouldRun(context: Context, now: Long): Boolean {
-        val store = SessionStore(context)
+    private fun shouldRun(context: Context, slot: Int, now: Long): Boolean {
+        val store = SessionStore(context, slot)
         if (!store.scheduledEnabled() || !store.hasCredentials()) return false
         // 登录过期时补签也是空跑：等用户重新登录（首页会重排）
         if (store.sessionExpired()) return false
@@ -153,8 +167,8 @@ object Watchdog {
         )
     }
 
-    private fun shouldLateRetry(context: Context, now: Long): Boolean {
-        val store = SessionStore(context)
+    private fun shouldLateRetry(context: Context, slot: Int, now: Long): Boolean {
+        val store = SessionStore(context, slot)
         if (!store.scheduledEnabled() || !store.hasCredentials()) return false
         if (store.sessionExpired()) return false
         val next = store.nextTrigger()

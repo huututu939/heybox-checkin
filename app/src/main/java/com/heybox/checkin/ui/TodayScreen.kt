@@ -36,6 +36,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.core.HeyboxConfig
+import com.heybox.checkin.data.AccountSummary
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberSmall
@@ -71,6 +76,8 @@ internal enum class TodayStatus(val label: String) {
 @Composable
 internal fun TodayTab(
     config: HeyboxConfig,
+    accounts: List<AccountSummary>,
+    activeSlot: Int,
     status: TodayStatus,
     running: Boolean,
     expired: Boolean,
@@ -87,17 +94,21 @@ internal fun TodayTab(
     inboxUnread: Int,
     scroll: androidx.compose.foundation.ScrollState,
     onRelogin: () -> Unit,
+    onSwitchAccount: (Int) -> Unit,
+    onManageAccounts: () -> Unit,
     onRun: () -> Unit,
     onShowRecord: () -> Unit,
     onToggleShare: (String) -> Unit,
     onInbox: () -> Unit,
 ) {
+    var switchOpen by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scroll)
             .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = TAB_BOTTOM),
     ) {
+        val currentAccount = accounts.firstOrNull { it.slot == activeSlot } ?: accounts.firstOrNull { it.current }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -111,13 +122,39 @@ internal fun TodayTab(
                     fontSize = 22.sp,
                 )
                 Spacer(Modifier.height(3.dp))
-                Text(
-                    "heybox_id ${config.session.heyboxId}",
-                    style = NumberTiny,
-                    color = Ink.muted,
+                AccountChip(
+                    label = accountLabel(currentAccount?.alias, currentAccount?.heyboxId ?: config.session.heyboxId),
+                    expired = expired,
+                    onClick = { switchOpen = true },
                 )
             }
             InboxButton(unread = inboxUnread, onClick = onInbox)
+        }
+
+        if (switchOpen) {
+            GlassDialog(onDismissRequest = { switchOpen = false }) {
+                DialogTitle("切换账号")
+                Spacer(Modifier.height(10.dp))
+                accounts.sortedBy { it.slot }.forEach { account ->
+                    AccountRow(
+                        account = account,
+                        onClick = {
+                            switchOpen = false
+                            onSwitchAccount(account.slot)
+                        },
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                DialogActions(
+                    primary = "管理账号",
+                    onPrimary = {
+                        switchOpen = false
+                        onManageAccounts()
+                    },
+                    secondary = "关闭",
+                    onSecondary = { switchOpen = false },
+                )
+            }
         }
 
         if (expired) {
@@ -657,6 +694,64 @@ private fun balanceText(record: RunRecord?): String {
             record.maxExp?.let { append("/$it") }
         } else {
             append(" · 经验 ${record.exp}")
+        }
+    }
+}
+
+/* -------------------------------------------------------------- 账号 */
+
+/** 备注名 + ID 后四位；账号列表还没加载时退回「账号 1」。 */
+private fun accountLabel(alias: String?, heyboxId: String): String {
+    val name = alias ?: "账号 1"
+    return if (heyboxId.length > 4) "$name · ${heyboxId.takeLast(4)}" else name
+}
+
+@Composable
+private fun AccountChip(label: String, expired: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Ink.raised.copy(alpha = 0.45f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = NumberTiny, color = if (expired) Ink.error else Ink.muted)
+        Spacer(Modifier.width(3.dp))
+        Text("▾", style = NumberTiny, color = Ink.muted)
+    }
+}
+
+@Composable
+private fun AccountRow(account: AccountSummary, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                account.alias,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink.ink,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text("heybox_id ${account.heyboxId}", style = NumberTiny, color = Ink.muted)
+        }
+        val tag = buildList {
+            if (account.current) add("当前")
+            if (account.expired) add("已过期")
+        }.joinToString(" · ")
+        if (tag.isNotEmpty()) {
+            Text(
+                tag,
+                style = NumberTiny,
+                color = if (account.expired) Ink.error else Ink.accent,
+            )
         }
     }
 }

@@ -28,6 +28,13 @@ object Diagnostics {
             store.sessionExpired() -> "已过期，待重新登录"
             else -> "已登录"
         })
+        val accounts = store.accountSummaries()
+        if (accounts.isNotEmpty()) {
+            sb.appendLine(
+                "账号: ${accounts.size} 个" +
+                    if (accounts.any { it.expired }) "，有账号登录过期" else "",
+            )
+        }
         sb.appendLine("定时: " + if (store.scheduledEnabled()) {
             val next = store.nextTrigger()
             if (next > 0) "开启，下次 ${time(next)}" else "开启，下次时间未排定"

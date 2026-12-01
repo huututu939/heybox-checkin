@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.RunRecord
+import com.heybox.checkin.data.AccountSummary
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.SettingsExport
 import com.heybox.checkin.data.SharedSettings
@@ -52,6 +53,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun SettingsTab(
     plan: AutoPlan,
+    accounts: List<AccountSummary>,
+    activeSlot: Int,
     permissions: Permissions,
     hideRecent: Boolean,
     appearance: String,
@@ -70,6 +73,7 @@ internal fun SettingsTab(
     onAutostart: () -> Unit,
     onAppearanceChange: (String) -> Unit,
     onAbout: () -> Unit,
+    onManageAccounts: () -> Unit,
     onLogout: () -> Unit,
     store: SessionStore,
     onImport: (SharedSettings) -> Unit,
@@ -250,14 +254,21 @@ internal fun SettingsTab(
 
         GroupLabel("其他")
         Card {
+            ChevronRow(
+                text = "账号与登录",
+                glyph = RowGlyph.Account,
+                note = if (accounts.size > 1) "已登录 ${accounts.size} 个" else null,
+                onClick = onManageAccounts,
+            )
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("关于盒签", RowGlyph.Info, onClick = onAbout)
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("导出签到记录", RowGlyph.Table, onClick = {
-                shareHistoryCsv(context, store.history())
+                shareHistoryCsv(context, store.history(), store.load()?.session?.heyboxId?.takeLast(4))
             })
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("导出备份", RowGlyph.Export, onClick = {
-                shareHistoryJson(context, store.history())
+                shareHistoryJson(context, store.history(), store.load()?.session?.heyboxId?.takeLast(4))
             })
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("导入备份", RowGlyph.Import, onClick = {
@@ -284,9 +295,15 @@ internal fun SettingsTab(
 
     if (askLogout) {
         GlassDialog(onDismissRequest = { askLogout = false }) {
-            DialogTitle("退出登录？")
+            DialogTitle(if (accounts.size > 1) "退出这个账号？" else "退出登录？")
             Spacer(Modifier.height(10.dp))
-            DialogBody("会清掉登录态、签到历史和定时设置，自动签到也会停下；重新登录后要再设一次。")
+            DialogBody(
+                if (accounts.size > 1) {
+                    "只会退出当前账号：它的登录态、签到历史和排程会一起清掉，另一个账号继续自动签到。"
+                } else {
+                    "会清掉当前账号的登录态、签到历史和排程，自动签到也会停下；重新登录后要再设一次。"
+                },
+            )
             DialogActions(
                 primary = "退出",
                 onPrimary = {
@@ -303,7 +320,7 @@ internal fun SettingsTab(
         GlassDialog(onDismissRequest = { exportText = null }) {
             DialogTitle("导出配置")
             Spacer(Modifier.height(8.dp))
-            DialogBody("复制这段文字，换台机器后在「导入配置」里粘贴。只含定时、分享开关这些偏好，不含账号和密钥。")
+            DialogBody("复制这段文字，换台机器后在「导入配置」里粘贴。只含定时、外观、通知这些偏好，不含账号和密钥；分享开关只对当前账号生效。")
             Spacer(Modifier.height(10.dp))
             SelectionContainer {
                 Text(text, style = NumberTiny, color = Ink.ink, fontSize = 11.sp, lineHeight = 17.sp)

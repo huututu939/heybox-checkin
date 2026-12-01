@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,9 +34,11 @@ import androidx.core.view.WindowCompat
 import com.heybox.checkin.core.DeviceInfo
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.core.SessionInfo
+import com.heybox.checkin.data.AccountSummary
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.InboxLevel
 import com.heybox.checkin.data.InboxMessage
+import com.heybox.checkin.data.MAX_ACCOUNTS
 import com.heybox.checkin.data.NoteItem
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
@@ -48,6 +51,7 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.heybox.checkin.widget.Widget2x2Provider
 import com.heybox.checkin.widget.Widget4x1Provider
+import com.heybox.checkin.widget.Widgets
 import com.heybox.checkin.work.Scheduler
 
 class MainActivity : ComponentActivity() {
@@ -240,6 +244,12 @@ private fun previewUpdateInfo() = UpdateInfo(
     ),
 )
 
+/** 走查账号切换用：两个假账号，ID 明显不是真的，不写任何会话。 */
+private fun previewAccountSummaries(): List<AccountSummary> = listOf(
+    AccountSummary(slot = 0, heyboxId = "12345678", alias = "账号 1", expired = false, current = true),
+    AccountSummary(slot = 1, heyboxId = "87654321", alias = "小号", expired = true, current = false),
+)
+
 /** 走查收件箱用的假公告；只存在于 debug 包，release 不会展示。 */
 private fun previewInboxMessages(): List<InboxMessage> {
     val now = System.currentTimeMillis()
@@ -282,16 +292,41 @@ private fun App(
     onAppearanceChange: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    var config by remember { mutableStateOf(store.load()) }
-    // 通知上的「重新登录」：清掉失效凭据落到登录页，定时与外观保留
+    // 当前账号槽位；账号切换后 accountStore 与 config 一起重建，页面状态跟着换。
+    var activeSlot by remember { mutableIntStateOf(store.currentSlot()) }
+    val accountStore = remember(activeSlot) { SessionStore(context, activeSlot) }
+    var config by remember(activeSlot) { mutableStateOf(SessionStore(context, activeSlot).load()) }
+    // 设计走查用：`--ez preview_accounts true` 在首页展示两个假账号，不写任何会话。
+    val previewAccounts = remember {
+        val activity = context as? ComponentActivity
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        debuggable && activity?.intent?.getBooleanExtra("preview_accounts", false) == true
+    }
+    var accounts by remember(previewAccounts) {
+        mutableStateOf(if (previewAccounts) previewAccountSummaries() else store.accountSummaries())
+    }
+    var adding by remember { mutableStateOf(false) }
+    var addSlot by remember { mutableIntStateOf(0) }
+    // 通知上的「重新登录」：清掉失效凭据落到登录页，定时与外观保留；只影响通知指定的账号
     val openLogin = remember(resumeTick) {
         (context as? ComponentActivity)?.intent?.getBooleanExtra(MainActivity.EXTRA_OPEN_LOGIN, false) == true
     }
+    val openLoginSlot = remember(resumeTick) {
+        (context as? ComponentActivity)?.intent?.getIntExtra(Scheduler.EXTRA_SLOT, -1) ?: -1
+    }
     LaunchedEffect(openLogin) {
         if (openLogin) {
-            store.clearCredentials()
-            store.clearSessionExpired()
-            config = null
+            val slot = if (openLoginSlot in 0 until MAX_ACCOUNTS) openLoginSlot else activeSlot
+            val slotStore = SessionStore(context, slot)
+            slotStore.clearCredentials()
+            slotStore.clearSessionExpired()
+            if (slot != activeSlot) {
+                store.setCurrentSlot(slot)
+                activeSlot = slot
+                accounts = store.accountSummaries()
+            } else {
+                config = null
+            }
             (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_OPEN_LOGIN)
         }
     }
@@ -365,24 +400,47 @@ private fun App(
                     noticeAccepted = true
                 },
             )
-        } else if ((config == null && !previewHome) || previewLogin) {
+        } else if ((config == null && !previewHome) || previewLogin || adding) {
+            // 添加账号时登录到空槽位；首次登录 / 重登落到当前槽位
+            val loginSlot = if (adding) addSlot else activeSlot
+            // store 必须随槽位稳定重建：LoginFlow 里的 store 会决定凭据写到哪个账号
+            val loginStore = remember(loginSlot) { SessionStore(context, loginSlot) }
             LoginScreen(
                 context = context,
-                store = store,
-                onLoggedIn = {
-                    config = it
-                    // 重新登录补当天：过期当天 09:00 的闹钟已被排到次日，21:00 才重登的话
-                    // 当天没有闹钟、截止检查也过了（当时还是过期态）——不补就静默丢一天。
-                    // 窗口内重抽今天的点；窗口已过（catchUp）1–3 分钟后立刻补跑
-                    if (!store.ranToday()) Scheduler.scheduleNext(context)
+                store = loginStore,
+                adding = adding,
+                onCancel = if (adding) ({ adding = false }) else null,
+                onLoggedIn = { newConfig ->
+                    val target = store.upsertAccount(loginSlot, newConfig.session.heyboxId)
+                    if (target != null) {
+                        store.setCurrentSlot(target)
+                        if (target != activeSlot) {
+                            activeSlot = target
+                        } else {
+                            config = newConfig
+                        }
+                        accounts = store.accountSummaries()
+                        adding = false
+                        // 重新登录补当天：过期当天 09:00 的闹钟已被排到次日，21:00 才重登的话
+                        // 当天没有闹钟、截止检查也过了（当时还是过期态）——不补就静默丢一天。
+                        // 窗口内重抽今天的点；窗口已过（catchUp）1–3 分钟后立刻补跑
+                        if (!SessionStore(context, target).ranToday()) Scheduler.scheduleNext(context, target)
+                    } else {
+                        // 槽位在登录途中被别的账号占了：刚写进去的凭据不能留着覆盖它
+                        SessionStore(context, loginSlot).clearCredentials()
+                        adding = false
+                    }
                 },
                 previewCode = previewCode,
             )
         } else {
-            HomeScreen(
+            key(activeSlot) {
+                HomeScreen(
                 context = context,
-                store = store,
+                store = accountStore,
                 config = config ?: previewConfig,
+                accounts = accounts,
+                activeSlot = activeSlot,
                 previewHistory = if (previewHome) previewHistory else null,
                 previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
                 previewInbox = previewInboxData,
@@ -391,18 +449,70 @@ private fun App(
                 resumeTick = resumeTick,
                 previewExpired = previewExpired,
                 onAppearanceChange = onAppearanceChange,
-                onRelogin = {
-                    // 只清凭据，保留定时与外观；重新登录后闹钟还在。
-                    store.clearCredentials()
-                    store.clearSessionExpired()
-                    config = null
+                onSwitchAccount = { slot ->
+                    if (slot != activeSlot) {
+                        if (previewAccounts) {
+                            activeSlot = slot
+                            accounts = accounts.map { it.copy(current = it.slot == slot) }
+                        } else {
+                            store.setCurrentSlot(slot)
+                            activeSlot = slot
+                            accounts = store.accountSummaries()
+                            Widgets.refresh(context)
+                        }
+                    }
+                },
+                onAddAccount = {
+                    if (!previewAccounts) {
+                        val used = store.accountSlots().toSet()
+                        val free = (0 until MAX_ACCOUNTS).firstOrNull { it !in used }
+                        if (free != null) {
+                            addSlot = free
+                            adding = true
+                        }
+                    }
+                },
+                onRenameAccount = { slot, alias ->
+                    if (!previewAccounts) {
+                        store.setAccountAlias(slot, alias)
+                        accounts = store.accountSummaries()
+                    }
+                },
+                onReloginAccount = { slot ->
+                    // 只清这个账号的凭据，保留定时、备注与另一个账号
+                    val slotStore = SessionStore(context, slot)
+                    slotStore.clearCredentials()
+                    slotStore.clearSessionExpired()
+                    if (slot != activeSlot) {
+                        store.setCurrentSlot(slot)
+                        activeSlot = slot
+                        accounts = store.accountSummaries()
+                    } else {
+                        config = null
+                    }
                 },
                 onLogout = {
-                    Scheduler.cancel(context)
-                    store.clear()
-                    config = null
+                    if (previewAccounts) {
+                        accounts = accounts.filterNot { it.slot == activeSlot }
+                        config = null
+                    } else {
+                        Scheduler.cancel(context, activeSlot)
+                        store.removeAccount(activeSlot)
+                        accounts = store.accountSummaries()
+                        val remaining = store.accountSlots()
+                        if (remaining.isEmpty()) {
+                            config = null
+                            store.setCurrentSlot(0)
+                        } else {
+                            val next = remaining.first()
+                            store.setCurrentSlot(next)
+                            activeSlot = next
+                        }
+                        Widgets.refresh(context)
+                    }
                 },
-            )
+                )
+            }
         }
     }
 }

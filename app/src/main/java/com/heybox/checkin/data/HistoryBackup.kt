@@ -7,12 +7,17 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 每次执行后把历史自动备份到公共目录的 Documents/盒签/盒签备份.json。
  *
  * 为什么不做开关：备份文件不含账号凭据（那些本来就换不了机器），只有签到记录，
  * 默认开着收益远大于打扰；换机或清数据后这个文件是唯一的完整历史来源。
+ *
+ * 多账号后文件升级为 schema 2：按 heybox_id 分组，两个账号的记录互不覆盖。
+ * 旧版 schema 1 没有账号字段，只由槽位 0（升级前唯一的账号）认领。
  *
  * Android 10+ 走 MediaStore 的 Documents 集合，应用给自己的文件不用存储权限；
  * 旧版本退回应用专属外部目录（卸载会被清，但至少留了层底）。
@@ -22,29 +27,47 @@ object HistoryBackup {
     private const val DIRECTORY = "Documents/盒签"
     private const val FILE_NAME = "盒签备份.json"
 
-    fun write(context: Context, history: List<RunRecord>) {
-        val store = SessionStore(context)
+    /** schema 1 旧备份的占位账号：没有 id，等槽位 0 第一次写入时认领。 */
+    private const val LEGACY = ""
+
+    fun write(context: Context, slot: Int, history: List<RunRecord>) {
+        val store = SessionStore(context, slot)
         // 没内容可写时不碰备份文件：重装/清数据后第一次定时跑（多半还没登录），
         // 空历史会把设备里的完整备份抹成 0 条，恢复提示就成了空话。
         if (history.isEmpty()) return
         // 历史数据损坏待恢复时也别写：现在的 1 条会把长备份压掉
         if (store.historyCorrupted()) return
-        // 用户明确说过「不用恢复」之后才允许全量覆盖；否则按天合并——
-        // 只比条数不够（本机 10 天也可能比备份 8 天少 6 个旧日），合并天然不丢
-        val merged = if (store.backupPrompted()) history else mergeWithBackup(context, history)
-        val text = historyJson(merged)
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                writeToMediaStore(context, text)
-            } else {
-                writeToFile(context, text)
-            }
-        }
+        val heyboxId = store.accounts().firstOrNull { it.slot == slot }?.heyboxId ?: return
+
+        val groups = readGroups(context)
+        val legacy = groups[LEGACY]
+        val mine = groups[heyboxId].orEmpty()
+        // 旧文件只归槽位 0；第二个账号不能把别人升级前的历史抢走
+        val base = if (slot == 0 && legacy != null) mergeByDay(legacy, mine) else mine
+        // 按天合并：本机记录更新，备份里本机没有的旧日子保留
+        val next = groups.toMutableMap()
+        // 旧 schema 1 的记录只能由槽位 0 认领；第二个账号先跑时不能把它删掉
+        if (slot == 0) next.remove(LEGACY)
+        next[heyboxId] = mergeByDay(base, history)
+        writeText(context, groupsJson(next))
     }
 
-    /** 设备上已有备份与本机历史按天合并，同一天以本机为准（数据更新）。 */
-    internal fun mergeWithBackup(context: Context, history: List<RunRecord>): List<RunRecord> =
-        findBackup(context)?.let { mergeByDay(it, history) } ?: history
+    /**
+     * 找设备上属于这个账号的备份：重装或换机后登录时用来提示恢复。
+     * 内容校验在 [recordsOf]（app 标记不符 / JSON 坏掉都返回 null），不会把别的文件当备份。
+     */
+    fun findBackup(context: Context, heyboxId: String): List<RunRecord>? {
+        val groups = readGroups(context)
+        val exact = groups[heyboxId]
+        val legacy = groups[LEGACY]
+        val records = when {
+            exact != null -> exact
+            // 旧版备份没有账号字段：只有槽位 0（升级前那个账号）可以认领
+            legacy != null && SessionStore(context).findSlotByHeyboxId(heyboxId) == 0 -> legacy
+            else -> null
+        }
+        return records?.takeIf { it.isNotEmpty() }
+    }
 
     /** 纯函数部分，JVM 单测用：备份里本机还没有的日子一律保留。 */
     internal fun mergeByDay(existing: List<RunRecord>, history: List<RunRecord>): List<RunRecord> {
@@ -53,19 +76,75 @@ object HistoryBackup {
         return byDay.values.sortedByDescending { it.at }.take(SessionStore.HISTORY_DAYS)
     }
 
-    /**
-     * 找设备上已有的自动备份：重装或换机后首次启动时用来提示恢复。
-     * 内容校验在 [recordsFromJson]（app 标记不符 / JSON 坏掉都返回 null），不会把别的文件当备份。
-     */
-    fun findBackup(context: Context): List<RunRecord>? {
+    /* ------------------------------------------------------------ 文件格式 */
+
+    /** schema 2：`{app, schema:2, accounts:[{id, records:[...]}]}`。 */
+    internal fun groupsJson(groups: Map<String, List<RunRecord>>): String = JSONObject().apply {
+        put("app", "heybox-checkin")
+        put("schema", 2)
+        put("exported_at", System.currentTimeMillis())
+        val accounts = JSONArray()
+        groups.filterKeys { it.isNotEmpty() }.toSortedMap().forEach { (id, records) ->
+            accounts.put(
+                JSONObject().apply {
+                    put("id", id)
+                    put("records", JSONArray().apply { records.forEach { put(it.toJsonObject()) } })
+                },
+            )
+        }
+        put("accounts", accounts)
+    }.toString(2)
+
+    /** 解析备份文件；schema 1 归到 [LEGACY]，等槽位 0 认领。 */
+    internal fun parseGroups(text: String): Map<String, List<RunRecord>> = runCatching {
+        val root = JSONObject(text)
+        if (root.optString("app") != "heybox-checkin") return emptyMap()
+        if (root.optInt("schema", 1) >= 2) {
+            val array = root.optJSONArray("accounts") ?: return emptyMap()
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id").trim()
+                if (id.isEmpty()) return@mapNotNull null
+                val records = recordsOf(item.optJSONArray("records")) ?: return@mapNotNull null
+                id to records
+            }.toMap()
+        } else {
+            val records = recordsOf(root.optJSONArray("records")) ?: return emptyMap()
+            mapOf(LEGACY to records)
+        }
+    }.getOrDefault(emptyMap())
+
+    private fun recordsOf(array: JSONArray?): List<RunRecord>? {
+        if (array == null || array.length() > MAX_IMPORT_RECORDS) return null
+        val byDay = LinkedHashMap<Int, RunRecord>()
+        for (index in 0 until array.length()) {
+            array.optJSONObject(index)?.let { runRecordFromJson(it, rejectFuture = true) }
+                ?.let { byDay[dayKey(it.at)] = it }
+        }
+        return byDay.values.sortedBy { it.at }
+    }
+
+    /* ------------------------------------------------------------ 读写 */
+
+    private fun readGroups(context: Context): Map<String, List<RunRecord>> {
         val text = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 readFromMediaStore(context)
             } else {
                 readFromFile(context)
             }
-        }.getOrNull() ?: return null
-        return recordsFromJson(text)?.takeIf { it.isNotEmpty() }
+        }.getOrNull() ?: return emptyMap()
+        return parseGroups(text)
+    }
+
+    private fun writeText(context: Context, text: String) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                writeToMediaStore(context, text)
+            } else {
+                writeToFile(context, text)
+            }
+        }
     }
 
     private fun readFromMediaStore(context: Context): String? {

@@ -8,33 +8,43 @@ import com.heybox.checkin.data.SessionStore
 class CheckInReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        // 旧版排下的闹钟没有 slot extra：缺省落到槽位 0（升级前唯一的账号），
+        // 不能落到「当前账号」——用户升级后可能已经切到第二个号
+        val slot = intent.getIntExtra(Scheduler.EXTRA_SLOT, 0)
+
         // 截止检查：窗口结束还没跑就补一次（由精确闹钟触发，允许拉起前台服务）
         if (intent.action == Scheduler.ACTION_DEADLINE) {
-            Watchdog.catchUp(context)
+            Watchdog.catchUp(context, slot)
             return
         }
 
-        val store = SessionStore(context)
+        val store = SessionStore(context, slot)
         if (!store.scheduledEnabled()) return
         // 凭据被清掉（退出登录 / 重登中）时不要空跑一次再报失败；等重新登录后首页重排。
         if (!store.hasCredentials()) return
         // 登录已过期：再跑也是每天一条过期通知 + 一次无效请求。重排到明天维持周期，
         // 用户重新登录后首页会立刻按新时刻排。
         if (store.sessionExpired()) {
-            Scheduler.scheduleNext(context, skipToday = true)
+            Scheduler.scheduleNext(context, slot, skipToday = true)
             return
         }
 
         try {
             // 长流程（几十秒到两分钟）必须靠前台服务承载；在接收器里硬跑会被系统按 ANR 掐断。
-            CheckInService.start(context)
+            CheckInService.start(context, slot)
         } catch (e: Exception) {
             // Android 12+ 少数机型拒绝后台起前台服务：给明确提示并按预算稍后重试，不在接收器里执行任务。
-            Notifications.result(context, false, "系统拒绝后台启动，稍后会再试一次；反复出现请打开 App 手动执行")
+            Notifications.result(
+                context,
+                slot = slot,
+                accountLabel = store.accountAlias(slot),
+                success = false,
+                text = "系统拒绝后台启动，稍后会再试一次；反复出现请打开 App 手动执行",
+            )
             store.setLastResult("系统拒绝后台启动：${e.javaClass.simpleName}")
             if (store.takeRetry()) {
                 val at = System.currentTimeMillis() + 10 * 60_000L
-                val ok = Scheduler.schedule(context, at)
+                val ok = Scheduler.schedule(context, at, slot)
                 store.setNextTrigger(if (ok) at else 0L)
             }
         }

@@ -18,9 +18,19 @@ import javax.crypto.spec.GCMParameterSpec
  * 登录态落盘。pkey 与设备令牌等价于账号凭据，用 Android Keystore 的 AES-GCM 加密后存 SharedPreferences。
  * 不引入 androidx.security，减少依赖面。
  */
-class SessionStore(context: Context) {
+class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    init {
+        ensureMigrated()
+    }
+
+    /**
+     * 账号级 prefs key：槽位 0 沿用旧 key（升级零迁移），槽位 1 用 a1_ 前缀。
+     * 账号列表、当前槽位、外观、时段、推送、收件箱等设备级设置不走这里。
+     */
+    private fun key(base: String): String = accountKey(base, slot)
 
     fun save(config: HeyboxConfig) {
         // 加密失败必须抛出来：静默写 null 等价于删掉登录态，而登录页还会以为成功。
@@ -30,25 +40,25 @@ class SessionStore(context: Context) {
         val deviceId = encryptOrThrow(config.session.deviceId)
         val token = encryptOrThrow(config.session.tokenId)
         prefs.edit()
-            .putString(KEY_HEYBOX_ID, heyboxId)
-            .putString(KEY_PKEY, pkey)
-            .putString(KEY_DEVICE_ID, deviceId)
-            .putString(KEY_TOKEN, token)
+            .putString(key(KEY_HEYBOX_ID), heyboxId)
+            .putString(key(KEY_PKEY), pkey)
+            .putString(key(KEY_DEVICE_ID), deviceId)
+            .putString(key(KEY_TOKEN), token)
             .putString(KEY_MODEL, config.device.model)
             .putString(KEY_OS, config.device.osVersion)
-            .putBoolean(KEY_EXPIRED, false)
+            .putBoolean(key(KEY_EXPIRED), false)
             .apply()
     }
 
     fun load(): HeyboxConfig? {
-        val heyboxId = decrypt(prefs.getString(KEY_HEYBOX_ID, null)) ?: return null
-        val pkey = decrypt(prefs.getString(KEY_PKEY, null)) ?: return null
+        val heyboxId = decrypt(prefs.getString(key(KEY_HEYBOX_ID), null)) ?: return null
+        val pkey = decrypt(prefs.getString(key(KEY_PKEY), null)) ?: return null
         return HeyboxConfig(
             session = SessionInfo(
                 heyboxId = heyboxId,
                 pkey = pkey,
-                deviceId = decrypt(prefs.getString(KEY_DEVICE_ID, null)) ?: "",
-                tokenId = decrypt(prefs.getString(KEY_TOKEN, null)) ?: "",
+                deviceId = decrypt(prefs.getString(key(KEY_DEVICE_ID), null)) ?: "",
+                tokenId = decrypt(prefs.getString(key(KEY_TOKEN), null)) ?: "",
             ),
             device = DeviceInfo(
                 model = prefs.getString(KEY_MODEL, null) ?: "",
@@ -60,50 +70,153 @@ class SessionStore(context: Context) {
 
     fun clear() = prefs.edit().clear().apply()
 
+    /* ---------------------------------------------------------------- 账号列表 */
+
+    /** 账号列表（不含凭据）；旧数据的迁移在 init 的 [ensureMigrated] 里完成。 */
+    internal fun accounts(): List<AccountMeta> = decodeAccounts(prefs.getString(KEY_ACCOUNTS, null))
+
+    fun accountSlots(): List<Int> = accounts().map { it.slot }
+
+    internal fun accountSummaries(): List<AccountSummary> {
+        val current = currentSlot()
+        return accounts().map { meta ->
+            AccountSummary(
+                slot = meta.slot,
+                heyboxId = meta.heyboxId,
+                alias = meta.alias,
+                expired = prefs.getBoolean(accountKey(KEY_EXPIRED, meta.slot), false),
+                current = meta.slot == current,
+            )
+        }
+    }
+
+    fun accountAlias(slot: Int): String =
+        accounts().firstOrNull { it.slot == slot }?.alias ?: defaultAccountAlias(slot)
+
+    fun currentSlot(): Int = prefs.getInt(KEY_CURRENT_SLOT, 0).coerceIn(0, MAX_ACCOUNTS - 1)
+
+    fun setCurrentSlot(slot: Int) =
+        prefs.edit().putInt(KEY_CURRENT_SLOT, slot.coerceIn(0, MAX_ACCOUNTS - 1)).apply()
+
+    fun findSlotByHeyboxId(heyboxId: String): Int? =
+        accounts().firstOrNull { it.heyboxId == heyboxId }?.slot
+
+    /** 是否还有任意账号；只看账号列表，不解密凭据。 */
+    fun hasAnyAccount(): Boolean = accounts().isNotEmpty()
+
+    /**
+     * 登录成功后把账号登记到目标槽位。
+     * 同一个 heybox_id 已在另一个槽位时直接返回那个槽位；目标槽位被别的账号占用时返回 null。
+     */
+    fun upsertAccount(
+        slot: Int,
+        heyboxId: String,
+        alias: String? = null,
+        now: Long = System.currentTimeMillis(),
+    ): Int? {
+        val list = accounts().toMutableList()
+        list.firstOrNull { it.heyboxId == heyboxId && it.slot != slot }?.let { return it.slot }
+        if (list.any { it.slot == slot && it.heyboxId != heyboxId }) return null
+        val existing = list.firstOrNull { it.slot == slot }
+        val meta = AccountMeta(
+            slot = slot,
+            heyboxId = heyboxId,
+            alias = alias?.trim()?.take(20)?.takeIf { it.isNotEmpty() }
+                ?: existing?.alias
+                ?: defaultAccountAlias(slot),
+            addedAt = existing?.addedAt ?: now,
+        )
+        list.removeAll { it.slot == slot }
+        list += meta
+        prefs.edit().putString(KEY_ACCOUNTS, encodeAccounts(list.sortedBy { it.slot })).apply()
+        return slot
+    }
+
+    fun setAccountAlias(slot: Int, alias: String) {
+        val trimmed = alias.trim().take(20)
+        if (trimmed.isEmpty()) return
+        val list = accounts().map { if (it.slot == slot) it.copy(alias = trimmed) else it }
+        prefs.edit().putString(KEY_ACCOUNTS, encodeAccounts(list)).apply()
+    }
+
+    /** 退出一个账号：清掉该槽位的凭据、记录、排程与重试预算，不动全局设置和另一个账号。 */
+    fun removeAccount(slot: Int) {
+        val removedId = accounts().firstOrNull { it.slot == slot }?.heyboxId
+        val editor = prefs.edit()
+        ACCOUNT_KEYS.forEach { base -> editor.remove(accountKey(base, slot)) }
+        editor.apply()
+        val remaining = accounts().filterNot { it.slot == slot }
+        prefs.edit().putString(KEY_ACCOUNTS, encodeAccounts(remaining)).apply()
+        // 重新登录同一个号时，备份恢复提示应该还能再出现一次
+        if (removedId != null) {
+            val handled = prefs.getStringSet(KEY_BACKUP_HANDLED, emptySet()).orEmpty() - removedId
+            prefs.edit().putStringSet(KEY_BACKUP_HANDLED, handled).apply()
+        }
+        if (currentSlot() == slot) setCurrentSlot(remaining.firstOrNull()?.slot ?: 0)
+    }
+
+    /** 旧版只有一份裸 key 的凭据：升级后登记为槽位 0，设置当前账号。 */
+    private fun ensureMigrated() {
+        if (prefs.contains(KEY_ACCOUNTS)) return
+        val heyboxId = decrypt(prefs.getString(KEY_HEYBOX_ID, null)) ?: return
+        val meta = AccountMeta(0, heyboxId, defaultAccountAlias(0), System.currentTimeMillis())
+        val editor = prefs.edit()
+            .putString(KEY_ACCOUNTS, encodeAccounts(listOf(meta)))
+            .putInt(KEY_CURRENT_SLOT, 0)
+        // 旧版只有一个「问过没有」的布尔值：把它转成这个账号的 handled 标记
+        if (prefs.getBoolean(KEY_BACKUP_PROMPTED, false)) {
+            editor.putStringSet(KEY_BACKUP_HANDLED, setOf(heyboxId))
+        }
+        editor.apply()
+    }
+
     /** 只清账号凭据，保留定时、外观等偏好：登录过期后重登不用重新设置一遍。 */
     fun clearCredentials() = prefs.edit()
-        .remove(KEY_HEYBOX_ID)
-        .remove(KEY_PKEY)
-        .remove(KEY_DEVICE_ID)
-        .remove(KEY_TOKEN)
+        .remove(key(KEY_HEYBOX_ID))
+        .remove(key(KEY_PKEY))
+        .remove(key(KEY_DEVICE_ID))
+        .remove(key(KEY_TOKEN))
         .apply()
 
-    fun markSessionExpired() = prefs.edit().putBoolean(KEY_EXPIRED, true).apply()
+    fun markSessionExpired() = prefs.edit().putBoolean(key(KEY_EXPIRED), true).apply()
 
-    fun sessionExpired(): Boolean = prefs.getBoolean(KEY_EXPIRED, false)
+    fun sessionExpired(): Boolean = prefs.getBoolean(key(KEY_EXPIRED), false)
 
-    fun clearSessionExpired() = prefs.edit().putBoolean(KEY_EXPIRED, false).apply()
+    fun clearSessionExpired() = prefs.edit().putBoolean(key(KEY_EXPIRED), false).apply()
 
     /** 只判断凭据是否存在，不触发 Keystore 解密；开机重排闹钟时用。 */
     fun hasCredentials(): Boolean =
-        prefs.contains(KEY_HEYBOX_ID) && prefs.contains(KEY_PKEY)
+        prefs.contains(key(KEY_HEYBOX_ID)) && prefs.contains(key(KEY_PKEY))
 
-    fun lastResult(): String? = prefs.getString(KEY_LAST_RESULT, null)
+    fun lastResult(): String? = prefs.getString(key(KEY_LAST_RESULT), null)
 
-    fun setLastResult(value: String) = prefs.edit().putString(KEY_LAST_RESULT, value).apply()
+    fun setLastResult(value: String) = prefs.edit().putString(key(KEY_LAST_RESULT), value).apply()
 
     /**
      * 最后一次执行走到哪一步。进程被 ROM 杀掉时 lastResult 还没写入，
      * 这里能留下「卡在正在签到 / 核对结果」这类线索，诊断报告会带上。
      */
-    fun lastStage(): String? = prefs.getString(KEY_LAST_STAGE, null)
+    fun lastStage(): String? = prefs.getString(key(KEY_LAST_STAGE), null)
 
     fun setLastStage(value: String) =
-        prefs.edit().putString(KEY_LAST_STAGE, value.take(40)).apply()
+        prefs.edit().putString(key(KEY_LAST_STAGE), value.take(40)).apply()
 
     fun saveRun(record: RunRecord) {
-        prefs.edit().putString(KEY_RUN_RECORD, record.toJsonObject().toString()).apply()
+        prefs.edit().putString(key(KEY_RUN_RECORD), record.toJsonObject().toString()).apply()
         appendHistory(record)
     }
 
     fun loadRun(): RunRecord? = runCatching {
-        val raw = prefs.getString(KEY_RUN_RECORD, null) ?: return null
+        val raw = prefs.getString(key(KEY_RUN_RECORD), null) ?: return null
         runRecordFromJson(org.json.JSONObject(raw))
     }.getOrNull()
 
+    /** 桌面小组件要原始 JSON（不解析成对象，省一次转换）；按当前槽位读。 */
+    internal fun runRecordJson(): String? = prefs.getString(key(KEY_RUN_RECORD), null)
+
     /** 最近 N 天的记录，按时间倒序；同一天只保留最后一次写入。 */
     fun history(): List<RunRecord> {
-        val raw = prefs.getString(KEY_RUN_HISTORY, null) ?: return emptyList()
+        val raw = prefs.getString(key(KEY_RUN_HISTORY), null) ?: return emptyList()
         return runCatching {
             val array = org.json.JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->
@@ -112,17 +225,17 @@ class SessionStore(context: Context) {
         }.getOrElse {
             // 解析失败不等于「没有历史」：先把损坏原文抢救到独立键，不让下一次
             // append 用单条记录把它盖掉；备份写入在恢复前也会暂停（见 HistoryBackup）。
-            prefs.edit().putString(KEY_RUN_HISTORY_BROKEN, raw).remove(KEY_RUN_HISTORY).apply()
+            prefs.edit().putString(key(KEY_RUN_HISTORY_BROKEN), raw).remove(key(KEY_RUN_HISTORY)).apply()
             emptyList()
         }
     }
 
     /** 历史数据解析失败过，原文还留在 [historyBrokenRaw]；导入备份成功后清掉。 */
-    fun historyCorrupted(): Boolean = prefs.getString(KEY_RUN_HISTORY_BROKEN, null) != null
+    fun historyCorrupted(): Boolean = prefs.getString(key(KEY_RUN_HISTORY_BROKEN), null) != null
 
-    fun historyBrokenRaw(): String? = prefs.getString(KEY_RUN_HISTORY_BROKEN, null)
+    fun historyBrokenRaw(): String? = prefs.getString(key(KEY_RUN_HISTORY_BROKEN), null)
 
-    fun clearHistoryCorrupted() = prefs.edit().remove(KEY_RUN_HISTORY_BROKEN).apply()
+    fun clearHistoryCorrupted() = prefs.edit().remove(key(KEY_RUN_HISTORY_BROKEN)).apply()
 
     private fun appendHistory(record: RunRecord) {
         val day = dayKey(record.at)
@@ -130,7 +243,7 @@ class SessionStore(context: Context) {
         val list = (listOf(record) + kept).take(HISTORY_DAYS)
         val array = org.json.JSONArray()
         list.forEach { array.put(it.toJsonObject()) }
-        prefs.edit().putString(KEY_RUN_HISTORY, array.toString()).apply()
+        prefs.edit().putString(key(KEY_RUN_HISTORY), array.toString()).apply()
     }
 
     /** 备份恢复：同一天以备份为准，其余保留。返回合并后的天数。 */
@@ -141,7 +254,7 @@ class SessionStore(context: Context) {
         val merged = byDay.values.sortedByDescending { it.at }.take(HISTORY_DAYS)
         val array = org.json.JSONArray()
         merged.forEach { array.put(it.toJsonObject()) }
-        prefs.edit().putString(KEY_RUN_HISTORY, array.toString()).apply()
+        prefs.edit().putString(key(KEY_RUN_HISTORY), array.toString()).apply()
         // 用户明确恢复了历史，损坏残留的原文可以清掉
         clearHistoryCorrupted()
         return merged.size
@@ -183,6 +296,15 @@ class SessionStore(context: Context) {
     fun backupPrompted(): Boolean = prefs.getBoolean(KEY_BACKUP_PROMPTED, false)
 
     fun markBackupPrompted() = prefs.edit().putBoolean(KEY_BACKUP_PROMPTED, true).apply()
+
+    /** 这个账号是否已经处理过「恢复设备备份」的提示。 */
+    internal fun backupHandled(heyboxId: String): Boolean =
+        heyboxId in prefs.getStringSet(KEY_BACKUP_HANDLED, emptySet()).orEmpty()
+
+    internal fun markBackupHandled(heyboxId: String) {
+        val ids = prefs.getStringSet(KEY_BACKUP_HANDLED, emptySet()).orEmpty() + heyboxId
+        prefs.edit().putStringSet(KEY_BACKUP_HANDLED, ids.toSet()).apply()
+    }
 
     /**
      * 上次自动查更新的时刻。GitHub 未认证接口按 IP 限流 60 次/小时，
@@ -349,34 +471,34 @@ class SessionStore(context: Context) {
      * 分享任务开关。签到始终执行，三个分享任务默认关闭：
      * 签到是领自己的奖励，分享是给平台造互动数据，两件事性质不同，默认不该替用户决定。
      */
-    fun shareTaskEnabled(id: String): Boolean = prefs.getBoolean(keyTask(id), false)
+    fun shareTaskEnabled(id: String): Boolean = prefs.getBoolean(key(keyTask(id)), false)
 
     fun enabledShares(): Set<String> = SHARE_TASK_IDS.filter { shareTaskEnabled(it) }.toSet()
 
     fun setShareTaskEnabled(id: String, enabled: Boolean) =
-        prefs.edit().putBoolean(keyTask(id), enabled).apply()
+        prefs.edit().putBoolean(key(keyTask(id)), enabled).apply()
 
     /** 已排定的下一次执行时间，只用于界面展示。 */
-    fun nextTrigger(): Long = prefs.getLong(KEY_NEXT_TRIGGER, 0L)
+    fun nextTrigger(): Long = prefs.getLong(key(KEY_NEXT_TRIGGER), 0L)
 
-    fun setNextTrigger(ms: Long) = prefs.edit().putLong(KEY_NEXT_TRIGGER, ms).apply()
+    fun setNextTrigger(ms: Long) = prefs.edit().putLong(key(KEY_NEXT_TRIGGER), ms).apply()
 
     /** 今天是否已经跑过（成功或确认无需再跑）。用于避免同一天排第二次、以及在窗口过期时补跑。 */
-    fun ranToday(day: Int = todayKey()): Boolean = prefs.getInt(KEY_LAST_RUN_DAY, 0) == day
+    fun ranToday(day: Int = todayKey()): Boolean = prefs.getInt(key(KEY_LAST_RUN_DAY), 0) == day
 
     /** 标记「已跑」；跨午夜执行的任务要标回触发那天（[day]），不能占用次日。 */
-    fun markRanToday(day: Int = todayKey()) = prefs.edit().putInt(KEY_LAST_RUN_DAY, day).apply()
+    fun markRanToday(day: Int = todayKey()) = prefs.edit().putInt(key(KEY_LAST_RUN_DAY), day).apply()
 
     /** 当天失败后的重试预算，避免夜里失败后每两分钟重试一次、把失败打成高频请求。 */
-    fun takeRetry(): Boolean = takeDailyBudget(KEY_RETRY_DAY, KEY_RETRY_COUNT, MAX_RETRIES)
+    fun takeRetry(): Boolean = takeDailyBudget(key(KEY_RETRY_DAY), key(KEY_RETRY_COUNT), MAX_RETRIES)
 
-    fun resetRetry() = prefs.edit().putInt(KEY_RETRY_COUNT, 0).apply()
+    fun resetRetry() = prefs.edit().putInt(key(KEY_RETRY_COUNT), 0).apply()
 
     /**
      * 当晚最后一次补签的预算：窗口结束后才允许用，一天一次。
      * 和 [takeRetry] 分开，是因为它专门给「网络恢复了，但常规重试已经用完」这种情况。
      */
-    fun takeLateRetry(): Boolean = takeDailyBudget(KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT, 1)
+    fun takeLateRetry(): Boolean = takeDailyBudget(key(KEY_LATE_RETRY_DAY), key(KEY_LATE_RETRY_COUNT), 1)
 
     /** 按天计数的预算：跨天自动归零，到上限后返回 false。 */
     private fun takeDailyBudget(dayKey: String, countKey: String, limit: Int): Boolean {
@@ -470,6 +592,7 @@ class SessionStore(context: Context) {
         private const val KEY_SKIPPED_VERSION = "skipped_version"
         private const val KEY_PERMISSION_HELP = "permission_help_seen"
         private const val KEY_BACKUP_PROMPTED = "backup_prompted"
+        private const val KEY_BACKUP_HANDLED = "backup_handled"
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
         private const val KEY_UPDATE_CHECK_OK = "update_check_ok"
         private const val KEY_UPDATE_CHECKED_VERSION = "update_checked_version"
@@ -477,6 +600,8 @@ class SessionStore(context: Context) {
         private const val KEY_INBOX_READ = "inbox_read"
         private const val KEY_INBOX_CHECKED_AT = "inbox_checked_at"
         private const val KEY_INBOX_CHECK_OK = "inbox_check_ok"
+        private const val KEY_ACCOUNTS = "accounts"
+        private const val KEY_CURRENT_SLOT = "current_slot"
 
         const val MAX_RETRIES = 2
 
@@ -506,6 +631,21 @@ class SessionStore(context: Context) {
         fun shareTaskKey(id: String) = "task_$id"
 
         private fun keyTask(id: String) = shareTaskKey(id)
+
+        /** 退出账号时要一起清掉的账号级 key（裸 key，实际用时再按槽位加前缀）。 */
+        private val ACCOUNT_KEYS = listOf(
+            KEY_HEYBOX_ID, KEY_PKEY, KEY_DEVICE_ID, KEY_TOKEN, KEY_EXPIRED,
+            KEY_LAST_RESULT, KEY_LAST_STAGE,
+            KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
+            KEY_NEXT_TRIGGER, KEY_LAST_RUN_DAY,
+            KEY_RETRY_DAY, KEY_RETRY_COUNT,
+            KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT,
+        ) + SHARE_TASK_IDS.map { shareTaskKey(it) }
+
+        private fun readCurrentSlot(context: Context): Int {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            return prefs.getInt(KEY_CURRENT_SLOT, 0).coerceIn(0, MAX_ACCOUNTS - 1)
+        }
 
         fun deviceInfo(): DeviceInfo = DeviceInfo(
             model = android.os.Build.MODEL ?: "unknown",

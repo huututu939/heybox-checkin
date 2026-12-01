@@ -270,7 +270,7 @@ private fun StepButton(text: String, enabled: Boolean, onClick: () -> Unit) {
 
 internal enum class PermGlyph { Bell, Battery, Alarm, Power }
 
-internal enum class RowGlyph { Info, Export, Import, Table, Check, Exit }
+internal enum class RowGlyph { Info, Export, Import, Table, Check, Exit, Account }
 
 @Composable
 private fun RowIcon(glyph: RowGlyph) {
@@ -330,6 +330,20 @@ private fun RowIcon(glyph: RowGlyph) {
                 drawLine(color, Offset(w * 0.46f, h * 0.5f), Offset(w * 0.84f, h * 0.5f), 1.5.dp.toPx(), StrokeCap.Round)
                 drawLine(color, Offset(w * 0.72f, h * 0.36f), Offset(w * 0.86f, h * 0.5f), 1.5.dp.toPx(), StrokeCap.Round)
                 drawLine(color, Offset(w * 0.72f, h * 0.64f), Offset(w * 0.86f, h * 0.5f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+
+            RowGlyph.Account -> {
+                // 头 + 肩膀：账号与登录
+                drawCircle(color, radius = w * 0.15f, center = Offset(w * 0.5f, h * 0.31f), style = stroke)
+                drawArc(
+                    color = color,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.24f, h * 0.52f),
+                    size = Size(w * 0.52f, h * 0.42f),
+                    style = stroke,
+                )
             }
         }
     }

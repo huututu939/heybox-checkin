@@ -2,6 +2,7 @@ package com.heybox.checkin.ui
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,10 +69,17 @@ fun LoginScreen(
     context: Context,
     store: SessionStore,
     onLoggedIn: (HeyboxConfig) -> Unit,
+    adding: Boolean = false,
+    onCancel: (() -> Unit)? = null,
     previewCode: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    val flow = remember { LoginFlow(context, store) }
+    // store 决定凭据写到哪个账号槽位：添加第二个账号时必须跟着目标槽位重建
+    val flow = remember(store) { LoginFlow(context, store) }
+    // 离开登录页（取消添加 / 登录成功）时清掉发码状态，别把上一个手机号的 pending 留给下一次
+    DisposableEffect(flow) {
+        onDispose { flow.cancel() }
+    }
     // 输入与发码状态用 Saveable：发码后旋屏 / 跳短信 App 回来，流程不能断
     var phone by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf("") }
@@ -123,12 +132,27 @@ fun LoginScreen(
             .verticalScroll(scroll)
             .padding(horizontal = 22.dp, vertical = 24.dp),
     ) {
+        if (onCancel != null) {
+            Text(
+                "← 返回",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink.muted,
+                modifier = Modifier
+                    .clickable { onCancel() }
+                    .padding(vertical = 4.dp),
+            )
+            Spacer(Modifier.height(18.dp))
+        }
         BrandMark()
         Spacer(Modifier.height(26.dp))
-        Text("盒签", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text(if (adding) "添加账号" else "盒签", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
         Spacer(Modifier.height(8.dp))
         Text(
-            "小黑盒每日签到，交给这台备用机。\n设好一次，之后只在通知里看结果。",
+            if (adding) {
+                "再登录一个小黑盒账号。两个账号都会每天自动签到，当前账号不受影响。"
+            } else {
+                "小黑盒每日签到，交给这台备用机。\n设好一次，之后只在通知里看结果。"
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = Ink.muted,
         )
@@ -185,7 +209,7 @@ fun LoginScreen(
         }
         Spacer(Modifier.height(14.dp))
         AccentButton(
-            text = "登录这台设备",
+            text = if (adding) "登录并添加" else "登录这台设备",
             enabled = !busy && code.isNotEmpty() && codeSent,
             onClick = submitLogin,
         )

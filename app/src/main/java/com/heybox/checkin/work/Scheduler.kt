@@ -13,11 +13,15 @@ import kotlin.random.Random
 /**
  * 每天在随机时间窗口内挑一个时刻执行，避免「每天同一分钟」这种一眼能看出来的机器特征。
  * 默认窗口 08:00–20:00，可在 SessionStore 里改。每次跑完立刻按新随机时刻排下一次。
+ *
+ * 每个账号一套主闹钟 + 截止闹钟；PendingIntent 的相等性不看 extras，
+ * 所以 requestCode 必须按槽位区分，否则第二个账号会把第一个的闹钟覆盖掉。
  */
 object Scheduler {
 
     const val ACTION_RUN = "com.heybox.checkin.RUN_DAILY"
     const val ACTION_DEADLINE = "com.heybox.checkin.DEADLINE_CHECK"
+    const val EXTRA_SLOT = "slot"
     private const val REQUEST_CODE = 1001
     private const val REQUEST_CODE_DEADLINE = 1002
     private const val DAY_MS = 24L * 3600 * 1000
@@ -77,16 +81,18 @@ object Scheduler {
     /**
      * 读取窗口，随机算下一次，落闹钟并记住时间用于界面展示。
      *
+     * @param slot 账号槽位；每个账号各自随机、各自记 next_trigger。
      * @param skipToday 今天已经跑过（成功/无需再跑），必须排到明天，不能在今天再排一次。
      * @param catchUp 今天没跑且窗口已过时，是否立刻补一次。失败重试时要关掉，否则会每几分钟循环重试。
      */
     fun scheduleNext(
         context: Context,
+        slot: Int = SessionStore(context).currentSlot(),
         skipToday: Boolean = false,
         catchUp: Boolean = true,
         now: Long = System.currentTimeMillis(),
     ): Long {
-        val store = SessionStore(context)
+        val store = SessionStore(context, slot)
         val start = store.windowStart()
         val end = store.windowEnd()
         val bias = store.windowBias()
@@ -100,10 +106,10 @@ object Scheduler {
             at = now + 60_000L + Random.nextLong(0, 120_000L)
         }
 
-        val ok = schedule(context, at)
+        val ok = schedule(context, at, slot)
         // 闹钟排不上（极少数 ROM 同时拒绝精确与兜底闹钟）时不要谎报「已排定」。
         store.setNextTrigger(if (ok) at else 0L)
-        armDeadline(context, now)
+        armDeadline(context, slot)
         Watchdog.schedule(context)
         return if (ok) at else 0L
     }
@@ -112,10 +118,14 @@ object Scheduler {
      * 窗口结束后 10 分钟的截止检查。每天按闹钟主路径跑完会重排，这里也一起重排；
      * 真正的判定在 [Watchdog.catchUp]，已经跑过就什么都不做。
      */
-    fun armDeadline(context: Context, now: Long = System.currentTimeMillis()): Long {
-        val store = SessionStore(context)
+    fun armDeadline(
+        context: Context,
+        slot: Int = SessionStore(context).currentSlot(),
+        now: Long = System.currentTimeMillis(),
+    ): Long {
+        val store = SessionStore(context, slot)
         val at = deadlineMillis(now, store.windowStart(), store.windowEnd())
-        return if (scheduleAt(context, at, deadlinePendingIntent(context))) at else 0L
+        return if (scheduleAt(context, at, deadlinePendingIntent(context, slot))) at else 0L
     }
 
     /** 截止检查的时刻：今天的窗口结束 + 宽限；已经过点就顺延到明天。 */
@@ -130,8 +140,11 @@ object Scheduler {
         return at
     }
 
-    fun schedule(context: Context, atMillis: Long): Boolean =
-        scheduleAt(context, atMillis, pendingIntent(context))
+    fun schedule(
+        context: Context,
+        atMillis: Long,
+        slot: Int = SessionStore(context).currentSlot(),
+    ): Boolean = scheduleAt(context, atMillis, pendingIntent(context, slot))
 
     private fun scheduleAt(context: Context, atMillis: Long, pending: PendingIntent): Boolean {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -154,20 +167,35 @@ object Scheduler {
      * 但 `next_trigger` 仍然留在未来。冷启动时如果只信这个值，就会出现「界面显示已排定、
      * 实际没有闹钟」。这里用同一个时刻重新落一次，不重新随机，幂等。
      */
-    fun rearm(context: Context, atMillis: Long): Boolean {
-        val ok = schedule(context, atMillis)
-        SessionStore(context).setNextTrigger(if (ok) atMillis else 0L)
-        armDeadline(context)
+    fun rearm(
+        context: Context,
+        atMillis: Long,
+        slot: Int = SessionStore(context).currentSlot(),
+    ): Boolean {
+        val ok = schedule(context, atMillis, slot)
+        SessionStore(context, slot).setNextTrigger(if (ok) atMillis else 0L)
+        armDeadline(context, slot)
         Watchdog.schedule(context)
         return ok
     }
 
-    fun cancel(context: Context) {
+    /** 只取消这个账号的闹钟；另一个账号的排程不动。 */
+    fun cancel(
+        context: Context,
+        slot: Int = SessionStore(context).currentSlot(),
+    ) {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        manager.cancel(pendingIntent(context))
-        manager.cancel(deadlinePendingIntent(context))
+        manager.cancel(pendingIntent(context, slot))
+        manager.cancel(deadlinePendingIntent(context, slot))
+        SessionStore(context, slot).setNextTrigger(0)
+    }
+
+    /** 关闭自动签到或清除全部账号时，把所有槽位的闹钟都取消。 */
+    fun cancelAll(context: Context) {
+        SessionStore(context).accountSlots().forEach { cancel(context, it) }
+        // 旧版升级上来的槽位 0 即使还没登记进 accounts，也把裸 requestCode 清掉
+        cancel(context, 0)
         Watchdog.cancel(context)
-        SessionStore(context).setNextTrigger(0)
     }
 
     fun isSameLocalDay(a: Long, b: Long): Boolean {
@@ -186,17 +214,21 @@ object Scheduler {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
-    private fun pendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+    private fun pendingIntent(context: Context, slot: Int): PendingIntent = PendingIntent.getBroadcast(
         context,
-        REQUEST_CODE,
-        Intent(context, CheckInReceiver::class.java).setAction(ACTION_RUN),
+        REQUEST_CODE + slot * 10,
+        Intent(context, CheckInReceiver::class.java)
+            .setAction(ACTION_RUN)
+            .putExtra(EXTRA_SLOT, slot),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun deadlinePendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+    private fun deadlinePendingIntent(context: Context, slot: Int): PendingIntent = PendingIntent.getBroadcast(
         context,
-        REQUEST_CODE_DEADLINE,
-        Intent(context, CheckInReceiver::class.java).setAction(ACTION_DEADLINE),
+        REQUEST_CODE_DEADLINE + slot * 10,
+        Intent(context, CheckInReceiver::class.java)
+            .setAction(ACTION_DEADLINE)
+            .putExtra(EXTRA_SLOT, slot),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 }

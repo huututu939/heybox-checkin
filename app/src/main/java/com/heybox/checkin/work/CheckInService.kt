@@ -54,23 +54,27 @@ class CheckInService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val slot = intent?.getIntExtra(Scheduler.EXTRA_SLOT, 0) ?: 0
+        val accountLabel = SessionStore(this, slot).accountAlias(slot)
         // 同一实例重复收到 start 时，不要用「准备中」覆盖正在跑的那次进度。
-        startForeground(SERVICE_ID, Notifications.serviceNotification(this, RunState.stage.value.ifEmpty { "准备中…" }))
+        startForeground(SERVICE_ID, Notifications.serviceNotification(this, accountLabel, RunState.stage.value.ifEmpty { "准备中…" }))
         val force = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
-        if (job?.isActive == true) return START_NOT_STICKY
-        // 在主线程同步取锁：放协程里取的话，「服务已 start 但协程还没拿到锁」的窗口内，
-        // 截止检查会误判成可以补签，白扣一次当晚预算
-        if (!RunLock.tryAcquire()) {
-            // 另一次执行持有锁，它自己会负责排下一次。这里只是重复启动，
-            // 既不能覆盖它的闹钟，也不该发一条「签到失败」通知。
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+        // 两个账号串行：另一个账号正在跑时，把这个账号推迟 2–5 分钟再来，
+        // 既不打断别人，也不像直接 return 那样把今天的任务静默丢掉。
+        if (job?.isActive == true || !RunLock.tryAcquire(slot)) {
+            defer(slot)
             return START_NOT_STICKY
         }
         // 触发时刻就是本次任务的归属时刻：23:58 排的任务跨到 00:02 结束，
         // 记录、已跑标记、增量合并都要算回 23:58 那一天，不能全按结束时的时间算
-        job = scope.launch { runDaily(force, System.currentTimeMillis()) }
+        job = scope.launch { runDaily(slot, force, System.currentTimeMillis()) }
         return START_NOT_STICKY
+    }
+
+    /** 另一个账号占用执行锁：把本账号的闹钟往后挪，等那边跑完再试。 */
+    private fun defer(slot: Int) {
+        val at = System.currentTimeMillis() + Random.nextLong(120_000L, 300_000L)
+        if (Scheduler.schedule(this, at, slot)) SessionStore(this, slot).setNextTrigger(at)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -103,26 +107,26 @@ class CheckInService : Service() {
     private fun mergeBalance(store: SessionStore, fresh: RunRecord, runDay: Long): RunRecord =
         todayRun(store, runDay)?.withBalanceOnly(fresh.copy(at = runDay)) ?: fresh.copy(at = runDay)
 
-    private suspend fun runDaily(force: Boolean, runDay: Long) {
-        val store = SessionStore(this)
+    private suspend fun runDaily(slot: Int, force: Boolean, runDay: Long) {
+        val store = SessionStore(this, slot)
         // 前台服务只保证进程不被回收，不保证 CPU 不休眠。屏幕熄灭后协程里的
         // 轮询可能停住，网络也会被挂起——这正是「有些手机偶尔签不上」的常见成因。
         acquireWakeLock()
         store.setLastStage("准备中")
-        RunState.start("检查今日状态…")
+        RunState.start(slot, "检查今日状态…")
         try {
-            execute(store, force, runDay)
+            execute(store, slot, force, runDay)
         } finally {
             RunLock.release()
-            RunState.finish()
+            RunState.finish(slot)
             releaseWakeLock()
         }
     }
 
-    private suspend fun execute(store: SessionStore, force: Boolean, runDay: Long) {
+    private suspend fun execute(store: SessionStore, slot: Int, force: Boolean, runDay: Long) {
         val config = store.load()
         if (config == null) {
-            finish(store, false, "还没有登录小黑盒账号，打开 App 登录一次再开启定时", runDay = runDay)
+            finish(store, slot, false, "还没有登录小黑盒账号，打开 App 登录一次再开启定时", runDay = runDay)
             return
         }
         // 闹钟把设备叫醒时网络可能还没恢复，先等一小会儿再发请求；
@@ -133,14 +137,15 @@ class CheckInService : Service() {
             throw IOException("当前没有网络，稍后重试")
         }
 
+        val label = store.accountAlias(slot)
         val runner = TaskRunner(
             client = HeyboxClient(config, RetryingTransport()),
             account = config.session.heyboxId,
             onStage = { stage ->
                 val text = stageText(stage)
                 store.setLastStage(text)
-                RunState.stage(text)
-                Notifications.updateService(this, text)
+                RunState.stage(slot, text)
+                Notifications.updateService(this, label, text)
             },
             enabledShares = store.enabledShares(),
         )
@@ -161,7 +166,7 @@ class CheckInService : Service() {
                     coinDelta = inspection.sign?.coin ?: 0L,
                 )
                 store.saveRun(mergeBalance(store, fresh, runDay))
-                finish(store, true, "今天已完成，跳过", runDay = runDay)
+                finish(store, slot, true, "今天已完成，跳过", runDay = runDay)
                 return
             }
             val report = runner.runDaily(inspection)
@@ -176,7 +181,7 @@ class CheckInService : Service() {
             store.markRanToday(dayKey(runDay))
             store.clearSessionExpired()
             store.saveRun(mergeRun(store, RunRecord.from(report.snapshot, true, report), runDay))
-            finish(store, true, text, runDay = runDay)
+            finish(store, slot, true, text, runDay = runDay)
         } catch (e: CancellationException) {
             // 服务被系统回收 / 主动停止：把取消继续往上抛，不要报成签到失败。
             throw e
@@ -185,7 +190,7 @@ class CheckInService : Service() {
             store.markSessionExpired()
             store.setLastResult("登录已过期：${failure.message}")
             recordFailure(store, failure.message, failure.kind, runDay)
-            finish(store, false, failure.message, retry = false, failure = failure, runDay = runDay)
+            finish(store, slot, false, failure.message, retry = false, failure = failure, runDay = runDay)
         } catch (e: Exception) {
             val failure = classifyFailure(e)
             store.setLastResult("失败：${failure.message}")
@@ -193,7 +198,7 @@ class CheckInService : Service() {
             // 手动点「立即重试」时不再自动重试，避免连点造成的循环；
             // 人机验证重试多少次都过不去，也直接省掉这次重试预算。
             val retry = !force && failure.kind != FailureKind.CAPTCHA
-            finish(store, false, failure.message, retry = retry, failure = failure, runDay = runDay)
+            finish(store, slot, false, failure.message, retry = retry, failure = failure, runDay = runDay)
         }
     }
 
@@ -204,12 +209,14 @@ class CheckInService : Service() {
      */
     private suspend fun finish(
         store: SessionStore,
+        slot: Int,
         success: Boolean,
         text: String,
         retry: Boolean = false,
         failure: Failure? = null,
         runDay: Long,
     ) {
+        val label = store.accountAlias(slot)
         // 必须在 recordFailure 之后算，否则今天这次还没落库，连续天数会少一天
         val streak = if (success) 0 else missStreak(store.history())
         // 成功通知可关、夜间静音只压成功：失败与连续漏签始终要能叫到人
@@ -218,6 +225,8 @@ class CheckInService : Service() {
         if (postResult) {
             Notifications.result(
                 this,
+                slot = slot,
+                accountLabel = label,
                 success = success,
                 text = text,
                 hint = failure?.hint,
@@ -231,24 +240,24 @@ class CheckInService : Service() {
         when {
             success -> {
                 store.resetRetry()
-                Scheduler.scheduleNext(this, skipToday = skipToday)
+                Scheduler.scheduleNext(this, slot, skipToday = skipToday)
             }
             retry && store.takeRetry() -> {
                 val at = System.currentTimeMillis() + Random.nextLong(600_000L, 1_500_000L)
-                val ok = Scheduler.schedule(this, at)
+                val ok = Scheduler.schedule(this, at, slot)
                 store.setNextTrigger(if (ok) at else 0L)
             }
-            else -> Scheduler.scheduleNext(this, skipToday = skipToday)
+            else -> Scheduler.scheduleNext(this, slot, skipToday = skipToday)
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         Widgets.refresh(this)
         store.setLastStage(if (success) "完成" else "失败")
         // 历史刚落库，顺手把自动备份刷一遍；失败也不能影响签到流程本身
-        HistoryBackup.write(this, store.history())
+        HistoryBackup.write(this, slot, store.history())
         // 推送放最后：闹钟、小组件、备份都已经落定，墙外网络卡满 10 秒也拖不到它们。
         // finally 里 stopSelf：服务若在这一步被系统回收，也不能留着一个不走的服务
         try {
-            pushAll(store, resultMessage(success, text, failure?.hint, streak))
+            pushAll(store, resultMessage(success, text, failure?.hint, streak, label))
         } finally {
             stopSelf()
         }
@@ -342,8 +351,9 @@ class CheckInService : Service() {
         private const val SERVICE_ID = 10
         private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
 
-        fun start(context: Context, force: Boolean = false) {
+        fun start(context: Context, slot: Int = SessionStore(context).currentSlot(), force: Boolean = false) {
             val intent = Intent(context, CheckInService::class.java)
+                .putExtra(Scheduler.EXTRA_SLOT, slot)
             if (force) intent.putExtra(EXTRA_FORCE, true)
             context.startForegroundService(intent)
         }

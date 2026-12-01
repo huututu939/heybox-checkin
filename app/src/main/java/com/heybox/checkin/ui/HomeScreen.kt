@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.heybox.checkin.data.PermissionState
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.BuildConfig
+import com.heybox.checkin.data.AccountSummary
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.InboxFeed
 import com.heybox.checkin.data.InboxMessage
@@ -88,6 +89,8 @@ internal fun HomeScreen(
     context: Context,
     store: SessionStore,
     config: HeyboxConfig,
+    accounts: List<AccountSummary>,
+    activeSlot: Int,
     appearance: String,
     darkTheme: Boolean,
     resumeTick: Int,
@@ -96,13 +99,17 @@ internal fun HomeScreen(
     previewUpdate: UpdateInfo? = null,
     previewInbox: List<InboxMessage>? = null,
     onAppearanceChange: (String) -> Unit,
-    onRelogin: () -> Unit,
+    onSwitchAccount: (Int) -> Unit,
+    onAddAccount: () -> Unit,
+    onRenameAccount: (Int, String) -> Unit,
+    onReloginAccount: (Int) -> Unit,
     onLogout: () -> Unit,
 ) {
     var history by remember { mutableStateOf(previewHistory ?: recentHistory(store)) }
     var tab by remember { mutableStateOf(HomeTab.Today) }
     var showAbout by remember { mutableStateOf(false) }
     var showRecord by remember { mutableStateOf(false) }
+    var showAccounts by remember { mutableStateOf(false) }
     var startupHelp by remember { mutableStateOf(false) }
     var askHideRecent by remember { mutableStateOf(false) }
     var plan by remember {
@@ -210,9 +217,23 @@ internal fun HomeScreen(
             refreshInbox()
         }
     }
-    val running by RunState.running.collectAsState()
+    val runningAny by RunState.running.collectAsState()
+    val runningSlot by RunState.slot.collectAsState()
+    // 另一个账号在后台跑时，当前账号页面不显示「执行中」
+    val running = runningAny && runningSlot == activeSlot
     val stage by RunState.stage.collectAsState()
     val todayScroll = rememberScrollState()
+
+    /** 自动签到开关 / 窗口变更影响所有账号，逐个重排；返回当前账号的下次时间给界面用。 */
+    fun scheduleAll(): Long {
+        if (previewHistory != null) return plan.nextAt
+        var next = 0L
+        store.accountSlots().forEach { slot ->
+            val at = Scheduler.scheduleNext(context, slot)
+            if (slot == activeSlot) next = at
+        }
+        return next
+    }
     val settingsScroll = rememberScrollState()
 
     // 首次进首页时，如果还有权限没开，提醒一次（之后不再打扰）
@@ -227,10 +248,11 @@ internal fun HomeScreen(
     // 本机不比备份少（老用户升级、备份本就是本机写出的）就静默跳过，不打扰
     LaunchedEffect(Unit) {
         if (previewHistory != null) return@LaunchedEffect
-        if (store.backupPrompted()) return@LaunchedEffect
-        val records = withContext(Dispatchers.IO) { HistoryBackup.findBackup(context) } ?: return@LaunchedEffect
+        val heyboxId = config.session.heyboxId
+        if (store.backupHandled(heyboxId)) return@LaunchedEffect
+        val records = withContext(Dispatchers.IO) { HistoryBackup.findBackup(context, heyboxId) } ?: return@LaunchedEffect
         if (store.history().size >= records.size) {
-            store.markBackupPrompted()
+            store.markBackupHandled(heyboxId)
             return@LaunchedEffect
         }
         foundBackup = records
@@ -291,12 +313,39 @@ internal fun HomeScreen(
         )
         return
     }
+    if (showAccounts) {
+        AccountScreen(
+            accounts = accounts,
+            activeSlot = activeSlot,
+            onBack = { showAccounts = false },
+            onSwitch = { slot ->
+                onSwitchAccount(slot)
+                showAccounts = false
+            },
+            onAdd = { onAddAccount() },
+            onRename = onRenameAccount,
+            onRelogin = { slot ->
+                onReloginAccount(slot)
+                showAccounts = false
+            },
+            onLogout = {
+                onLogout()
+                showAccounts = false
+            },
+        )
+        return
+    }
     if (showAbout) {
         AboutScreen(onBack = { showAbout = false }, resumeTick = resumeTick)
         return
     }
     if (showRecord) {
-        RecordScreen(history = history, dayStamp = dayTick, onBack = { showRecord = false })
+        RecordScreen(
+            history = history,
+            dayStamp = dayTick,
+            accountLabel = accounts.firstOrNull { it.slot == activeSlot }?.alias,
+            onBack = { showRecord = false },
+        )
         return
     }
 
@@ -380,7 +429,7 @@ internal fun HomeScreen(
     LaunchedEffect(launching) {
         if (launching) {
             delay(2500)
-            if (!RunState.running.value) launching = false
+            if (!RunState.isRunning(activeSlot)) launching = false
         }
     }
 
@@ -390,7 +439,7 @@ internal fun HomeScreen(
         } else {
             error = null
             launching = true
-            runCatching { CheckInService.start(context, force = true) }
+            runCatching { CheckInService.start(context, slot = activeSlot, force = true) }
                 .onFailure {
                     launching = false
                     error = "无法启动执行服务：${describe(it)}"
@@ -415,6 +464,8 @@ internal fun HomeScreen(
         when (tab) {
             HomeTab.Today -> TodayTab(
                 config = config,
+                accounts = accounts,
+                activeSlot = activeSlot,
                 status = status,
                 running = running,
                 expired = expired,
@@ -430,7 +481,9 @@ internal fun HomeScreen(
                 needsRelogin = needsRelogin,
                 inboxUnread = inboxUnread,
                 scroll = todayScroll,
-                onRelogin = onRelogin,
+                onRelogin = { onReloginAccount(activeSlot) },
+                onSwitchAccount = onSwitchAccount,
+                onManageAccounts = { showAccounts = true },
                 onRun = runNow,
                 onShowRecord = { showRecord = true },
                 onToggleShare = { id ->
@@ -443,6 +496,8 @@ internal fun HomeScreen(
 
             HomeTab.Settings -> SettingsTab(
                 plan = plan,
+                accounts = accounts,
+                activeSlot = activeSlot,
                 permissions = permissions,
                 hideRecent = hideRecent,
                 appearance = appearance,
@@ -454,7 +509,12 @@ internal fun HomeScreen(
                     store.setScheduled(enabled)
                     plan = plan.copy(
                         scheduled = enabled,
-                        nextAt = if (enabled) Scheduler.scheduleNext(context) else 0L,
+                        nextAt = if (enabled) {
+                            scheduleAll()
+                        } else {
+                            Scheduler.cancelAll(context)
+                            0L
+                        },
                     )
                 },
                 onWindow = { newStart, newEnd ->
@@ -462,7 +522,7 @@ internal fun HomeScreen(
                     plan = plan.copy(
                         startHour = newStart,
                         endHour = newEnd,
-                        nextAt = if (plan.scheduled) Scheduler.scheduleNext(context) else plan.nextAt,
+                        nextAt = if (plan.scheduled) scheduleAll() else plan.nextAt,
                     )
                 },
                 windowBias = windowBias,
@@ -471,7 +531,7 @@ internal fun HomeScreen(
                     windowBias = style
                     // 已排定的闹钟还按旧样式抽的时刻，换样式就重抽一次
                     plan = plan.copy(
-                        nextAt = if (plan.scheduled) Scheduler.scheduleNext(context) else plan.nextAt,
+                        nextAt = if (plan.scheduled) scheduleAll() else plan.nextAt,
                     )
                 },
                 onToggleHideRecent = { enabled ->
@@ -500,6 +560,7 @@ internal fun HomeScreen(
                 onAutostart = { startupHelp = true },
                 onAppearanceChange = onAppearanceChange,
                 onAbout = { showAbout = true },
+                onManageAccounts = { showAccounts = true },
                 onLogout = onLogout,
                 store = store,
                 onImport = { cfg ->
@@ -514,7 +575,7 @@ internal fun HomeScreen(
                         scheduled = cfg.scheduled,
                         startHour = cfg.startHour,
                         endHour = cfg.endHour,
-                        nextAt = if (cfg.scheduled) Scheduler.scheduleNext(context) else 0L,
+                        nextAt = if (cfg.scheduled) scheduleAll() else 0L,
                     )
                 },
                 onHistoryChanged = {
@@ -594,7 +655,7 @@ internal fun HomeScreen(
 
         foundBackup?.let { records ->
             GlassDialog(onDismissRequest = {
-                store.markBackupPrompted()
+                store.markBackupHandled(config.session.heyboxId)
                 foundBackup = null
             }) {
                 DialogTitle("发现签到备份")
@@ -608,14 +669,14 @@ internal fun HomeScreen(
                     primary = "导入",
                     onPrimary = {
                         store.mergeHistory(records)
-                        store.markBackupPrompted()
+                        store.markBackupHandled(config.session.heyboxId)
                         history = recentHistory(store)
                         Widgets.refresh(context)
                         foundBackup = null
                     },
                     secondary = "不用",
                     onSecondary = {
-                        store.markBackupPrompted()
+                        store.markBackupHandled(config.session.heyboxId)
                         foundBackup = null
                     },
                 )
