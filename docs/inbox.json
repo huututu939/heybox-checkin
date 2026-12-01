@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "messages": [
+    {
+      "id": "test-2026-12-01",
+      "title": "收件箱测试公告",
+      "body": "这是一条测试公告，用来确认收件箱能正常拉取、显示未读角标和展开正文。\n\n看到这条就说明公告链路已经通了；测试完可以让我删掉。",
+      "published_at": "2026-12-01T10:00:00+08:00",
+      "level": "important",
+      "pinned": true
+    },
+    {
+      "id": "example-expired",
+      "title": "示例公告（已过期，不会显示）",
+      "body": "复制这一条，改 id、title、body、published_at，删掉 expires_at 就会出现在收件箱。published_at 写未来时间可以预约发布；id 要稳定，改 id 会让同一条公告重新变成未读。",
+      "published_at": "2026-01-01T09:00:00+08:00",
+      "expires_at": "2026-01-02T00:00:00+08:00",
+      "level": "info",
+      "pinned": false
+    }
+  ]
+}
