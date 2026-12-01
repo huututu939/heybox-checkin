@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- 签到流程需要几十秒轮询；前台服务不保证 CPU 不休眠，屏幕熄灭后靠它撑住 -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 应用内更新：下载完直接调系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 11+ 包可见性：导出记录时要查询谁能接收 CSV / 文本，否则永远看不到目标 -->

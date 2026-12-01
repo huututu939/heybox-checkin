@@ -1,8 +1,13 @@
 package com.heybox.checkin.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import kotlin.random.Random
 
@@ -30,12 +35,12 @@ class TaskRunner(
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
 
-    private val delays = longArrayOf(2000, 3000, 5000, 10000)
+    private val delays = longArrayOf(2000, 3000, 5000, 10000, 15000, 20000)
 
     suspend fun inspect(): Inspection = withContext(Dispatchers.IO) {
         val snapshot = TaskParser.snapshot(client.tasksResult(), account, enabledShares)
         val sign = TaskParser.signState(client.signStateResult())
-        Inspection(snapshot, TaskParser.signedToday(sign))
+        Inspection(snapshot, TaskParser.signedToday(sign), sign)
     }
 
     suspend fun runDaily(initial: Inspection? = null): RunReport = withContext(Dispatchers.IO) {
@@ -54,15 +59,27 @@ class TaskRunner(
             expDelta = if (expDelta == null || gain == null) null else expDelta!! + gain
             current = value
         }
+        var signReward: Long? = null
+        var signExp: Long? = null
+        var signExecuted = false
 
         if (!before.signed) {
             record("sign", "executed")
+            signExecuted = true
             onStage("sign")
-            client.signResult()
+            // 签到接口自己会带本次奖励（有时在 popup.data 里）。余额结算可能比
+            // 签到状态晚，先把它记下来，最后算增量时兜底，别让首页显示 +0。
+            val submitted = submitSign()
+            TaskParser.signState(submitted).let { reward ->
+                signReward = reward.coin ?: signReward
+                signExp = reward.exp ?: signExp
+            }
             var verified = false
             for (wait in delays) {
                 pause(wait + Random.nextLong(0, 1000))
                 val state = TaskParser.signState(client.signStateResult())
+                signReward = state.coin ?: signReward
+                signExp = state.exp ?: signExp
                 if (TaskParser.signedToday(state)) {
                     verified = true
                     break
@@ -119,13 +136,33 @@ class TaskRunner(
         onStage("verify")
         val after = inspect()
         absorb(after.snapshot)
+        after.sign?.let { sign ->
+            signReward = sign.coin ?: signReward
+            signExp = sign.exp ?: signExp
+        }
         if (!after.signed || TaskParser.SHARE_IDS.any { it in enabledShares && after.snapshot.stateOf(it) != "finish" }) {
             throw IllegalStateException("最终状态未通过检查，可能跨日或任务状态已变化")
         }
 
+        // 余额差是净变化，通常最准；但奖励结算晚于签到状态时它会等于 0，
+        // 这时用签到接口自己报的奖励，其次查 H 币流水，避免「签到了但显示 +0」。
+        val balanceDelta = after.snapshot.coin - before.snapshot.coin
+        val coinDelta = when {
+            balanceDelta > 0 -> balanceDelta
+            signReward != null && signReward > 0 -> signReward
+            signExecuted -> coinFromLedger() ?: 0L
+            else -> 0L
+        }
+        // 升级跨级时 experienceDelta 会返回 null，签到接口的 exp 至少能补上签到这一份。
+        val finalExpDelta = if (signExp != null && signExp > 0 && (expDelta == null || expDelta == 0L)) {
+            signExp
+        } else {
+            expDelta
+        }
+
         RunReport(
-            expDelta = expDelta,
-            coinDelta = after.snapshot.coin - before.snapshot.coin,
+            expDelta = finalExpDelta,
+            coinDelta = coinDelta,
             batteryDelta = if (before.snapshot.battery == null || after.snapshot.battery == null) {
                 null
             } else {
@@ -135,6 +172,49 @@ class TaskRunner(
             snapshot = after.snapshot,
         )
     }
+
+    /**
+     * 签到请求失败时不要立刻判失败：请求可能已经到服务器，只是响应超时或断网。
+     * 再查一次签到状态，确认已签到就按成功继续；确认不了再把原异常抛出去。
+     */
+    private fun submitSign(): org.json.JSONObject = try {
+        client.signResult()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val state = runCatching { TaskParser.signState(client.signStateResult()) }.getOrNull()
+        if (state != null && TaskParser.signedToday(state)) {
+            org.json.JSONObject().put("state", "ok").put("sign_in_coin", state.coin ?: 0L)
+        } else {
+            throw e
+        }
+    }
+
+    /**
+     * H 币流水里今天的签到奖励。只在余额差与签到响应都没给出正数时调用，
+     * 兜底「签到已成功、奖励稍后才入账」的账户。
+     */
+    private fun coinFromLedger(): Long? = runCatching {
+        val root = client.webResult("/store/hcoin/history/", mapOf("offset" to "0", "limit" to "30"))
+        val history = root.optJSONArray("history") ?: return@runCatching null
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Shanghai")
+        }.format(Date())
+        var total = 0L
+        var found = false
+        for (i in 0 until history.length()) {
+            val item = history.optJSONObject(i) ?: continue
+            if (item.optString("event_desc") != "完成签到任务") continue
+            if (item.optString("type") != "inc") continue
+            if (!item.optString("timestamp").startsWith(today)) continue
+            val value = item.opt("value")?.toString()?.trim()?.toLongOrNull() ?: continue
+            if (value > 0) {
+                total += value
+                found = true
+            }
+        }
+        if (found) total else null
+    }.getOrNull()
 
     private fun selectShare(id: String): ShareContent {
         if (id == "1") {

@@ -46,6 +46,7 @@ object Diagnostics {
         sb.appendLine("电池优化: " + if (PermissionState.batteryAllowed(context)) "已忽略限制" else "未忽略")
         sb.appendLine("今日已执行: ${store.ranToday()}")
         sb.appendLine("上次结果: ${store.lastResult()?.take(300) ?: "无"}")
+        sb.appendLine("上次阶段: ${store.lastStage() ?: "无"}")
         val crash = readCrash(context)
         sb.appendLine("最近崩溃: " + (crash?.take(600)?.replace("\n", " | ") ?: "无"))
         return sb.toString().trim()

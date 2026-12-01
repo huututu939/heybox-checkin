@@ -16,9 +16,24 @@ data class TaskSnapshot(
     fun stateOf(id: String): String? = tasks.firstOrNull { it.id == id }?.state
 }
 
-data class SignState(val state: String, val signedDate: Long?)
+/**
+ * 签到状态。`coin/exp/streak` 是这次签到实际发放的奖励：
+ * 任务列表里的 `level_info.coin` 是账户余额，奖励结算有延迟时余额还没变，
+ * 只能靠签到接口自己带的数字补上「今日到账」，否则界面会显示 +0。
+ */
+data class SignState(
+    val state: String,
+    val signedDate: Long?,
+    val coin: Long? = null,
+    val exp: Long? = null,
+    val streak: Long? = null,
+)
 
-data class Inspection(val snapshot: TaskSnapshot, val signed: Boolean)
+data class Inspection(
+    val snapshot: TaskSnapshot,
+    val signed: Boolean,
+    val sign: SignState? = null,
+)
 
 /** 分享素材，对应上游三种 src。 */
 sealed class ShareContent {
@@ -99,10 +114,19 @@ object TaskParser {
         )
     }
 
-    fun signState(root: JSONObject): SignState = SignState(
-        state = root.optString("state"),
-        signedDate = root.opt("signed_date").asLong(),
-    )
+    fun signState(root: JSONObject): SignState {
+        // 新版接口把奖励放在 popup.data 里，旧版平铺在 result 顶层；两处都认，
+        // 免得某次服务端灰度让「今日到账」又退回 0。
+        val popup = root.optJSONObject("popup")?.optJSONObject("data")
+        fun reward(name: String): Long? = root.opt(name).asLong() ?: popup?.opt(name).asLong()
+        return SignState(
+            state = root.optString("state"),
+            signedDate = root.opt("signed_date").asLong(),
+            coin = reward("sign_in_coin"),
+            exp = reward("sign_in_exp"),
+            streak = reward("sign_in_streak"),
+        )
+    }
 
     /** signed_date 是「北京时间第几天」，与上游一致。 */
     fun signedToday(state: SignState?, nowMs: Long = System.currentTimeMillis()): Boolean =

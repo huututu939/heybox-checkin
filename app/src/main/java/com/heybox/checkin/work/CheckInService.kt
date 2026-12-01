@@ -3,8 +3,12 @@ package com.heybox.checkin.work
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.IBinder
+import android.os.PowerManager
 import com.heybox.checkin.core.HeyboxClient
+import com.heybox.checkin.core.RetryingTransport
 import com.heybox.checkin.core.SessionExpiredException
 import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.core.TaskRunner
@@ -29,7 +33,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.IOException
 import kotlin.random.Random
 
 /**
@@ -40,6 +46,7 @@ class CheckInService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -69,6 +76,7 @@ class CheckInService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        releaseWakeLock()
         scope.cancel()
         super.onDestroy()
     }
@@ -97,12 +105,17 @@ class CheckInService : Service() {
 
     private suspend fun runDaily(force: Boolean, runDay: Long) {
         val store = SessionStore(this)
+        // 前台服务只保证进程不被回收，不保证 CPU 不休眠。屏幕熄灭后协程里的
+        // 轮询可能停住，网络也会被挂起——这正是「有些手机偶尔签不上」的常见成因。
+        acquireWakeLock()
+        store.setLastStage("准备中")
         RunState.start("检查今日状态…")
         try {
             execute(store, force, runDay)
         } finally {
             RunLock.release()
             RunState.finish()
+            releaseWakeLock()
         }
     }
 
@@ -112,12 +125,20 @@ class CheckInService : Service() {
             finish(store, false, "还没有登录小黑盒账号，打开 App 登录一次再开启定时", runDay = runDay)
             return
         }
+        // 闹钟把设备叫醒时网络可能还没恢复，先等一小会儿再发请求；
+        // 直接失败会白扣一次重试预算，还要等十几分钟。
+        store.setLastStage("等待网络")
+        // 手动执行时用户就在屏幕前，没必要陪着等 15 秒；定时任务则多给网络一点恢复时间。
+        if (!awaitNetwork(if (force) 5_000L else 15_000L)) {
+            throw IOException("当前没有网络，稍后重试")
+        }
 
         val runner = TaskRunner(
-            client = HeyboxClient(config),
+            client = HeyboxClient(config, RetryingTransport()),
             account = config.session.heyboxId,
             onStage = { stage ->
                 val text = stageText(stage)
+                store.setLastStage(text)
                 RunState.stage(text)
                 Notifications.updateService(this, text)
             },
@@ -133,7 +154,13 @@ class CheckInService : Service() {
             if (done) {
                 store.setLastResult("今天已完成，跳过")
                 store.markRanToday(dayKey(runDay))
-                store.saveRun(mergeBalance(store, RunRecord.from(inspection.snapshot, true), runDay))
+                // 上一次可能已经签成功，只是核对超时留下 0 增量；这里把签到接口
+                // 报的奖励补进记录，避免「已完成」却一直显示 H 币 +0。
+                val fresh = RunRecord.from(inspection.snapshot, true).copy(
+                    expDelta = inspection.sign?.exp,
+                    coinDelta = inspection.sign?.coin ?: 0L,
+                )
+                store.saveRun(mergeBalance(store, fresh, runDay))
                 finish(store, true, "今天已完成，跳过", runDay = runDay)
                 return
             }
@@ -215,6 +242,7 @@ class CheckInService : Service() {
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         Widgets.refresh(this)
+        store.setLastStage(if (success) "完成" else "失败")
         // 历史刚落库，顺手把自动备份刷一遍；失败也不能影响签到流程本身
         HistoryBackup.write(this, store.history())
         // 推送放最后：闹钟、小组件、备份都已经落定，墙外网络卡满 10 秒也拖不到它们。
@@ -257,6 +285,41 @@ class CheckInService : Service() {
         }
     }
 
+    /**
+     * 拿一把有时限的 partial wake lock：签到流程含多次轮询，不能指望屏幕亮着。
+     * 超时设得比正常流程长，进程被系统回收时也不会永久占着。
+     */
+    private fun acquireWakeLock() {
+        if (wakeLock?.isHeld == true) return
+        runCatching {
+            val manager = getSystemService(PowerManager::class.java) ?: return
+            wakeLock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "盒签:签到").apply {
+                setReferenceCounted(false)
+                acquire(WAKE_LOCK_TIMEOUT_MS)
+            }
+        }
+    }
+
+    private fun releaseWakeLock() {
+        runCatching {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        }
+        wakeLock = null
+    }
+
+    /** 等网络恢复；超时仍没有就按网络失败处理，交给已有的重试预算。 */
+    private suspend fun awaitNetwork(timeoutMs: Long = 15_000L): Boolean {
+        val manager = getSystemService(ConnectivityManager::class.java) ?: return true
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val network = manager.activeNetwork
+            val caps = network?.let { manager.getNetworkCapabilities(it) }
+            if (caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) return true
+            delay(500L)
+        }
+        return false
+    }
+
     private fun stageText(stage: String): String = when {
         stage == "inspect" -> "检查今日状态…"
         stage == "sign" -> "正在签到…"
@@ -277,6 +340,7 @@ class CheckInService : Service() {
         const val ACTION_RETRY = "com.heybox.checkin.RETRY"
         const val EXTRA_FORCE = "force"
         private const val SERVICE_ID = 10
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
 
         fun start(context: Context, force: Boolean = false) {
             val intent = Intent(context, CheckInService::class.java)

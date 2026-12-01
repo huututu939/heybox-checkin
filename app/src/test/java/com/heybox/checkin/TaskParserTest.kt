@@ -56,6 +56,24 @@ class TaskParserTest {
     }
 
     @Test
+    fun signStateParsesRewardFromTopLevelAndPopup() {
+        val top = TaskParser.signState(
+            JSONObject(
+                """{"state":"ok","signed_date":20664,"sign_in_coin":"110","sign_in_exp":100,"sign_in_streak":7}""",
+            ),
+        )
+        assertEquals(110L, top.coin)
+        assertEquals(100L, top.exp)
+        assertEquals(7L, top.streak)
+
+        // 服务端灰度时奖励会包在 popup.data 里，不能只认顶层字段。
+        val popup = TaskParser.signState(
+            JSONObject("""{"state":"ok","signed_date":20664,"popup":{"data":{"sign_in_coin":120}}}"""),
+        )
+        assertEquals(120L, popup.coin)
+    }
+
+    @Test
     fun disabledShareTaskCanBeMissingOrAbnormal() {
         val root = JSONObject(payload)
         val tasks = root.getJSONArray("task_list").getJSONObject(0).getJSONArray("tasks")

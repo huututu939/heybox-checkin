@@ -34,6 +34,8 @@ import com.heybox.checkin.core.DeviceInfo
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.core.SessionInfo
 import com.heybox.checkin.data.FailureKind
+import com.heybox.checkin.data.InboxLevel
+import com.heybox.checkin.data.InboxMessage
 import com.heybox.checkin.data.NoteItem
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
@@ -238,6 +240,39 @@ private fun previewUpdateInfo() = UpdateInfo(
     ),
 )
 
+/** 走查收件箱用的假公告；只存在于 debug 包，release 不会展示。 */
+private fun previewInboxMessages(): List<InboxMessage> {
+    val now = System.currentTimeMillis()
+    return listOf(
+        InboxMessage(
+            id = "preview-reward-delay",
+            title = "签到奖励延迟说明",
+            body = "最近有用户反馈：签到显示成功，但「今日到账」里的 H 币是 +0。\n\n" +
+                "原因是小黑盒的奖励结算偶尔会比签到状态晚几分钟到几十分钟。盒签会读取签到接口返回的奖励，" +
+                "并在下一次核对时补上增量。\n\n" +
+                "如果一整天都没有到账，可能是账号触发了平台风控，可以到官方 App 里看一次签到记录。",
+            publishedAt = now - 2 * 3600_000L,
+            level = InboxLevel.IMPORTANT,
+            pinned = true,
+        ),
+        InboxMessage(
+            id = "preview-maintenance",
+            title = "12 月 3 日凌晨接口维护",
+            body = "官方接口计划在 12 月 3 日 02:00–04:00 维护，期间可能无法完成签到。\n\n" +
+                "如果执行窗口落在维护时段，盒签会在维护结束后按当晚补签逻辑再试一次。",
+            publishedAt = now - 3 * 24 * 3600_000L,
+            level = InboxLevel.WARNING,
+        ),
+        InboxMessage(
+            id = "preview-release",
+            title = "v1.13.1 已发布",
+            body = "这一版补上了推送回执，自检不再把「自启动」误报为异常，更新检查也不会被上一次的 12 小时时间戳挡住。\n\n" +
+                "到「设置 → 关于 → 检查更新」即可下载覆盖安装。",
+            publishedAt = now - 9 * 24 * 3600_000L,
+        ),
+    )
+}
+
 @Composable
 private fun App(
     store: SessionStore,
@@ -307,6 +342,16 @@ private fun App(
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         debuggable && activity?.intent?.getBooleanExtra("preview_update", false) == true
     }
+    // 设计走查用：直接打开收件箱，检查未读、展开与明暗外观
+    val previewInbox = remember {
+        val activity = context as? ComponentActivity
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        debuggable && activity?.intent?.getBooleanExtra("preview_inbox", false) == true
+    }
+    // 假公告只造一次：每次重组都新建列表会让弹窗里的展开状态反复重置
+    val previewInboxData = remember(previewInbox) {
+        if (previewInbox) previewInboxMessages() else null
+    }
 
     Box(
         modifier = Modifier
@@ -340,6 +385,7 @@ private fun App(
                 config = config ?: previewConfig,
                 previewHistory = if (previewHome) previewHistory else null,
                 previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
+                previewInbox = previewInboxData,
                 appearance = appearance,
                 darkTheme = darkTheme,
                 resumeTick = resumeTick,

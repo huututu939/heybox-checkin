@@ -2,15 +2,6 @@
   "schema": 1,
   "messages": [
     {
-      "id": "test-image-2026-12-01",
-      "title": "带图片的测试公告",
-      "body": "这是一条带图片的测试公告：展开后，图片会按卡片宽度显示。\n\n下面这张是盒签的日间首页截图。以后公告里可以直接放活动图、维护示意图，不用再受弹窗宽度限制。",
-      "published_at": "2026-12-01T11:00:00+08:00",
-      "level": "important",
-      "pinned": true,
-      "image": "https://gh-proxy.com/https://raw.githubusercontent.com/huututu939/heybox-checkin/main/docs/screenshots/home-light.png"
-    },
-    {
       "id": "example-expired",
       "title": "示例公告（已过期，不会显示）",
       "body": "复制这一条，改 id、title、body、published_at，删掉 expires_at 就会出现在收件箱。published_at 写未来时间可以预约发布；id 要稳定，改 id 会让同一条公告重新变成未读。可选 image 填 https 图片地址，展开公告时按卡片宽度显示。",

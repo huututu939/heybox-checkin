@@ -86,12 +86,18 @@ data class RunRecord(
         batteryDelta = sumNullable(batteryDelta, later.batteryDelta),
     )
 
-    /** 只是刷新了余额（本次没有执行，比如今天已被别的入口做完），保留原来的增量。 */
+    /**
+     * 只是刷新了余额（本次没有执行，比如今天已被别的入口做完），保留原来的增量。
+     *
+     * 原来的增量是 0 / 未知时用新的补上：第一次签到可能已成功但奖励结算晚，
+     * 记录里留下 0；下一次核对到「今天已签到」时应该把真实奖励补回来，
+     * 而不是把 0 一直保留到当天结束。
+     */
     fun withBalanceOnly(later: RunRecord): RunRecord = later.copy(
         executed = executed,
-        expDelta = expDelta,
-        coinDelta = coinDelta,
-        batteryDelta = batteryDelta,
+        expDelta = expDelta ?: later.expDelta,
+        coinDelta = coinDelta.takeIf { it != 0L } ?: later.coinDelta,
+        batteryDelta = batteryDelta ?: later.batteryDelta,
     )
 
     private fun sumNullable(a: Long?, b: Long?): Long? =

@@ -84,11 +84,13 @@ internal fun TodayTab(
     missed: Int,
     lastReason: String?,
     needsRelogin: Boolean,
+    inboxUnread: Int,
     scroll: androidx.compose.foundation.ScrollState,
     onRelogin: () -> Unit,
     onRun: () -> Unit,
     onShowRecord: () -> Unit,
     onToggleShare: (String) -> Unit,
+    onInbox: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -115,6 +117,7 @@ internal fun TodayTab(
                     color = Ink.muted,
                 )
             }
+            InboxButton(unread = inboxUnread, onClick = onInbox)
         }
 
         if (expired) {

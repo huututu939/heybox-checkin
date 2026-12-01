@@ -82,6 +82,15 @@ class SessionStore(context: Context) {
 
     fun setLastResult(value: String) = prefs.edit().putString(KEY_LAST_RESULT, value).apply()
 
+    /**
+     * 最后一次执行走到哪一步。进程被 ROM 杀掉时 lastResult 还没写入，
+     * 这里能留下「卡在正在签到 / 核对结果」这类线索，诊断报告会带上。
+     */
+    fun lastStage(): String? = prefs.getString(KEY_LAST_STAGE, null)
+
+    fun setLastStage(value: String) =
+        prefs.edit().putString(KEY_LAST_STAGE, value.take(40)).apply()
+
     fun saveRun(record: RunRecord) {
         prefs.edit().putString(KEY_RUN_RECORD, record.toJsonObject().toString()).apply()
         appendHistory(record)
@@ -195,6 +204,43 @@ class SessionStore(context: Context) {
         .putLong(KEY_UPDATE_CHECKED_AT, at)
         .putBoolean(KEY_UPDATE_CHECK_OK, ok)
         .putInt(KEY_UPDATE_CHECKED_VERSION, versionCode)
+        .apply()
+
+    /** 收件箱最近一次成功拉取的原始 JSON；拉取失败时继续用旧缓存。 */
+    internal fun inboxCache(): String? = prefs.getString(KEY_INBOX_CACHE, null)
+
+    internal fun setInboxCache(value: String?) = prefs.edit().apply {
+        if (value.isNullOrBlank()) remove(KEY_INBOX_CACHE) else putString(KEY_INBOX_CACHE, value)
+    }.apply()
+
+    internal fun inboxReadIds(): Set<String> =
+        prefs.getStringSet(KEY_INBOX_READ, emptySet()).orEmpty().toSet()
+
+    internal fun markInboxRead(id: String) {
+        val ids = inboxReadIds()
+        if (id in ids) return
+        saveInboxReadIds(ids + id)
+    }
+
+    internal fun markAllInboxRead(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        saveInboxReadIds(inboxReadIds() + ids)
+    }
+
+    /** 只保留最近 500 个已读 id：公告删掉后旧 id 留着也没用，别让 prefs 无限长。 */
+    private fun saveInboxReadIds(ids: Set<String>) =
+        prefs.edit().putStringSet(KEY_INBOX_READ, ids.toList().takeLast(500).toSet()).apply()
+
+    internal fun inboxCheckedAt(): Long = prefs.getLong(KEY_INBOX_CHECKED_AT, 0L)
+
+    internal fun inboxCheckOk(): Boolean = prefs.getBoolean(KEY_INBOX_CHECK_OK, true)
+
+    internal fun markInboxChecked(
+        at: Long = System.currentTimeMillis(),
+        ok: Boolean = true,
+    ) = prefs.edit()
+        .putLong(KEY_INBOX_CHECKED_AT, at)
+        .putBoolean(KEY_INBOX_CHECK_OK, ok)
         .apply()
 
     fun setHideFromRecents(enabled: Boolean) =
@@ -397,6 +443,7 @@ class SessionStore(context: Context) {
         private const val KEY_MODEL = "model"
         private const val KEY_OS = "os"
         private const val KEY_LAST_RESULT = "last_result"
+        private const val KEY_LAST_STAGE = "last_stage"
         internal const val KEY_RUN_RECORD = "run_record"
         private const val KEY_RUN_HISTORY = "run_history"
         private const val KEY_RUN_HISTORY_BROKEN = "run_history_broken"
@@ -426,6 +473,10 @@ class SessionStore(context: Context) {
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
         private const val KEY_UPDATE_CHECK_OK = "update_check_ok"
         private const val KEY_UPDATE_CHECKED_VERSION = "update_checked_version"
+        private const val KEY_INBOX_CACHE = "inbox_cache"
+        private const val KEY_INBOX_READ = "inbox_read"
+        private const val KEY_INBOX_CHECKED_AT = "inbox_checked_at"
+        private const val KEY_INBOX_CHECK_OK = "inbox_check_ok"
 
         const val MAX_RETRIES = 2
 

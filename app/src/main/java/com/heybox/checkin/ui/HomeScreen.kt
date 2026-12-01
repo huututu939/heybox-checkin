@@ -18,6 +18,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,8 @@ import com.heybox.checkin.data.PermissionState
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.data.FailureKind
+import com.heybox.checkin.data.InboxFeed
+import com.heybox.checkin.data.InboxMessage
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SettingsExport
 import com.heybox.checkin.data.UpdateCheck
@@ -45,6 +48,7 @@ import com.heybox.checkin.work.Scheduler
 import com.heybox.checkin.widget.Widgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -80,7 +84,7 @@ internal val TAB_BOTTOM = 190.dp
  * 设置 = 自动签到、值守条件、最近任务隐藏、外观、关于与退出。
  */
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     context: Context,
     store: SessionStore,
     config: HeyboxConfig,
@@ -90,6 +94,7 @@ fun HomeScreen(
     previewExpired: Boolean = false,
     previewHistory: List<RunRecord>? = null,
     previewUpdate: UpdateInfo? = null,
+    previewInbox: List<InboxMessage>? = null,
     onAppearanceChange: (String) -> Unit,
     onRelogin: () -> Unit,
     onLogout: () -> Unit,
@@ -127,6 +132,43 @@ fun HomeScreen(
     // 启动时自动查一次更新；失败就静默，别拿网络问题烦人
     var update by remember { mutableStateOf(previewUpdate) }
     var showPermissionHelp by remember { mutableStateOf(false) }
+    // 公告从 docs/inbox.json 拉取；预置数据只给 debug 走查用，release 走真实缓存。
+    var inbox by remember {
+        mutableStateOf(previewInbox ?: InboxFeed.decodeCache(store.inboxCache()))
+    }
+    var inboxReadIds by remember {
+        mutableStateOf(if (previewInbox != null) emptySet<String>() else store.inboxReadIds())
+    }
+    var inboxOpen by remember { mutableStateOf(previewInbox != null) }
+    var inboxSyncing by remember { mutableStateOf(false) }
+    var inboxCheckedAt by remember {
+        mutableStateOf(if (previewInbox != null) System.currentTimeMillis() else store.inboxCheckedAt())
+    }
+    var inboxCheckOk by remember {
+        mutableStateOf(if (previewInbox != null) true else store.inboxCheckOk())
+    }
+    val inboxScope = rememberCoroutineScope()
+    val refreshInbox: () -> Unit = {
+        if (previewInbox == null && !inboxSyncing) {
+            inboxSyncing = true
+            inboxScope.launch {
+                try {
+                    val result = InboxFeed.fetch()
+                    val now = System.currentTimeMillis()
+                    store.markInboxChecked(now, result.isSuccess)
+                    inboxCheckedAt = now
+                    inboxCheckOk = result.isSuccess
+                    // 拉取失败只更新同步状态，保留上次缓存；别让一次断网把公告清空。
+                    result.getOrNull()?.let { fresh ->
+                        inbox = fresh
+                        store.setInboxCache(InboxFeed.encodeCache(fresh))
+                    }
+                } finally {
+                    inboxSyncing = false
+                }
+            }
+        }
+    }
     // 首启发现设备上已有自动备份时，弹窗问一次要不要恢复
     var foundBackup by remember { mutableStateOf<List<RunRecord>?>(null) }
     LaunchedEffect(Unit) {
@@ -147,6 +189,25 @@ fun HomeScreen(
         result.onSuccess { info ->
             val skipped = info.tag == store.skippedVersion()
             if (!skipped && UpdateCheck.isNewer(info.tag, BuildConfig.VERSION_NAME)) update = info
+        }
+    }
+    // 公告冷启动和回前台各查一次；成功 30 分钟内不重复，失败 10 分钟后重试。
+    // 失败只改同步状态，缓存里的旧公告继续可读。
+    LaunchedEffect(Unit) {
+        if (previewInbox != null) return@LaunchedEffect
+        // 冷启动强制查一次：用户打开 App 就应该看到新公告，不被上次的时间戳挡住。
+        refreshInbox()
+    }
+    LaunchedEffect(resumeTick) {
+        if (previewInbox != null) return@LaunchedEffect
+        if (InboxFeed.shouldCheck(store.inboxCheckedAt(), store.inboxCheckOk())) refreshInbox()
+    }
+    // App 一直开着时，打开收件箱也补一次检查，不用杀进程重进。
+    LaunchedEffect(inboxOpen) {
+        if (inboxOpen && previewInbox == null &&
+            InboxFeed.shouldCheck(store.inboxCheckedAt(), store.inboxCheckOk())
+        ) {
+            refreshInbox()
         }
     }
     val running by RunState.running.collectAsState()
@@ -203,6 +264,33 @@ fun HomeScreen(
         }
     }
 
+    val inboxUnread = inbox.count { it.id !in inboxReadIds }
+    val markInboxRead: (String) -> Unit = { id ->
+        if (id !in inboxReadIds) {
+            store.markInboxRead(id)
+            inboxReadIds = store.inboxReadIds()
+        }
+    }
+    val markAllInboxRead: () -> Unit = {
+        store.markAllInboxRead(inbox.map { it.id })
+        inboxReadIds = store.inboxReadIds()
+    }
+
+    if (inboxOpen) {
+        InboxScreen(
+            messages = inbox,
+            readIds = inboxReadIds,
+            syncing = inboxSyncing,
+            lastCheckedAt = inboxCheckedAt,
+            lastCheckOk = inboxCheckOk,
+            onBack = { inboxOpen = false },
+            onRefresh = refreshInbox,
+            onMarkRead = markInboxRead,
+            onMarkAllRead = markAllInboxRead,
+            onOpenLink = { url -> openUrl(context, url) },
+        )
+        return
+    }
     if (showAbout) {
         AboutScreen(onBack = { showAbout = false }, resumeTick = resumeTick)
         return
@@ -340,6 +428,7 @@ fun HomeScreen(
                 missed = missed,
                 lastReason = lastReason,
                 needsRelogin = needsRelogin,
+                inboxUnread = inboxUnread,
                 scroll = todayScroll,
                 onRelogin = onRelogin,
                 onRun = runNow,
@@ -349,6 +438,7 @@ fun HomeScreen(
                     store.setShareTaskEnabled(id, !enabled)
                     enabledShares = store.enabledShares()
                 },
+                onInbox = { inboxOpen = true },
             )
 
             HomeTab.Settings -> SettingsTab(

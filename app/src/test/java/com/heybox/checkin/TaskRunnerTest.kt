@@ -42,6 +42,14 @@ class TaskRunnerTest {
         private val signNeverConfirms: Boolean = false,
         private val shareNeverSettles: Boolean = false,
         private val wrongUser: Boolean = false,
+        /** 签到接口报的奖励；null 表示接口没给。 */
+        private val signReward: Long? = null,
+        /** H 币流水里今天的签到入账；只在签到奖励字段缺失时被读取。 */
+        private val ledgerReward: Long? = null,
+        /** 任务列表余额不随签到上涨，模拟奖励结算晚于签到状态。 */
+        private val staleBalance: Boolean = false,
+        /** 签到已经成功，但响应在网络上丢了（超时）。 */
+        private val signResponseLost: Boolean = false,
     ) : Transport {
         var signed = false
         var signCalls = 0
@@ -53,17 +61,34 @@ class TaskRunnerTest {
         override fun execute(request: PreparedRequest): String {
             val url = request.url
             return when {
-                "sign_v4/get_sign_state" in url -> ok(
-                    """{"state":"${if (signed && !signNeverConfirms) "ok" else "no"}","signed_date":$today}""",
-                )
+                "sign_v4/get_sign_state" in url -> {
+                    val reward = if (signReward != null) ""","sign_in_coin":$signReward""" else ""
+                    ok(
+                        """{"state":"${if (signed && !signNeverConfirms) "ok" else "no"}","signed_date":$today$reward}""",
+                    )
+                }
 
                 "sign_v3/sign" in url -> {
                     signCalls++
                     if (!signNeverConfirms) signed = true
-                    ok("{}")
+                    if (signResponseLost) throw java.net.SocketTimeoutException("响应丢失")
+                    val reward = if (signReward != null) ""","sign_in_coin":$signReward""" else ""
+                    ok("""{"state":"ok"$reward}""")
                 }
 
                 "/task/list_v2/" in url -> ok(tasks())
+
+                "/store/hcoin/history/" in url -> {
+                    val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA).apply {
+                        timeZone = java.util.TimeZone.getTimeZone("Asia/Shanghai")
+                    }.format(java.util.Date())
+                    val rows = if (ledgerReward != null && signed) {
+                        """{"timestamp":"$date 08:00","event_desc":"完成签到任务","type":"inc","value":$ledgerReward}"""
+                    } else {
+                        ""
+                    }
+                    ok("""{"history":[$rows]}""")
+                }
 
                 "/account/data_report/" in url -> {
                     reportCalls++
@@ -93,7 +118,7 @@ class TaskRunnerTest {
             }
             val userid = if (wrongUser) "999" else account
             val exp = if (signed) 100 else 10
-            val coin = if (signed) 300 else 100
+            val coin = if (signed && !staleBalance) 300 else 100
             return """{
                 "user":{"userid":"$userid","battery":5,"level_info":{"exp":$exp,"coin":$coin,"level":1,"max_exp":100}},
                 "task_list":[{"title":"每日任务","tasks":[
@@ -162,5 +187,31 @@ class TaskRunnerTest {
         assertThrows(SessionExpiredException::class.java) {
             runBlocking { runner(api).inspect() }
         }
+    }
+
+    @Test
+    fun `签到成功但余额未结算时用签到奖励补上增量`() {
+        val api = FakeApi(signReward = 110, staleBalance = true)
+        val report = runBlocking { runner(api, shares = emptySet()).runDaily() }
+
+        assertEquals(100L, report.snapshot.coin)
+        assertEquals(110L, report.coinDelta)
+    }
+
+    @Test
+    fun `签到奖励字段缺失时从 H 币流水补增量`() {
+        val api = FakeApi(ledgerReward = 120, staleBalance = true)
+        val report = runBlocking { runner(api, shares = emptySet()).runDaily() }
+
+        assertEquals(120L, report.coinDelta)
+    }
+
+    @Test
+    fun `签到响应丢失但状态已成功时按成功处理`() {
+        val api = FakeApi(signResponseLost = true, signReward = 110, staleBalance = true)
+        val report = runBlocking { runner(api, shares = emptySet()).runDaily() }
+
+        assertEquals(1, api.signCalls)
+        assertEquals(110L, report.coinDelta)
     }
 }
