@@ -2,12 +2,13 @@
   "schema": 1,
   "messages": [
     {
-      "id": "test-2026-12-01",
-      "title": "收件箱测试公告",
-      "body": "这是一条测试公告，用来确认收件箱能正常拉取、显示未读角标和展开正文。\n\n看到这条就说明公告链路已经通了；测试完可以让我删掉。",
-      "published_at": "2026-12-01T10:00:00+08:00",
+      "id": "test-image-2026-12-01",
+      "title": "带图片的测试公告",
+      "body": "这是一条带图片的测试公告：展开后，图片会按卡片宽度显示。\n\n下面这张是盒签的日间首页截图。以后公告里可以直接放活动图、维护示意图，不用再受弹窗宽度限制。",
+      "published_at": "2026-12-01T11:00:00+08:00",
       "level": "important",
-      "pinned": true
+      "pinned": true,
+      "image": "https://gh-proxy.com/https://raw.githubusercontent.com/huututu939/heybox-checkin/main/docs/screenshots/home-light.png"
     },
     {
       "id": "example-expired",
