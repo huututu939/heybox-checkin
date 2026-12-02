@@ -213,5 +213,5 @@ object UpdateCheck {
      */
     internal fun looksOutdated(message: String): Boolean =
         message.contains("失败") &&
-            listOf("设备令牌", "版本", "更新程序", "签名").any { message.contains(it) }
+            listOf("设备令牌", "版本", "更新程序", "更新盒签", "签名").any { message.contains(it) }
 }

@@ -64,8 +64,8 @@ class AccountTest {
     @Test
     fun `摘要短标识带 ID 后四位，太短就只显示备注`() {
         assertEquals(
-            "账号 1 · 5678",
-            AccountSummary(0, "12345678", "账号 1", expired = false, current = true).label,
+            "账号 1 · 0777",
+            AccountSummary(0, "100000777", "账号 1", expired = false, current = true).label,
         )
         assertEquals(
             "小号",

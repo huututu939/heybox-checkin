@@ -246,8 +246,8 @@ private fun previewUpdateInfo() = UpdateInfo(
 
 /** 走查账号切换用：两个假账号，ID 明显不是真的，不写任何会话。 */
 private fun previewAccountSummaries(): List<AccountSummary> = listOf(
-    AccountSummary(slot = 0, heyboxId = "12345678", alias = "账号 1", expired = false, current = true),
-    AccountSummary(slot = 1, heyboxId = "87654321", alias = "小号", expired = true, current = false),
+    AccountSummary(slot = 0, heyboxId = "100000777", alias = "账号 1", expired = false, current = true),
+    AccountSummary(slot = 1, heyboxId = "100000002", alias = "小号", expired = true, current = false),
 )
 
 /** 走查收件箱用的假公告；只存在于 debug 包，release 不会展示。 */

@@ -111,8 +111,7 @@ fun LoginScreen(
                         message = "登录失败：${describe(it)}"
                     }
                 }
-            busy = false
-        }
+            busy = false        }
     }
 
     // 键盘弹起来时把验证码框顶进可视区：只加 imePadding 不够，
@@ -224,7 +223,7 @@ fun LoginScreen(
                     .height(2.dp),
             )
             Spacer(Modifier.height(10.dp))
-            Text("首次登录要跑一次官方设备指纹，十几秒内别退出", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Text("首次登录要跑一次官方设备指纹，十几秒内别退出；之后加账号会直接复用", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
         if (message.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))

@@ -76,6 +76,8 @@ object Diagnostics {
                     appendLine(error.stackTraceToString())
                 }
                 File(app.filesDir, CRASH_FILE).writeText(text)
+                // 崩溃也进日志：用户抓日志时不用再单独找崩溃文件
+                AppLog.error(app, "crash", "未捕获异常 thread=${thread.name}", error)
             }
             previous?.uncaughtException(thread, error)
         }

@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.SessionStore
 import java.util.Calendar
 import kotlin.math.pow
@@ -111,6 +112,11 @@ object Scheduler {
         store.setNextTrigger(if (ok) at else 0L)
         armDeadline(context, slot)
         Watchdog.schedule(context)
+        AppLog.info(
+            context,
+            "schedule",
+            "账号槽位=$slot 下次=${if (ok) at else 0} 跳过今天=$skipToday 窗口=$start-$end",
+        )
         return if (ok) at else 0L
     }
 

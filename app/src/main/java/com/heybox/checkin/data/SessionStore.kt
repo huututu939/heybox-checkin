@@ -478,6 +478,18 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     fun setShareTaskEnabled(id: String, enabled: Boolean) =
         prefs.edit().putBoolean(key(keyTask(id)), enabled).apply()
 
+    /**
+     * 设备级令牌缓存（x_xhh_tokenid）。
+     *
+     * 令牌来自官方设备指纹，跟账号无关：同一台机器只有一个指纹。加第二个账号时
+     * 直接复用，不必再跑一次 SDK——那一步慢、还会撞上官方组件校验失败。
+     */
+    internal fun deviceToken(): String? = decrypt(prefs.getString(KEY_DEVICE_TOKEN, null))
+
+    internal fun setDeviceToken(value: String) {
+        prefs.edit().putString(KEY_DEVICE_TOKEN, encryptOrThrow(value)).apply()
+    }
+
     /** 已排定的下一次执行时间，只用于界面展示。 */
     fun nextTrigger(): Long = prefs.getLong(key(KEY_NEXT_TRIGGER), 0L)
 
@@ -602,6 +614,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_INBOX_CHECK_OK = "inbox_check_ok"
         private const val KEY_ACCOUNTS = "accounts"
         private const val KEY_CURRENT_SLOT = "current_slot"
+        private const val KEY_DEVICE_TOKEN = "device_token"
 
         const val MAX_RETRIES = 2
 

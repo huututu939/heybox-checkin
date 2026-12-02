@@ -9,12 +9,14 @@ import android.os.IBinder
 import android.os.PowerManager
 import com.heybox.checkin.core.HeyboxClient
 import com.heybox.checkin.core.RetryingTransport
+import com.heybox.checkin.core.LoggingTransport
 import com.heybox.checkin.core.SessionExpiredException
 import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.core.TaskRunner
 import com.heybox.checkin.widget.Widgets
 import com.heybox.checkin.data.Failure
 import com.heybox.checkin.data.FailureKind
+import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.HistoryBackup
 import com.heybox.checkin.data.PushMessage
 import com.heybox.checkin.data.PushWebhooks
@@ -114,8 +116,16 @@ class CheckInService : Service() {
         acquireWakeLock()
         store.setLastStage("准备中")
         RunState.start(slot, "检查今日状态…")
+        val label = store.accountAlias(slot)
+        AppLog.info(this, "run", "开始执行 账号=$label slot=$slot 手动=$force 归属日=${dayKey(runDay)}")
         try {
             execute(store, slot, force, runDay)
+        } catch (e: CancellationException) {
+            AppLog.warn(this, "run", "执行被取消 账号=$label")
+            throw e
+        } catch (e: Exception) {
+            AppLog.error(this, "run", "执行失败 账号=$label", e)
+            throw e
         } finally {
             RunLock.release()
             RunState.finish(slot)
@@ -138,15 +148,19 @@ class CheckInService : Service() {
         }
 
         val label = store.accountAlias(slot)
+        AppLog.info(this, "run", "账号=$label 凭据=${if (config == null) "缺失" else "已加载"}")
         val runner = TaskRunner(
-            client = HeyboxClient(config, RetryingTransport()),
+            // 日志层放在重试内层：每次尝试（含重试）都能在日志里看到一行
+            client = HeyboxClient(config, RetryingTransport(LoggingTransport(this))),
             account = config.session.heyboxId,
             onStage = { stage ->
                 val text = stageText(stage)
                 store.setLastStage(text)
                 RunState.stage(slot, text)
                 Notifications.updateService(this, label, text)
+                AppLog.info(this, "stage", "阶段=$text 账号=$label")
             },
+            onLog = { text -> AppLog.info(this, "task", "$text 账号=$label") },
             enabledShares = store.enabledShares(),
         )
 
@@ -252,6 +266,12 @@ class CheckInService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         Widgets.refresh(this)
         store.setLastStage(if (success) "完成" else "失败")
+        AppLog.info(
+            this,
+            "result",
+            "账号=$label 结果=${if (success) "成功" else "失败"} 说明=$text 连续漏签=$streak " +
+                "下次排定=${store.nextTrigger()}",
+        )
         // 历史刚落库，顺手把自动备份刷一遍；失败也不能影响签到流程本身
         HistoryBackup.write(this, slot, store.history())
         // 推送放最后：闹钟、小组件、备份都已经落定，墙外网络卡满 10 秒也拖不到它们。

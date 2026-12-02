@@ -1,0 +1,235 @@
+package com.heybox.checkin.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.heybox.checkin.data.RunRecord
+import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.SettingsExport
+import com.heybox.checkin.data.backupImportSummary
+import com.heybox.checkin.data.dayKey
+import com.heybox.checkin.data.recordsFromJson
+import com.heybox.checkin.ui.theme.Ink
+import com.heybox.checkin.ui.theme.NumberTiny
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * 「数据与备份」二级页：导出记录、导出/导入备份、导出/导入配置。
+ *
+ * 这几件事都不常用，放在设置首页会压住真正每天要看的开关，收进二级页更清爽。
+ */
+@Composable
+internal fun DataScreen(
+    store: SessionStore,
+    onBack: () -> Unit,
+    onImport: (com.heybox.checkin.data.SharedSettings) -> Unit,
+    onHistoryChanged: () -> Unit,
+) {
+    BackHandler { onBack() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportText by remember { mutableStateOf<String?>(null) }
+    var importOpen by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<List<RunRecord>?>(null) }
+    var importMessage by remember { mutableStateOf<String?>(null) }
+
+    val accountTail = remember { store.load()?.session?.heyboxId?.takeLast(4) }
+    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        // 读文件 + 解析放 IO 线程：一年备份上百 KB，主线程读会让界面顿一下
+        scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.readBytes().toString(Charsets.UTF_8)
+                    }
+                }.getOrNull()
+            }
+            val records = text?.let { recordsFromJson(it) }
+            if (records.isNullOrEmpty()) {
+                importMessage = "没有读到盒签备份。选「导出备份」生成的 JSON 文件。"
+            } else {
+                pendingImport = records
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
+            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text("数据与备份", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Spacer(Modifier.height(3.dp))
+        Text(
+            "签到记录可以导出成 CSV 或 JSON；换机器时用这两份文件带走历史与设置。",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink.muted,
+            fontSize = 11.5.sp,
+        )
+
+        Spacer(Modifier.height(18.dp))
+        Card {
+            ChevronRow("导出签到记录", RowGlyph.Table, onClick = {
+                shareHistoryCsv(context, store.history(), accountTail)
+            })
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow("导出备份", RowGlyph.Export, onClick = {
+                shareHistoryJson(context, store.history(), accountTail)
+            })
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow("导入备份", RowGlyph.Import, onClick = {
+                // 文件选择器在系统侧：「最近任务隐藏」开启时离开瞬间任务可能被结束，
+                // 选完回来回调就丢了——和其他外部跳转一样先置位
+                MainActivity.skipHideOnLeave = true
+                pickBackup.launch(arrayOf("*/*"))
+            })
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Card {
+            ChevronRow("导出配置", RowGlyph.Export, onClick = {
+                exportText = SettingsExport.encode(SettingsExport.read(store))
+            })
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow("导入配置", RowGlyph.Import, onClick = { importOpen = true })
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "配置只含定时、外观、通知这些偏好，不含账号和密钥。",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink.muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(start = 2.dp, top = 6.dp),
+        )
+
+        Spacer(Modifier.height(30.dp))
+    }
+
+    exportText?.let { text ->
+        GlassDialog(onDismissRequest = { exportText = null }) {
+            DialogTitle("导出配置")
+            Spacer(Modifier.height(8.dp))
+            DialogBody("复制这段文字，换台机器后在「导入配置」里粘贴。只含定时、外观、通知这些偏好，不含账号和密钥；分享开关只对当前账号生效。")
+            Spacer(Modifier.height(10.dp))
+            SelectionContainer {
+                Text(text, style = NumberTiny, color = Ink.ink, fontSize = 11.sp, lineHeight = 17.sp)
+            }
+            DialogActions(
+                primary = "复制",
+                onPrimary = {
+                    copyText(context, "盒签配置", text)
+                    exportText = null
+                },
+                secondary = "关闭",
+                onSecondary = { exportText = null },
+            )
+        }
+    }
+
+    if (importOpen) {
+        val decoded = remember { SettingsExport.decode(readClipText(context).orEmpty()) }
+        GlassDialog(onDismissRequest = { importOpen = false }) {
+            DialogTitle("导入配置")
+            Spacer(Modifier.height(8.dp))
+            if (decoded == null) {
+                DialogBody("剪贴板里没有盒签配置。先在旧机器的「导出配置」里复制一段，再回来。")
+                DialogActions(
+                    primary = "知道了",
+                    onPrimary = { importOpen = false },
+                    secondary = null,
+                )
+            } else {
+                DialogBody(
+                    "将导入：\n" +
+                        "每天自动签到 ${if (decoded.scheduled) "开启" else "关闭"}\n" +
+                        "执行时段 ${"%02d:00".format(decoded.startHour)} – ${"%02d:00".format(decoded.endHour)}\n" +
+                        "抽签样式 ${if (decoded.windowBias == SessionStore.WINDOW_BIAS_EARLY) "尽量早上" else "全天散布"}\n" +
+                        "分享任务 ${decoded.shares.size} 项\n" +
+                        "最近任务隐藏 ${if (decoded.hideFromRecents) "开启" else "关闭"}\n" +
+                        "成功通知 ${if (decoded.successNotify) "开启" else "关闭"} · 夜间静音 ${if (decoded.nightQuiet) "开启" else "关闭"}\n" +
+                        "外观 ${when (decoded.appearance) { "light" -> "白天"; "dark" -> "夜间"; else -> "跟随系统" }}",
+                )
+                DialogActions(
+                    primary = "导入",
+                    onPrimary = {
+                        importOpen = false
+                        onImport(decoded)
+                    },
+                    secondary = "取消",
+                    onSecondary = { importOpen = false },
+                )
+            }
+        }
+    }
+
+    pendingImport?.let { records ->
+        GlassDialog(onDismissRequest = { pendingImport = null }) {
+            DialogTitle("导入备份")
+            Spacer(Modifier.height(8.dp))
+            DialogBody(
+                remember(pendingImport) {
+                    backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet())
+                },
+            )
+            DialogActions(
+                primary = "导入",
+                onPrimary = {
+                    store.mergeHistory(records)
+                    pendingImport = null
+                    onHistoryChanged()
+                },
+                secondary = "取消",
+                onSecondary = { pendingImport = null },
+            )
+        }
+    }
+
+    importMessage?.let { message ->
+        GlassDialog(onDismissRequest = { importMessage = null }) {
+            DialogTitle("导入备份")
+            Spacer(Modifier.height(8.dp))
+            DialogBody(message)
+            DialogActions(
+                primary = "知道了",
+                onPrimary = { importMessage = null },
+                secondary = null,
+            )
+        }
+    }
+}

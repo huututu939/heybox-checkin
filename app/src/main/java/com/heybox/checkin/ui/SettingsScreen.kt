@@ -1,7 +1,5 @@
 package com.heybox.checkin.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -21,33 +18,23 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.AccountSummary
 import com.heybox.checkin.data.SessionStore
-import com.heybox.checkin.data.SettingsExport
-import com.heybox.checkin.data.SharedSettings
-import com.heybox.checkin.data.backupImportSummary
-import com.heybox.checkin.data.dayKey
-import com.heybox.checkin.data.recordsFromJson
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.NumberTiny
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 
 
 /**
- * 设置页：自动、值守、通知、显示、其他五组。
+ * 设置页：自动、值守、通知、显示、账号、数据、帮助七组。
+ * 常用开关留在首页；导出导入、账号管理、常见问题收进各自二级页。
  * 行组件与对话框在 [SettingsWidgets.kt]，这里只负责组织和业务文案。
  */
 @Composable
@@ -72,45 +59,20 @@ internal fun SettingsTab(
     onFix: (String) -> Unit,
     onAutostart: () -> Unit,
     onAppearanceChange: (String) -> Unit,
+    onFaq: () -> Unit,
     onAbout: () -> Unit,
     onManageAccounts: () -> Unit,
+    onData: () -> Unit,
     onLogout: () -> Unit,
     store: SessionStore,
-    onImport: (SharedSettings) -> Unit,
-    onHistoryChanged: () -> Unit,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     // 退出会清掉登录态、历史和定时，先问一句，免得误触
     var askLogout by remember { mutableStateOf(false) }
-    var exportText by remember { mutableStateOf<String?>(null) }
-    var importOpen by remember { mutableStateOf(false) }
     var selfCheckOpen by remember { mutableStateOf(false) }
     var pushOpen by remember { mutableStateOf(false) }
     // 弹窗里改了任一渠道后 +1：设置页那行的「已开启 N 个」要跟着重算
     var pushRevision by remember { mutableStateOf(0) }
-    // 备份导入：选完文件先确认再写入；选错了给一句能行动的提示
-    var pendingImport by remember { mutableStateOf<List<RunRecord>?>(null) }
-    var importMessage by remember { mutableStateOf<String?>(null) }
-    val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        // 读文件 + 解析放 IO 线程：一年备份上百 KB，主线程读会让界面顿一下
-        scope.launch {
-            val text = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        stream.readBytes().toString(Charsets.UTF_8)
-                    }
-                }.getOrNull()
-            }
-            val records = text?.let { recordsFromJson(it) }
-            if (records.isNullOrEmpty()) {
-                importMessage = "没有读到盒签备份。选「导出备份」生成的 JSON 文件。"
-            } else {
-                pendingImport = records
-            }
-        }
-    }
 
     Column(
         modifier = Modifier
@@ -234,7 +196,6 @@ internal fun SettingsTab(
         Card {
             ToggleRow(title = "最近任务隐藏", note = null, checked = hideRecent, onChange = onToggleHideRecent)
         }
-
         GroupLabel("显示")
         Card {
             Text("外观", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
@@ -250,9 +211,11 @@ internal fun SettingsTab(
                 SegmentedOption("白天", appearance == "light", Modifier.weight(1f)) { onAppearanceChange("light") }
                 SegmentedOption("夜间", appearance == "dark", Modifier.weight(1f)) { onAppearanceChange("dark") }
             }
+            HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
+            ToggleRow(title = "最近任务隐藏", note = null, checked = hideRecent, onChange = onToggleHideRecent)
         }
 
-        GroupLabel("其他")
+        GroupLabel("账号")
         Card {
             ChevronRow(
                 text = "账号与登录",
@@ -261,30 +224,24 @@ internal fun SettingsTab(
                 onClick = onManageAccounts,
             )
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("关于盒签", RowGlyph.Info, onClick = onAbout)
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("导出签到记录", RowGlyph.Table, onClick = {
-                shareHistoryCsv(context, store.history(), store.load()?.session?.heyboxId?.takeLast(4))
-            })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("导出备份", RowGlyph.Export, onClick = {
-                shareHistoryJson(context, store.history(), store.load()?.session?.heyboxId?.takeLast(4))
-            })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("导入备份", RowGlyph.Import, onClick = {
-                // 文件选择器在系统侧：「最近任务隐藏」开启时离开瞬间任务可能被结束，
-                // 选完回来回调就丢了——和其他外部跳转一样先置位
-                com.heybox.checkin.ui.MainActivity.skipHideOnLeave = true
-                pickBackup.launch(arrayOf("*/*"))
-            })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("导出配置", RowGlyph.Export, onClick = {
-                exportText = SettingsExport.encode(SettingsExport.read(store))
-            })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("导入配置", RowGlyph.Import, onClick = { importOpen = true })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("退出登录", RowGlyph.Exit, onClick = { askLogout = true })
+        }
+
+        GroupLabel("数据")
+        Card {
+            ChevronRow(
+                text = "数据与备份",
+                glyph = RowGlyph.Export,
+                note = "导出记录、备份与配置",
+                onClick = onData,
+            )
+        }
+
+        GroupLabel("帮助")
+        Card {
+            ChevronRow("常见问题", RowGlyph.Info, onClick = onFaq)
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow("关于盒签", RowGlyph.Info, onClick = onAbout)
         }
 
         error?.let {
@@ -312,99 +269,6 @@ internal fun SettingsTab(
                 },
                 onSecondary = { askLogout = false },
                 danger = true,
-            )
-        }
-    }
-
-    exportText?.let { text ->
-        GlassDialog(onDismissRequest = { exportText = null }) {
-            DialogTitle("导出配置")
-            Spacer(Modifier.height(8.dp))
-            DialogBody("复制这段文字，换台机器后在「导入配置」里粘贴。只含定时、外观、通知这些偏好，不含账号和密钥；分享开关只对当前账号生效。")
-            Spacer(Modifier.height(10.dp))
-            SelectionContainer {
-                Text(text, style = NumberTiny, color = Ink.ink, fontSize = 11.sp, lineHeight = 17.sp)
-            }
-            DialogActions(
-                primary = "复制",
-                onPrimary = {
-                    copyText(context, "盒签配置", text)
-                    exportText = null
-                },
-                secondary = "关闭",
-                onSecondary = { exportText = null },
-            )
-        }
-    }
-
-    if (importOpen) {
-        val decoded = remember { SettingsExport.decode(readClipText(context).orEmpty()) }
-        GlassDialog(onDismissRequest = { importOpen = false }) {
-            DialogTitle("导入配置")
-            Spacer(Modifier.height(8.dp))
-            if (decoded == null) {
-                DialogBody("剪贴板里没有盒签配置。先在旧机器的「导出配置」里复制一段，再回来。")
-                DialogActions(
-                    primary = "知道了",
-                    onPrimary = { importOpen = false },
-                    secondary = null,
-                )
-            } else {
-                    DialogBody(
-                        "将导入：\n" +
-                            "每天自动签到 ${if (decoded.scheduled) "开启" else "关闭"}\n" +
-                            "执行时段 ${"%02d:00".format(decoded.startHour)} – ${"%02d:00".format(decoded.endHour)}\n" +
-                            "抽签样式 ${if (decoded.windowBias == SessionStore.WINDOW_BIAS_EARLY) "尽量早上" else "全天散布"}\n" +
-                            "分享任务 ${decoded.shares.size} 项\n" +
-                            "最近任务隐藏 ${if (decoded.hideFromRecents) "开启" else "关闭"}\n" +
-                            "成功通知 ${if (decoded.successNotify) "开启" else "关闭"} · 夜间静音 ${if (decoded.nightQuiet) "开启" else "关闭"}\n" +
-                            "外观 ${when (decoded.appearance) { "light" -> "白天"; "dark" -> "夜间"; else -> "跟随系统" }}",
-                    )
-                DialogActions(
-                    primary = "导入",
-                    onPrimary = {
-                        onImport(decoded)
-                        importOpen = false
-                    },
-                    secondary = "取消",
-                    onSecondary = { importOpen = false },
-                )
-            }
-        }
-    }
-
-    pendingImport?.let { records ->
-        GlassDialog(onDismissRequest = { pendingImport = null }) {
-            DialogTitle("导入备份")
-            Spacer(Modifier.height(8.dp))
-            // 全量历史 + 求交集只算一次，别在弹窗的每次重组里重读 JSON
-            DialogBody(
-                remember(pendingImport) {
-                    backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet())
-                },
-            )
-            DialogActions(
-                primary = "导入",
-                onPrimary = {
-                    store.mergeHistory(records)
-                    pendingImport = null
-                    onHistoryChanged()
-                },
-                secondary = "取消",
-                onSecondary = { pendingImport = null },
-            )
-        }
-    }
-
-    importMessage?.let { message ->
-        GlassDialog(onDismissRequest = { importMessage = null }) {
-            DialogTitle("导入备份")
-            Spacer(Modifier.height(8.dp))
-            DialogBody(message)
-            DialogActions(
-                primary = "知道了",
-                onPrimary = { importMessage = null },
-                secondary = null,
             )
         }
     }

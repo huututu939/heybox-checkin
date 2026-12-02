@@ -3,6 +3,7 @@ package com.heybox.checkin.data
 import android.content.Context
 import com.heybox.checkin.core.HeyboxClient
 import com.heybox.checkin.core.HeyboxConfig
+import com.heybox.checkin.core.LoggingTransport
 import com.heybox.checkin.core.LoginApi
 import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.device.DeviceTokenProvider
@@ -17,30 +18,44 @@ class LoginFlow(private val context: Context, private val store: SessionStore) {
 
     suspend fun requestCode(rawPhone: String): String = withContext(Dispatchers.IO) {
         val phone = LoginApi.normalizePhone(rawPhone)
-        val token = store.load()?.session?.tokenId?.takeIf { TOKEN_PATTERN.matches(it) }
+        // 令牌是设备级的：先看缓存，再看已登录账号，最后才跑官方 SDK
+        val cached = store.deviceToken()?.takeIf { TOKEN_PATTERN.matches(it) }
+        val token = cached
+            ?: store.load()?.session?.tokenId?.takeIf { TOKEN_PATTERN.matches(it) }
             ?: DeviceTokenProvider(context).fetch()
+        // 拿到就存：跑一次官方指纹要十几秒，验证失败重来时不必再跑
+        if (cached == null) {
+            runCatching { store.setDeviceToken(token) }
+        }
+        AppLog.info(context, "login", "准备发码 令牌来源=${if (cached != null) "缓存" else "新采集"}")
         val config = LoginApi.pendingConfig(
             deviceModel = android.os.Build.MODEL ?: "unknown",
             osVersion = android.os.Build.VERSION.RELEASE ?: "unknown",
             token = token,
             deviceId = java.util.UUID.randomUUID().toString(),
         )
-        LoginApi.sendCode(HeyboxClient(config), phone)
+        LoginApi.sendCode(HeyboxClient(config, LoggingTransport(context)), phone)
         pending = config
         pendingPhone = phone
+        AppLog.info(context, "login", "验证码已发送 尾号=${phone.takeLast(4)}")
         "验证码已发送至尾号 ${phone.takeLast(4)}"
     }
 
     suspend fun verify(code: String): HeyboxConfig = withContext(Dispatchers.IO) {
         val config = pending ?: throw IllegalStateException("请先获取验证码")
         val phone = pendingPhone ?: throw IllegalStateException("请先获取验证码")
-        val client = HeyboxClient(config)
+        val client = HeyboxClient(config, LoggingTransport(context))
         val result = client.unwrap("/account/login_code/", LoginApi.verifyCode(client, phone, code))
 
         val account = result.optJSONObject("profile")?.opt("heybox_id")?.toString().orEmpty()
         val userid = result.optJSONObject("account_detail")?.opt("userid")?.toString().orEmpty()
         val pkey = result.optString("pkey")
         if (!account.all { it.isDigit() } || account.isEmpty() || account != userid || pkey.isEmpty()) {
+            AppLog.error(
+                context,
+                "login",
+                "登录响应校验失败 账号=${account.takeLast(4)} userid一致=${account == userid} pkey非空=${pkey.isNotEmpty()}",
+            )
             throw IllegalStateException("登录响应中的账号或凭据无效，原配置已保留")
         }
 
@@ -50,6 +65,7 @@ class LoginFlow(private val context: Context, private val store: SessionStore) {
         store.save(authenticated)
         pending = null
         pendingPhone = null
+        AppLog.info(context, "login", "登录成功 账号尾号=${account.takeLast(4)}")
         authenticated
     }
 

@@ -3,6 +3,7 @@ package com.heybox.checkin.work
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.SessionStore
 
 class CheckInReceiver : BroadcastReceiver() {
@@ -19,12 +20,17 @@ class CheckInReceiver : BroadcastReceiver() {
         }
 
         val store = SessionStore(context, slot)
+        AppLog.info(context, "trigger", "闹钟触发 槽位=$slot 类型=${intent.action ?: "普通"}")
         if (!store.scheduledEnabled()) return
         // 凭据被清掉（退出登录 / 重登中）时不要空跑一次再报失败；等重新登录后首页重排。
-        if (!store.hasCredentials()) return
+        if (!store.hasCredentials()) {
+            AppLog.warn(context, "trigger", "槽位=$slot 没有凭据，跳过")
+            return
+        }
         // 登录已过期：再跑也是每天一条过期通知 + 一次无效请求。重排到明天维持周期，
         // 用户重新登录后首页会立刻按新时刻排。
         if (store.sessionExpired()) {
+            AppLog.warn(context, "trigger", "槽位=$slot 登录已过期，重排到明天")
             Scheduler.scheduleNext(context, slot, skipToday = true)
             return
         }

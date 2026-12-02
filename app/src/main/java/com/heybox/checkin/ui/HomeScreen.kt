@@ -110,6 +110,8 @@ internal fun HomeScreen(
     var showAbout by remember { mutableStateOf(false) }
     var showRecord by remember { mutableStateOf(false) }
     var showAccounts by remember { mutableStateOf(false) }
+    var showFaq by remember { mutableStateOf(false) }
+    var showData by remember { mutableStateOf(false) }
     var startupHelp by remember { mutableStateOf(false) }
     var askHideRecent by remember { mutableStateOf(false) }
     var plan by remember {
@@ -339,6 +341,33 @@ internal fun HomeScreen(
         AboutScreen(onBack = { showAbout = false }, resumeTick = resumeTick)
         return
     }
+    if (showFaq) {
+        FaqScreen(onBack = { showFaq = false })
+        return
+    }
+    if (showData) {
+        DataScreen(
+            store = store,
+            onBack = { showData = false },
+            onImport = { cfg ->
+                SettingsExport.save(store, cfg)
+                successNotify = cfg.successNotify
+                nightQuiet = cfg.nightQuiet
+                windowBias = cfg.windowBias
+                enabledShares = store.enabledShares()
+                hideRecent = cfg.hideFromRecents
+                onAppearanceChange(cfg.appearance)
+                plan = plan.copy(
+                    scheduled = cfg.scheduled,
+                    startHour = cfg.startHour,
+                    endHour = cfg.endHour,
+                    nextAt = if (cfg.scheduled) scheduleAll() else 0L,
+                )
+            },
+            onHistoryChanged = { history = recentHistory(store) },
+        )
+        return
+    }
     if (showRecord) {
         RecordScreen(
             history = history,
@@ -559,28 +588,12 @@ internal fun HomeScreen(
                 },
                 onAutostart = { startupHelp = true },
                 onAppearanceChange = onAppearanceChange,
+                onFaq = { showFaq = true },
                 onAbout = { showAbout = true },
                 onManageAccounts = { showAccounts = true },
+                onData = { showData = true },
                 onLogout = onLogout,
                 store = store,
-                onImport = { cfg ->
-                    SettingsExport.save(store, cfg)
-                    successNotify = cfg.successNotify
-                    nightQuiet = cfg.nightQuiet
-                    windowBias = cfg.windowBias
-                    enabledShares = store.enabledShares()
-                    hideRecent = cfg.hideFromRecents
-                    onAppearanceChange(cfg.appearance)
-                    plan = plan.copy(
-                        scheduled = cfg.scheduled,
-                        startHour = cfg.startHour,
-                        endHour = cfg.endHour,
-                        nextAt = if (cfg.scheduled) scheduleAll() else 0L,
-                    )
-                },
-                onHistoryChanged = {
-                    history = recentHistory(store)
-                },
             )
         }
         }

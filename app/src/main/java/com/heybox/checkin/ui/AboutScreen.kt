@@ -62,6 +62,16 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         LicensesScreen(onBack = { showLicenses = false })
         return
     }
+    var showLog by remember { mutableStateOf(false) }
+    if (showLog) {
+        LogScreen(onBack = { showLog = false })
+        return
+    }
+    var showFaq by remember { mutableStateOf(false) }
+    if (showFaq) {
+        FaqScreen(onBack = { showFaq = false })
+        return
+    }
     // 关于页是首页里的条件分支，不注册返回回调的话系统返回会直接 finish Activity。
     BackHandler { onBack() }
 
@@ -162,24 +172,53 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "遇到问题") {
             Text(
-                "复制下面这段环境信息发给我，比截图更好定位问题。不含账号凭据。",
+                "常见现象先看这里，多数问题能自己解决：",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
             )
             Spacer(Modifier.height(6.dp))
             TextButton(
-                onClick = {
-                    copyToClipboard(context, Diagnostics.report(context))
-                    copied = true
-                    Toast.makeText(context, "诊断信息已复制", Toast.LENGTH_SHORT).show()
-                },
+                onClick = { showFaq = true },
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
             ) {
                 Text(
-                    if (copied) "已复制 · 再复制一次" else "复制诊断信息",
+                    "常见问题 →",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.accent,
                 )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "解决不了再复制环境信息发给我，比截图更好定位；需要更细的过程时抓一份日志。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.muted,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                TextButton(
+                    onClick = {
+                        copyToClipboard(context, Diagnostics.report(context))
+                        copied = true
+                        Toast.makeText(context, "诊断信息已复制", Toast.LENGTH_SHORT).show()
+                    },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                ) {
+                    Text(
+                        if (copied) "已复制 · 再复制一次" else "复制诊断信息",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.accent,
+                    )
+                }
+                TextButton(
+                    onClick = { showLog = true },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                ) {
+                    Text(
+                        "抓取日志",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.accent,
+                    )
+                }
             }
         }
 
