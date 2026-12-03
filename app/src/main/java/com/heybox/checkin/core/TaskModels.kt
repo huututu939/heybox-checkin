@@ -27,7 +27,17 @@ data class SignState(
     val coin: Long? = null,
     val exp: Long? = null,
     val streak: Long? = null,
-)
+    /** 会员加成；官方把它和 sign_in_coin 分开展示，计算总到账时要相加。 */
+    val memberCoin: Long? = null,
+    /** 服务端附带的说明，风控/活动时可能有内容；只用于日志和排查。 */
+    val description: String? = null,
+    val popupType: String? = null,
+    val popupProtocol: String? = null,
+) {
+    /** 本次签到实际发放的 H 币（普通 + 会员加成）；两个字段都缺时为 null。 */
+    val totalCoin: Long?
+        get() = listOfNotNull(coin, memberCoin).takeIf { it.isNotEmpty() }?.sum()
+}
 
 data class Inspection(
     val snapshot: TaskSnapshot,
@@ -117,14 +127,20 @@ object TaskParser {
     fun signState(root: JSONObject): SignState {
         // 新版接口把奖励放在 popup.data 里，旧版平铺在 result 顶层；两处都认，
         // 免得某次服务端灰度让「今日到账」又退回 0。
-        val popup = root.optJSONObject("popup")?.optJSONObject("data")
+        val popupObj = root.optJSONObject("popup")
+        val popup = popupObj?.optJSONObject("data")
         fun reward(name: String): Long? = root.opt(name).asLong() ?: popup?.opt(name).asLong()
+        fun text(value: Any?): String? = value?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
         return SignState(
             state = root.optString("state"),
             signedDate = root.opt("signed_date").asLong(),
             coin = reward("sign_in_coin"),
             exp = reward("sign_in_exp"),
             streak = reward("sign_in_streak"),
+            memberCoin = reward("sign_in_member_coin"),
+            description = text(root.opt("description")),
+            popupType = text(popupObj?.opt("type")),
+            popupProtocol = text(popupObj?.opt("protocol")),
         )
     }
 

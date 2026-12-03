@@ -74,6 +74,31 @@ class TaskParserTest {
     }
 
     @Test
+    fun signStateParsesMemberCoinAndPopupMeta() {
+        val state = TaskParser.signState(
+            JSONObject(
+                """{"state":"ok","signed_date":20664,"sign_in_coin":"110","sign_in_member_coin":20,
+                   "description":"回归签到","popup":{"type":"sign","protocol":"heybox://sign"}}""",
+            ),
+        )
+        assertEquals(110L, state.coin)
+        assertEquals(20L, state.memberCoin)
+        assertEquals(130L, state.totalCoin)
+        assertEquals("回归签到", state.description)
+        assertEquals("sign", state.popupType)
+        assertEquals("heybox://sign", state.popupProtocol)
+    }
+
+    @Test
+    fun signStateReadsMemberCoinFromPopupData() {
+        val state = TaskParser.signState(
+            JSONObject("""{"state":"ok","signed_date":20664,"popup":{"data":{"sign_in_member_coin":"5"}}}"""),
+        )
+        assertEquals(5L, state.memberCoin)
+        assertEquals(5L, state.totalCoin)
+    }
+
+    @Test
     fun disabledShareTaskCanBeMissingOrAbnormal() {
         val root = JSONObject(payload)
         val tasks = root.getJSONArray("task_list").getJSONObject(0).getJSONArray("tasks")

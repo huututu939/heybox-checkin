@@ -192,6 +192,7 @@ class HeyboxClient(private val config: HeyboxConfig, private val transport: Tran
             debugInfo = config.session.deviceId + config.session.heyboxId,
             osVersion = config.device.osVersion,
             version = config.app.version,
+            shaderVersion = config.app.shaderVersion,
         )
         val params = linkedMapOf(
             "heybox_id" to config.session.heyboxId,
@@ -271,6 +272,7 @@ class HeyboxClient(private val config: HeyboxConfig, private val transport: Tran
     fun tasks(): String = web("/task/list_v2/")
     fun signState(): String = native("/task/sign_v4/get_sign_state")
     fun sign(): String = native("/task/sign_v3/sign")
+    fun shaderFix(): String = native("/account/getui/fix")
 
     fun report(sessionId: String, eventsJson: String): String {
         val payload = HeyboxCrypto.encryptReport(eventsJson)
@@ -297,6 +299,7 @@ class HeyboxClient(private val config: HeyboxConfig, private val transport: Tran
     fun tasksResult(): org.json.JSONObject = unwrap("/task/list_v2/", tasks())
     fun signStateResult(): org.json.JSONObject = unwrap("/task/sign_v4/get_sign_state", signState())
     fun signResult(): org.json.JSONObject = unwrap("/task/sign_v3/sign", sign())
+    fun shaderFixResult(): org.json.JSONObject = unwrap("/account/getui/fix", shaderFix())
     fun webResult(endpoint: String, extra: Map<String, String> = emptyMap()): org.json.JSONObject =
         unwrap(endpoint, web(endpoint, extra))
     fun reportResult(sessionId: String, eventsJson: String): org.json.JSONObject =

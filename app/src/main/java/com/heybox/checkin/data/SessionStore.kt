@@ -7,8 +7,11 @@ import android.util.Base64
 import com.heybox.checkin.core.AppInfo
 import com.heybox.checkin.core.DeviceInfo
 import com.heybox.checkin.core.HeyboxConfig
+import com.heybox.checkin.core.HeyboxSign
 import com.heybox.checkin.core.SessionInfo
+import java.io.File
 import java.security.KeyStore
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -20,7 +23,8 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     init {
         ensureMigrated()
@@ -64,7 +68,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
                 model = prefs.getString(KEY_MODEL, null) ?: "",
                 osVersion = prefs.getString(KEY_OS, null) ?: "",
             ),
-            app = AppInfo(),
+            app = AppInfo(shaderVersion = shaderVersion()),
         )
     }
 
@@ -490,6 +494,35 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         prefs.edit().putString(KEY_DEVICE_TOKEN, encryptOrThrow(value)).apply()
     }
 
+    /**
+     * 设备级 shader 版本，来自官方 `GET /account/getui/fix`。
+     * 拿不到时退回内置 14；官方 1.3.402 的签名库与 1.3.398 相同，只有 shader 数据会由服务端轮换。
+     */
+    fun shaderVersion(): String =
+        prefs.getString(KEY_SHADER_VERSION, null)?.takeIf { it.isNotBlank() } ?: HeyboxSign.SHADER_VERSION
+
+    fun shaderCheckedAt(): Long = prefs.getLong(KEY_SHADER_CHECKED_AT, 0L)
+
+    fun shaderCodeSha(): String? = prefs.getString(KEY_SHADER_CODE_SHA, null)
+
+    /** 保存服务端下发的 shader 代码与版本；写入失败不影响签到，下一次自检还会再拉。 */
+    fun saveShader(version: String, code: ByteArray) {
+        val dir = File(appContext.filesDir, SHADER_DIR)
+        dir.mkdirs()
+        File(dir, SHADER_CODE_FILE).writeBytes(code)
+        val sha = MessageDigest.getInstance("SHA-256").digest(code)
+            .joinToString("") { "%02x".format(it) }
+        prefs.edit()
+            .putString(KEY_SHADER_VERSION, version)
+            .putLong(KEY_SHADER_CHECKED_AT, System.currentTimeMillis())
+            .putString(KEY_SHADER_CODE_SHA, sha)
+            .apply()
+    }
+
+    fun shaderCode(): ByteArray? = runCatching {
+        File(File(appContext.filesDir, SHADER_DIR), SHADER_CODE_FILE).readBytes()
+    }.getOrNull()
+
     /** 已排定的下一次执行时间，只用于界面展示。 */
     fun nextTrigger(): Long = prefs.getLong(key(KEY_NEXT_TRIGGER), 0L)
 
@@ -615,6 +648,11 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_ACCOUNTS = "accounts"
         private const val KEY_CURRENT_SLOT = "current_slot"
         private const val KEY_DEVICE_TOKEN = "device_token"
+        private const val KEY_SHADER_VERSION = "shader_version"
+        private const val KEY_SHADER_CHECKED_AT = "shader_checked_at"
+        private const val KEY_SHADER_CODE_SHA = "shader_code_sha"
+        private const val SHADER_DIR = "shader"
+        private const val SHADER_CODE_FILE = "code.bin"
 
         const val MAX_RETRIES = 2
 

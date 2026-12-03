@@ -44,6 +44,10 @@ class TaskRunnerTest {
         private val wrongUser: Boolean = false,
         /** 签到接口报的奖励；null 表示接口没给。 */
         private val signReward: Long? = null,
+        /** 签到接口报的会员加成；null 表示接口没给。 */
+        private val memberReward: Long? = null,
+        /** 签到成功后的状态轮询故意返回 0，验证不会覆盖前面拿到的奖励。 */
+        private val zeroStateReward: Boolean = false,
         /** H 币流水里今天的签到入账；只在签到奖励字段缺失时被读取。 */
         private val ledgerReward: Long? = null,
         /** 任务列表余额不随签到上涨，模拟奖励结算晚于签到状态。 */
@@ -62,7 +66,14 @@ class TaskRunnerTest {
             val url = request.url
             return when {
                 "sign_v4/get_sign_state" in url -> {
-                    val reward = if (signReward != null) ""","sign_in_coin":$signReward""" else ""
+                    val reward = when {
+                        zeroStateReward && signed -> ""","sign_in_coin":0,"sign_in_member_coin":0"""
+                        signReward != null || memberReward != null -> buildString {
+                            if (signReward != null) append(""","sign_in_coin":$signReward""")
+                            if (memberReward != null) append(""","sign_in_member_coin":$memberReward""")
+                        }
+                        else -> ""
+                    }
                     ok(
                         """{"state":"${if (signed && !signNeverConfirms) "ok" else "no"}","signed_date":$today$reward}""",
                     )
@@ -72,7 +83,10 @@ class TaskRunnerTest {
                     signCalls++
                     if (!signNeverConfirms) signed = true
                     if (signResponseLost) throw java.net.SocketTimeoutException("响应丢失")
-                    val reward = if (signReward != null) ""","sign_in_coin":$signReward""" else ""
+                    val reward = buildString {
+                        if (signReward != null) append(""","sign_in_coin":$signReward""")
+                        if (memberReward != null) append(""","sign_in_member_coin":$memberReward""")
+                    }
                     ok("""{"state":"ok"$reward}""")
                 }
 
@@ -196,6 +210,35 @@ class TaskRunnerTest {
 
         assertEquals(100L, report.snapshot.coin)
         assertEquals(110L, report.coinDelta)
+    }
+
+    @Test
+    fun `签到奖励包含会员加成`() {
+        val api = FakeApi(signReward = 110, memberReward = 20, staleBalance = true)
+        val report = runBlocking { runner(api, shares = emptySet()).runDaily() }
+
+        assertEquals(130L, report.coinDelta)
+    }
+
+    @Test
+    fun `状态轮询返回 0 不覆盖已拿到的签到奖励`() {
+        val api = FakeApi(signReward = 110, staleBalance = true, zeroStateReward = true)
+        val report = runBlocking { runner(api, shares = emptySet()).runDaily() }
+
+        assertEquals(110L, report.coinDelta)
+    }
+
+    @Test
+    fun `签到响应丢失但状态里有会员加成时仍能补上`() {
+        val api = FakeApi(
+            signResponseLost = true,
+            signReward = 110,
+            memberReward = 20,
+            staleBalance = true,
+        )
+        val report = runBlocking { runner(api, shares = emptySet()).runDaily() }
+
+        assertEquals(130L, report.coinDelta)
     }
 
     @Test

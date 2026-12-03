@@ -23,13 +23,25 @@ internal class LoggingTransport(
         return try {
             val response = delegate.execute(request)
             val cost = System.currentTimeMillis() - started
-            AppLog.info(context, tag, "← $method $path $cost ms ${AppLog.summarizeBody(response)}")
+            val summary = if (path.startsWith("/account/getui/fix")) {
+                shaderSummary(response)
+            } else {
+                AppLog.summarizeBody(response)
+            }
+            AppLog.info(context, tag, "← $method $path $cost ms $summary")
             response
         } catch (e: Exception) {
             val cost = System.currentTimeMillis() - started
             AppLog.error(context, tag, "✕ $method $path $cost ms ${e.javaClass.simpleName}: ${e.message}", e)
             throw e
         }
+    }
+
+    /** shader 响应可能有一两 MB，只留版本和 code 长度，别把日志撑爆。 */
+    private fun shaderSummary(body: String): String {
+        val version = Regex("\"version\"\\s*:\\s*\"?([0-9]+)").find(body)?.groupValues?.get(1)
+        val codeLength = Regex("\"code\"\\s*:\\s*\"([^\"]*)\"").find(body)?.groupValues?.get(1)?.length ?: 0
+        return "shader version=${version ?: "?"} codeLength=$codeLength"
     }
 
     /** 只留路径与少量诊断参数：签名参数一律不带。 */
@@ -45,6 +57,9 @@ internal class LoggingTransport(
 
     private companion object {
         /** 这些参数不影响定位问题，又不含凭据，可以原样留着。 */
-        val KEEP_PARAMS = setOf("type", "offset", "limit", "appid", "session_id", "time_")
+        val KEEP_PARAMS = setOf(
+            "type", "offset", "limit", "appid", "session_id", "time_",
+            "version", "build", "x_client_version",
+        )
     }
 }

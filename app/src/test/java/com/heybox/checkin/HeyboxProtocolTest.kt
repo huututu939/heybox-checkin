@@ -57,9 +57,19 @@ class HeyboxProtocolTest {
         for (key in listOf("hkey=", "_time=", "nonce=", "_rnd=", "imei=", "heybox_id=")) {
             assertTrue("缺少参数 $key", request.url.contains(key))
         }
+        assertTrue("客户端版本要对齐官方", request.url.contains("version=1.3.402"))
+        assertTrue("客户端 build 要对齐官方", request.url.contains("build=1155"))
+        assertTrue("默认 shader 版本是 14", request.url.contains("_rnd=14%3A"))
         assertEquals("pkey=pkey-value; x_xhh_tokenid=Btoken", request.headers["Cookie"])
         assertEquals("http://api.maxjia.com/", request.headers["Referer"])
         assertTrue(request.headers["User-Agent"]!!.endsWith("ApiMaxJia/1.0"))
+    }
+
+    @Test
+    fun nativeRequestUsesConfiguredShaderVersion() {
+        val custom = config.copy(app = AppInfo(shaderVersion = "15"))
+        val request = HeyboxClient(custom).prepareNative("/task/sign_v3/sign")
+        assertTrue("_rnd 应使用服务端下发的 shader 版本", request.url.contains("_rnd=15%3A"))
     }
 
     @Test

@@ -3,6 +3,8 @@ package com.heybox.checkin.data
 import android.app.job.JobScheduler
 import android.content.Context
 import android.os.Build
+import com.heybox.checkin.core.HeyboxSign
+import com.heybox.checkin.device.ShaderProvider
 import com.heybox.checkin.work.Watchdog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,6 +33,14 @@ suspend fun runSelfCheck(context: Context): List<CheckItem> = withContext(Dispat
     val next = store.nextTrigger()
     val watchdog = watchdogScheduled(context)
     val token = !config?.session?.tokenId.isNullOrBlank()
+    // 自检顺便拉一次服务端 shader 版本：这既是诊断，也是官方 App 启动时做的事。
+    val shaderFetched = if (config != null) {
+        runCatching { ShaderProvider(context).refresh(store) }.getOrNull()
+    } else {
+        null
+    }
+    val shader = store.shaderVersion()
+    val shaderChecked = store.shaderCheckedAt() > 0
 
     buildList {
         add(
@@ -106,6 +116,24 @@ suspend fun runSelfCheck(context: Context): List<CheckItem> = withContext(Dispat
                 label = "设备令牌",
                 ok = token,
                 detail = if (token) "已生成" else "缺少设备令牌，重新登录可修复",
+            ),
+        )
+        val shader = store.shaderVersion()
+        val shaderChecked = store.shaderCheckedAt() > 0
+        add(
+            CheckItem(
+                label = "签名组件",
+                ok = config == null || shaderFetched != null || shaderChecked,
+                detail = buildString {
+                    append("客户端 ${HeyboxSign.APP_VERSION}/${HeyboxSign.APP_BUILD} · shader $shader")
+                    if (shader != HeyboxSign.SHADER_VERSION) append("（本地兜底 ${HeyboxSign.SHADER_VERSION}）")
+                    when {
+                        config == null -> append(" · 未登录，无法拉取")
+                        shaderFetched != null -> append(" · 已从服务端拉取")
+                        shaderChecked -> append(" · 本次拉取失败，沿用上次")
+                        else -> append(" · 拉取失败，使用本地 ${HeyboxSign.SHADER_VERSION}")
+                    }
+                },
             ),
         )
         val api = apiReachable()

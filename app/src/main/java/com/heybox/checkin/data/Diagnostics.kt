@@ -3,6 +3,7 @@ package com.heybox.checkin.data
 import android.content.Context
 import android.os.Build
 import com.heybox.checkin.BuildConfig
+import com.heybox.checkin.core.HeyboxSign
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -21,6 +22,10 @@ object Diagnostics {
         val config = store.load()
         val sb = StringBuilder()
         sb.appendLine("盒签 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+        sb.appendLine(
+            "小黑盒客户端: ${HeyboxSign.APP_VERSION}/${HeyboxSign.APP_BUILD} · " +
+                "shader ${store.shaderVersion()}（本地兜底 ${HeyboxSign.SHADER_VERSION}）",
+        )
         sb.appendLine("包名: ${context.packageName}")
         sb.appendLine("系统: ${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         sb.appendLine("登录态: " + when {

@@ -13,6 +13,7 @@ import com.heybox.checkin.core.LoggingTransport
 import com.heybox.checkin.core.SessionExpiredException
 import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.core.TaskRunner
+import com.heybox.checkin.device.ShaderProvider
 import com.heybox.checkin.widget.Widgets
 import com.heybox.checkin.data.Failure
 import com.heybox.checkin.data.FailureKind
@@ -148,11 +149,20 @@ class CheckInService : Service() {
         }
 
         val label = store.accountAlias(slot)
-        AppLog.info(this, "run", "账号=$label 凭据=${if (config == null) "缺失" else "已加载"}")
+        // 官方 App 启动时会拉 /account/getui/fix，_rnd 用服务端下发的 shader 版本。
+        // 拿不到就继续用本地 14，不能因为这一步失败就耽误签到。
+        val fetchedShader = ShaderProvider(this).refresh(store)
+        val activeConfig = if (fetchedShader != null) store.load() ?: config else config
+        AppLog.info(
+            this,
+            "run",
+            "账号=$label 凭据=已加载 客户端=${activeConfig.app.version}/${activeConfig.app.build} " +
+                "shader=${activeConfig.app.shaderVersion}（服务端拉取=${fetchedShader ?: "失败"}）",
+        )
         val runner = TaskRunner(
             // 日志层放在重试内层：每次尝试（含重试）都能在日志里看到一行
-            client = HeyboxClient(config, RetryingTransport(LoggingTransport(this))),
-            account = config.session.heyboxId,
+            client = HeyboxClient(activeConfig, RetryingTransport(LoggingTransport(this))),
+            account = activeConfig.session.heyboxId,
             onStage = { stage ->
                 val text = stageText(stage)
                 store.setLastStage(text)
@@ -177,7 +187,7 @@ class CheckInService : Service() {
                 // 报的奖励补进记录，避免「已完成」却一直显示 H 币 +0。
                 val fresh = RunRecord.from(inspection.snapshot, true).copy(
                     expDelta = inspection.sign?.exp,
-                    coinDelta = inspection.sign?.coin ?: 0L,
+                    coinDelta = inspection.sign?.totalCoin ?: 0L,
                 )
                 store.saveRun(mergeBalance(store, fresh, runDay))
                 finish(store, slot, true, "今天已完成，跳过", runDay = runDay)

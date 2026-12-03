@@ -35,7 +35,13 @@ class TaskRunner(
     private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
 
-    private val delays = longArrayOf(2000, 3000, 5000, 10000, 15000, 20000)
+    /**
+     * 官方 1.3.402 的签到状态轮询：前 6 次 2/2/3/3/5/5 秒，之后每 10 秒一次，
+     * 最多 20 次、约 160 秒。盒签以前只有 55 秒，奖励结算稍慢就会先记成 +0。
+     */
+    private val signDelays = longArrayOf(2000, 2000, 3000, 3000, 5000, 5000) + LongArray(14) { 10_000L }
+    /** 分享任务沿用原来的节奏，别让三个分享把整次执行拖太久。 */
+    private val shareDelays = longArrayOf(2000, 3000, 5000, 10000, 15000, 20000)
 
     suspend fun inspect(): Inspection = withContext(Dispatchers.IO) {
         val snapshot = TaskParser.snapshot(client.tasksResult(), account, enabledShares)
@@ -71,21 +77,25 @@ class TaskRunner(
             // 签到状态晚，先把它记下来，最后算增量时兜底，别让首页显示 +0。
             val submitted = submitSign()
             TaskParser.signState(submitted).let { reward ->
-                signReward = reward.coin ?: signReward
-                signExp = reward.exp ?: signExp
+                signReward = keepReward(signReward, reward.totalCoin)
+                signExp = keepReward(signExp, reward.exp)
+                logSign("签到响应", reward)
             }
             var verified = false
-            for (wait in delays) {
+            var verifiedState: SignState? = null
+            for (wait in signDelays) {
                 pause(wait + Random.nextLong(0, 1000))
                 val state = TaskParser.signState(client.signStateResult())
-                signReward = state.coin ?: signReward
-                signExp = state.exp ?: signExp
+                signReward = keepReward(signReward, state.totalCoin)
+                signExp = keepReward(signExp, state.exp)
                 if (TaskParser.signedToday(state)) {
                     verified = true
+                    verifiedState = state
                     break
                 }
             }
             if (!verified) throw IllegalStateException("签到未确认到账，任务已停止")
+            verifiedState?.let { logSign("签到确认", it) }
             onLog("签到完成")
             absorb(TaskParser.snapshot(client.tasksResult(), account, enabledShares))
         } else {
@@ -121,7 +131,7 @@ class TaskRunner(
                 }
             }
             var settled = false
-            for (wait in delays) {
+            for (wait in shareDelays) {
                 pause(wait + Random.nextLong(0, 1000))
                 absorb(TaskParser.snapshot(client.tasksResult(), account, enabledShares))
                 if (current.stateOf(id) == "finish") {
@@ -137,8 +147,8 @@ class TaskRunner(
         val after = inspect()
         absorb(after.snapshot)
         after.sign?.let { sign ->
-            signReward = sign.coin ?: signReward
-            signExp = sign.exp ?: signExp
+            signReward = keepReward(signReward, sign.totalCoin)
+            signExp = keepReward(signExp, sign.exp)
         }
         if (!after.signed || TaskParser.SHARE_IDS.any { it in enabledShares && after.snapshot.stateOf(it) != "finish" }) {
             throw IllegalStateException("最终状态未通过检查，可能跨日或任务状态已变化")
@@ -174,6 +184,25 @@ class TaskRunner(
     }
 
     /**
+     * 奖励字段可能先给正数、后面的状态轮询又给 0（结算未完成或字段灰度）。
+     * 取观测到的最大值，别让后到的 0 把已经拿到的奖励覆盖掉。
+     */
+    private fun keepReward(current: Long?, next: Long?): Long? = when {
+        next == null -> current
+        current == null -> next
+        else -> maxOf(current, next)
+    }
+
+    /** 签到响应只记一行摘要，方便真机日志里直接看出服务端到底发了多少。 */
+    private fun logSign(prefix: String, state: SignState) {
+        onLog(
+            "$prefix state=${state.state} coin=${state.coin ?: "-"} member=${state.memberCoin ?: "-"} " +
+                "exp=${state.exp ?: "-"} desc=${state.description ?: "-"} " +
+                "popup=${state.popupType ?: "-"}:${state.popupProtocol ?: "-"}",
+        )
+    }
+
+    /**
      * 签到请求失败时不要立刻判失败：请求可能已经到服务器，只是响应超时或断网。
      * 再查一次签到状态，确认已签到就按成功继续；确认不了再把原异常抛出去。
      */
@@ -184,7 +213,11 @@ class TaskRunner(
     } catch (e: Exception) {
         val state = runCatching { TaskParser.signState(client.signStateResult()) }.getOrNull()
         if (state != null && TaskParser.signedToday(state)) {
-            org.json.JSONObject().put("state", "ok").put("sign_in_coin", state.coin ?: 0L)
+            org.json.JSONObject().put("state", "ok").apply {
+                state.coin?.let { put("sign_in_coin", it) }
+                state.memberCoin?.let { put("sign_in_member_coin", it) }
+                state.exp?.let { put("sign_in_exp", it) }
+            }
         } else {
             throw e
         }

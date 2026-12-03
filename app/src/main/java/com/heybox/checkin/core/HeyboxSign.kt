@@ -8,13 +8,17 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * 小黑盒 APP 签名（对应 APP 1.3.398 / build 1142 / shader 14）。
+ * 小黑盒 APP 签名（对应官方 1.3.402 / build 1155 / shader 14）。
+ * 官方 1.3.402 的 libnative-lib.so / libglesv3_1.so 与 1.3.398 字节级一致，
+ * 所以只需对齐版本号；shader 版本优先用服务端 /account/getui/fix 下发值。
  * 纯计算，无原生库依赖。黄金向量：24 组 native + 3 组 web。
  */
 object HeyboxSign {
 
-    const val APP_VERSION = "1.3.398"
-    const val APP_BUILD = "1142"
+    const val APP_VERSION = "1.3.402"
+    const val APP_BUILD = "1155"
+
+    /** 服务端拉不到 shader 时的兜底版本（与 1.3.398/1.3.402 原生库配套）。 */
     const val SHADER_VERSION = "14"
 
     private val K = longArrayOf(
@@ -129,6 +133,7 @@ object HeyboxSign {
         debugInfo: String,
         osVersion: String,
         version: String = APP_VERSION,
+        shaderVersion: String = SHADER_VERSION,
     ): NativeSignature {
         // 与上游一致：本函数不做路径归一化，调用方先用 normalizePath 处理
         val normalized = path
@@ -147,7 +152,7 @@ object HeyboxSign {
             time = time,
             nonce = makeNativeNonce(timeSeconds),
             hkey = hex(crc32Reflected(stdDigest, POLY_HKEY)),
-            rnd = SHADER_VERSION + ":" + hex(crc32Reflected(customDigest.toByteArray(Charsets.US_ASCII), POLY_RND)),
+            rnd = shaderVersion + ":" + hex(crc32Reflected(customDigest.toByteArray(Charsets.US_ASCII), POLY_RND)),
         )
     }
 
