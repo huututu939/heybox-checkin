@@ -4,6 +4,7 @@ import android.app.job.JobScheduler
 import android.content.Context
 import android.os.Build
 import com.heybox.checkin.core.HeyboxSign
+import com.heybox.checkin.device.OfficialDeviceIdentity
 import com.heybox.checkin.device.ShaderProvider
 import com.heybox.checkin.work.Watchdog
 import kotlinx.coroutines.Dispatchers
@@ -24,6 +25,9 @@ data class CheckItem(
  */
 suspend fun runSelfCheck(context: Context): List<CheckItem> = withContext(Dispatchers.IO) {
     val store = SessionStore(context)
+    // 先读官方 App 的真实设备身份，再 load：这样下面的令牌/签名检查看的就是实际会发出去的值
+    runCatching { OfficialDeviceIdentity(context).read() }.getOrNull()
+        ?.let { store.saveOfficialIdentity(it.deviceId, it.token) }
     val config = store.load()
     // 每个谓词只算一次，ok 与 detail 用同一个结果，避免两次探测结果不一致
     val notifyBlocked = PermissionState.notificationBlockedReason(context)
@@ -115,7 +119,11 @@ suspend fun runSelfCheck(context: Context): List<CheckItem> = withContext(Dispat
             CheckItem(
                 label = "设备令牌",
                 ok = token,
-                detail = if (token) "已生成" else "缺少设备令牌，重新登录可修复",
+                detail = when {
+                    store.officialToken() != null -> "官方 App 原生令牌（同设备）"
+                    token -> "网页 SDK 令牌"
+                    else -> "缺少设备令牌，重新登录可修复"
+                },
             ),
         )
         val shader = store.shaderVersion()

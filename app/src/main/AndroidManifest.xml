@@ -25,6 +25,9 @@
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="text/plain" />
         </intent>
+        <!-- Android 11+ 要显式声明才能看到官方 App 的 statusprovider；
+             只读它的 device_id / x_xhh_tokenid，不读 pkey -->
+        <provider android:authorities="com.max.xiaoheihe.statusprovider" />
     </queries>
     <application android:name=".HeyboxApp" android:allowBackup="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:supportsRtl="true" android:theme="@style/Theme.HeyboxCheckin">
         <activity

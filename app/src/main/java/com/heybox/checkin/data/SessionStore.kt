@@ -61,8 +61,10 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
             session = SessionInfo(
                 heyboxId = heyboxId,
                 pkey = pkey,
-                deviceId = decrypt(prefs.getString(key(KEY_DEVICE_ID), null)) ?: "",
-                tokenId = decrypt(prefs.getString(key(KEY_TOKEN), null)) ?: "",
+                // 官方 App 在同一台手机上登录时，优先用它的真实 device_id / 原生令牌；
+                // 没有就回退到盒签自己登录时保存的值。
+                deviceId = officialDeviceId() ?: decrypt(prefs.getString(key(KEY_DEVICE_ID), null)) ?: "",
+                tokenId = officialToken() ?: decrypt(prefs.getString(key(KEY_TOKEN), null)) ?: "",
             ),
             device = DeviceInfo(
                 model = prefs.getString(KEY_MODEL, null) ?: "",
@@ -495,6 +497,24 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     }
 
     /**
+     * 官方 App 暴露的真实设备身份（device_id + 数美原生 x_xhh_tokenid）。
+     * 只存这两项，pkey 一律不读不存；设备级，所有账号共用。
+     */
+    fun saveOfficialIdentity(deviceId: String, token: String) {
+        prefs.edit()
+            .putString(KEY_OFFICIAL_DEVICE_ID, encryptOrThrow(deviceId))
+            .putString(KEY_OFFICIAL_TOKEN, encryptOrThrow(token))
+            .putLong(KEY_OFFICIAL_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun officialDeviceId(): String? = decrypt(prefs.getString(KEY_OFFICIAL_DEVICE_ID, null))
+
+    fun officialToken(): String? = decrypt(prefs.getString(KEY_OFFICIAL_TOKEN, null))
+
+    fun officialIdentityAt(): Long = prefs.getLong(KEY_OFFICIAL_AT, 0L)
+
+    /**
      * 设备级 shader 版本，来自官方 `GET /account/getui/fix`。
      * 拿不到时退回内置 14；官方 1.3.402 的签名库与 1.3.398 相同，只有 shader 数据会由服务端轮换。
      */
@@ -648,6 +668,9 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_ACCOUNTS = "accounts"
         private const val KEY_CURRENT_SLOT = "current_slot"
         private const val KEY_DEVICE_TOKEN = "device_token"
+        private const val KEY_OFFICIAL_DEVICE_ID = "official_device_id"
+        private const val KEY_OFFICIAL_TOKEN = "official_token"
+        private const val KEY_OFFICIAL_AT = "official_identity_at"
         private const val KEY_SHADER_VERSION = "shader_version"
         private const val KEY_SHADER_CHECKED_AT = "shader_checked_at"
         private const val KEY_SHADER_CODE_SHA = "shader_code_sha"

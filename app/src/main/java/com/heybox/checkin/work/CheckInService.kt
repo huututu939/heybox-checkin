@@ -13,6 +13,7 @@ import com.heybox.checkin.core.LoggingTransport
 import com.heybox.checkin.core.SessionExpiredException
 import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.core.TaskRunner
+import com.heybox.checkin.device.OfficialDeviceIdentity
 import com.heybox.checkin.device.ShaderProvider
 import com.heybox.checkin.widget.Widgets
 import com.heybox.checkin.data.Failure
@@ -135,6 +136,9 @@ class CheckInService : Service() {
     }
 
     private suspend fun execute(store: SessionStore, slot: Int, force: Boolean, runDay: Long) {
+        // 官方 App 在同一台手机上登录时，用它的真实 device_id 和数美原生令牌。
+        // 只读 device_id / x_xhh_tokenid 两列，pkey 不碰；拿不到就继续用盒签自己的。
+        OfficialDeviceIdentity(this).read()?.let { store.saveOfficialIdentity(it.deviceId, it.token) }
         val config = store.load()
         if (config == null) {
             finish(store, slot, false, "还没有登录小黑盒账号，打开 App 登录一次再开启定时", runDay = runDay)
@@ -157,6 +161,7 @@ class CheckInService : Service() {
             this,
             "run",
             "账号=$label 凭据=已加载 客户端=${activeConfig.app.version}/${activeConfig.app.build} " +
+                "身份=${if (store.officialDeviceId() != null) "官方App" else "网页"} " +
                 "shader=${activeConfig.app.shaderVersion}（服务端拉取=${fetchedShader ?: "失败"}）",
         )
         val runner = TaskRunner(

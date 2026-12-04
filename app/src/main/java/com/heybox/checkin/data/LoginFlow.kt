@@ -7,6 +7,7 @@ import com.heybox.checkin.core.LoggingTransport
 import com.heybox.checkin.core.LoginApi
 import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.device.DeviceTokenProvider
+import com.heybox.checkin.device.OfficialDeviceIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -18,21 +19,37 @@ class LoginFlow(private val context: Context, private val store: SessionStore) {
 
     suspend fun requestCode(rawPhone: String): String = withContext(Dispatchers.IO) {
         val phone = LoginApi.normalizePhone(rawPhone)
-        // 令牌是设备级的：先看缓存，再看已登录账号，最后才跑官方 SDK
+        // 官方 App 在同一台手机上登录时，直接复用它的真实 device_id 和原生令牌；
+        // 这样登录请求和后续签到看起来就是同一台官方设备。
+        val official = OfficialDeviceIdentity(context).read()
+        if (official != null) {
+            store.saveOfficialIdentity(official.deviceId, official.token)
+            AppLog.info(context, "login", "使用官方 App 设备身份 deviceId长度=${official.deviceId.length}")
+        }
+        // 没有官方身份时再走原来的路径：缓存 → 已登录账号 → 网页 SDK
         val cached = store.deviceToken()?.takeIf { TOKEN_PATTERN.matches(it) }
-        val token = cached
+        val token = official?.token
+            ?: cached
             ?: store.load()?.session?.tokenId?.takeIf { TOKEN_PATTERN.matches(it) }
             ?: DeviceTokenProvider(context).fetch()
         // 拿到就存：跑一次官方指纹要十几秒，验证失败重来时不必再跑
-        if (cached == null) {
+        if (official == null && cached == null) {
             runCatching { store.setDeviceToken(token) }
         }
-        AppLog.info(context, "login", "准备发码 令牌来源=${if (cached != null) "缓存" else "新采集"}")
+        AppLog.info(
+            context,
+            "login",
+            "准备发码 令牌来源=${when {
+                official != null -> "官方App"
+                cached != null -> "缓存"
+                else -> "新采集"
+            }}",
+        )
         val config = LoginApi.pendingConfig(
             deviceModel = android.os.Build.MODEL ?: "unknown",
             osVersion = android.os.Build.VERSION.RELEASE ?: "unknown",
             token = token,
-            deviceId = java.util.UUID.randomUUID().toString(),
+            deviceId = official?.deviceId ?: java.util.UUID.randomUUID().toString(),
         )
         LoginApi.sendCode(HeyboxClient(config, LoggingTransport(context)), phone)
         pending = config

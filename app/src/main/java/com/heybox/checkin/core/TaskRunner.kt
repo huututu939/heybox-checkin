@@ -163,6 +163,8 @@ class TaskRunner(
             signExecuted -> coinFromLedger() ?: 0L
             else -> 0L
         }
+        // 诊断：把当天 H 币流水里的签到入账单独打一行，区分「服务端没发」和「余额读错」。
+        onLog("H币流水 ${ledgerSummary()}")
         // 升级跨级时 experienceDelta 会返回 null，签到接口的 exp 至少能补上签到这一份。
         val finalExpDelta = if (signExp != null && signExp > 0 && (expDelta == null || expDelta == 0L)) {
             signExp
@@ -222,6 +224,27 @@ class TaskRunner(
             throw e
         }
     }
+
+    /**
+     * H 币流水里今天的签到入账摘要，只用于日志：能直接看出服务端到底有没有记账，
+     * 而不是靠任务列表余额差去猜。
+     */
+    private fun ledgerSummary(): String = runCatching {
+        val root = client.webResult("/store/hcoin/history/", mapOf("offset" to "0", "limit" to "30"))
+        val history = root.optJSONArray("history") ?: return@runCatching "无 history"
+        val today = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Shanghai")
+        }.format(Date())
+        val rows = ArrayList<String>()
+        for (i in 0 until history.length()) {
+            val item = history.optJSONObject(i) ?: continue
+            if (item.optString("event_desc") != "完成签到任务") continue
+            val timestamp = item.optString("timestamp")
+            if (!timestamp.startsWith(today)) continue
+            rows += "${item.optString("type")} ${item.opt("value")?.toString() ?: "?"} ($timestamp)"
+        }
+        if (rows.isEmpty()) "今天无签到入账" else rows.joinToString("; ")
+    }.getOrElse { "查询失败 ${it.javaClass.simpleName}" }
 
     /**
      * H 币流水里今天的签到奖励。只在余额差与签到响应都没给出正数时调用，

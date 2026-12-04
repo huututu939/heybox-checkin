@@ -26,6 +26,13 @@ object Diagnostics {
             "小黑盒客户端: ${HeyboxSign.APP_VERSION}/${HeyboxSign.APP_BUILD} · " +
                 "shader ${store.shaderVersion()}（本地兜底 ${HeyboxSign.SHADER_VERSION}）",
         )
+        sb.appendLine(
+            "设备身份: " + when {
+                store.officialDeviceId() != null -> "官方 App（同设备）"
+                store.deviceToken() != null -> "网页 SDK"
+                else -> "未知"
+            },
+        )
         sb.appendLine("包名: ${context.packageName}")
         sb.appendLine("系统: ${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         sb.appendLine("登录态: " + when {
