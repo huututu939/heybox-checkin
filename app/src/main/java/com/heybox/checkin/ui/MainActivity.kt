@@ -62,6 +62,22 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     /**
+     * 让首启说明页读完之后再问通知权限。
+     *
+     * 权限弹窗会盖住说明页，倒计时在弹窗后面走完，「强制阅读」就没意义了，
+     * 所以推迟到用户接受说明之后再问。
+     */
+    internal fun askNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    /**
      * 「最近任务隐藏」：用户按 Home / 最近任务离开时把任务整个结束，多任务里就不留卡片。
      * EMUI 这类 ROM 不认 manifest 的 excludeFromRecents，只有主动移除任务才有效。
      * 注意：这不是 force-stop，闹钟不受影响；但未锁定卡片时系统可能连带回收进程。
@@ -95,12 +111,6 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
             window.isStatusBarContrastEnforced = false
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         requestPinFromIntent()
         setContent {
@@ -255,30 +265,20 @@ private fun previewInboxMessages(): List<InboxMessage> {
     val now = System.currentTimeMillis()
     return listOf(
         InboxMessage(
-            id = "preview-reward-delay",
-            title = "签到奖励延迟说明",
-            body = "最近有用户反馈：签到显示成功，但「今日到账」里的 H 币是 +0。\n\n" +
-                "原因是小黑盒的奖励结算偶尔会比签到状态晚几分钟到几十分钟。盒签会读取签到接口返回的奖励，" +
-                "并在下一次核对时补上增量。\n\n" +
-                "如果一整天都没有到账，可能是账号触发了平台风控，可以到官方 App 里看一次签到记录。",
-            publishedAt = now - 2 * 3600_000L,
+            id = "preview-disclaimer",
+            title = "使用声明与免责声明",
+            body = "一、身份\n盒签是非官方客户端，与小黑盒官方无任何关联、合作或授权。名称与图标仅为说明用途，不代表官方认可。\n\n" +
+                "二、用途限制\n仅供个人学习与自用。请勿用于代签、售卖、批量养号等商业行为，也不要以任何形式对外分发修改版或收取费用。\n\n" +
+                "三、账号风险\n平台可能对自动化行为做风控。签到奖励异常、账号受限或封禁的风险由使用者自行承担；" +
+                "同一设备登录多个账号也可能被平台关联。使用前请自行评估平台协议与当地法规。\n\n" +
+                "四、数据与隐私\n手机号、pkey 与设备标识只加密保存在你自己的设备上，签到请求直接发往小黑盒官方接口。" +
+                "没有中转服务器、没有统计 SDK，也不读取通讯录、相册与位置。\n\n" +
+                "五、奖励说明\n签到奖励由平台服务端决定，可能出现签到成功但奖励未入账的情况，这属于平台侧策略，本工具无法保证。\n\n" +
+                "六、责任声明\n因使用本工具产生的任何损失，包括但不限于账号风险、奖励异常、数据异常与第三方损失，均由使用者自行承担。\n\n" +
+                "使用本工具即表示你已阅读并接受以上条款。",
+            publishedAt = now - 3600_000L,
             level = InboxLevel.IMPORTANT,
             pinned = true,
-        ),
-        InboxMessage(
-            id = "preview-maintenance",
-            title = "12 月 3 日凌晨接口维护",
-            body = "官方接口计划在 12 月 3 日 02:00–04:00 维护，期间可能无法完成签到。\n\n" +
-                "如果执行窗口落在维护时段，盒签会在维护结束后按当晚补签逻辑再试一次。",
-            publishedAt = now - 3 * 24 * 3600_000L,
-            level = InboxLevel.WARNING,
-        ),
-        InboxMessage(
-            id = "preview-release",
-            title = "v1.13.1 已发布",
-            body = "这一版补上了推送回执，自检不再把「自启动」误报为异常，更新检查也不会被上一次的 12 小时时间戳挡住。\n\n" +
-                "到「设置 → 关于 → 检查更新」即可下载覆盖安装。",
-            publishedAt = now - 9 * 24 * 3600_000L,
         ),
     )
 }
@@ -352,6 +352,12 @@ private fun App(
         debuggable && activity?.intent?.getBooleanExtra("preview_welcome", false) == true
     }
     var noticeAccepted by remember { mutableStateOf(store.acceptedNotice() >= NOTICE_VERSION) }
+    // 通知权限等用户读完首启说明再问：原来在 onCreate 里就弹，系统弹窗会把说明页盖住，
+    // 5 秒的阅读时间在弹窗后面悄悄走掉了。
+    LaunchedEffect(noticeAccepted) {
+        if (!noticeAccepted) return@LaunchedEffect
+        (context as? MainActivity)?.askNotificationPermission()
+    }
     // 设计走查用：debug 包带 `--ez preview_home true` 直接看首页，不写会话、不需要登录。
     val previewHome = remember {
         val activity = context as? ComponentActivity

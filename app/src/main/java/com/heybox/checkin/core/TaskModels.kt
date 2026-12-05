@@ -31,6 +31,12 @@ data class SignState(
     val memberCoin: Long? = null,
     /** 服务端附带的说明，风控/活动时可能有内容；只用于日志和排查。 */
     val description: String? = null,
+    /** 官方响应里的另一个说明字段，奖励异常时这里经常带原因。 */
+    val notifyDescription: String? = null,
+    /** 服务端标记的「本次有额外加成」；和实际发不发是两回事，只用于日志。 */
+    val plusHcoin: Boolean? = null,
+    /** 服务端标记的「本次有额外经验加成」。 */
+    val plusExp: Boolean? = null,
     val popupType: String? = null,
     val popupProtocol: String? = null,
 ) {
@@ -131,6 +137,16 @@ object TaskParser {
         val popup = popupObj?.optJSONObject("data")
         fun reward(name: String): Long? = root.opt(name).asLong() ?: popup?.opt(name).asLong()
         fun text(value: Any?): String? = value?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+        fun flag(value: Any?): Boolean? = when (value) {
+            is Boolean -> value
+            is Number -> value.toInt() != 0
+            is String -> when (value.trim().lowercase()) {
+                "true", "1" -> true
+                "false", "0" -> false
+                else -> null
+            }
+            else -> null
+        }
         return SignState(
             state = root.optString("state"),
             signedDate = root.opt("signed_date").asLong(),
@@ -139,6 +155,9 @@ object TaskParser {
             streak = reward("sign_in_streak"),
             memberCoin = reward("sign_in_member_coin"),
             description = text(root.opt("description")),
+            notifyDescription = text(root.opt("notify_description")),
+            plusHcoin = flag(root.opt("plus_hcoin")),
+            plusExp = flag(root.opt("plus_exp")),
             popupType = text(popupObj?.opt("type")),
             popupProtocol = text(popupObj?.opt("protocol")),
         )

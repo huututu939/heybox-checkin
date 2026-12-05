@@ -199,7 +199,9 @@ class TaskRunner(
     private fun logSign(prefix: String, state: SignState) {
         onLog(
             "$prefix state=${state.state} coin=${state.coin ?: "-"} member=${state.memberCoin ?: "-"} " +
-                "exp=${state.exp ?: "-"} desc=${state.description ?: "-"} " +
+                "exp=${state.exp ?: "-"} streak=${state.streak ?: "-"} " +
+                "plus=${state.plusHcoin ?: "-"}/${state.plusExp ?: "-"} " +
+                "desc=${state.description ?: "-"} notify=${state.notifyDescription ?: "-"} " +
                 "popup=${state.popupType ?: "-"}:${state.popupProtocol ?: "-"}",
         )
     }
