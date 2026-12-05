@@ -234,7 +234,7 @@ private fun previewRunHistory(missed: Boolean = false): List<RunRecord> {
         when {
             daysAgo == 14 || daysAgo == 15 -> null
             missed && daysAgo <= 2 -> failed(daysAgo)
-            daysAgo == 0 -> done(0)
+            daysAgo == 0 -> done(0).copy(signUnpaid = true)
             daysAgo == 9 || daysAgo == 23 || daysAgo == 57 || daysAgo == 78 -> failed(daysAgo)
             daysAgo % 7 == 3 -> skipped(daysAgo)
             else -> done(daysAgo)
@@ -495,6 +495,22 @@ private fun App(
                         accounts = store.accountSummaries()
                     } else {
                         config = null
+                    }
+                },
+                onTogglePauseAccount = { slot, paused ->
+                    if (previewAccounts) {
+                        accounts = accounts.map { if (it.slot == slot) it.copy(paused = paused) else it }
+                    } else {
+                        val slotStore = SessionStore(context, slot)
+                        slotStore.setPaused(paused)
+                        if (paused) {
+                            // 立刻撤掉这个账号的闹钟，不让它等到点再空跑一次
+                            Scheduler.cancel(context, slot)
+                        } else if (store.scheduledEnabled() && slotStore.hasCredentials()) {
+                            Scheduler.scheduleNext(context, slot)
+                        }
+                        accounts = store.accountSummaries()
+                        Widgets.refresh(context)
                     }
                 },
                 onLogout = {

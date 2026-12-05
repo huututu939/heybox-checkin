@@ -27,6 +27,8 @@ internal data class AccountSummary(
     val alias: String,
     val expired: Boolean,
     val current: Boolean,
+    /** 这个账号是否暂停自动执行（账号级，不影响另一个账号）。 */
+    val paused: Boolean = false,
 ) {
     /** 通知、推送、账号 chip 的短标识：备注名 + ID 后四位。 */
     val label: String

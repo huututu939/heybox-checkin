@@ -28,7 +28,12 @@ data class AppInfo(
     val shaderVersion: String = HeyboxSign.SHADER_VERSION,
 )
 
-data class DeviceInfo(val model: String, val osVersion: String)
+data class DeviceInfo(
+    val model: String,
+    val osVersion: String,
+    /** 官方 `dw` 参数：屏幕宽度 dp。官方按真实设备取值（常见 360、392、411），硬编码会多一个指纹差异。 */
+    val widthDp: String = "360",
+)
 
 data class SessionInfo(
     val heyboxId: String,
@@ -204,7 +209,7 @@ class HeyboxClient(private val config: HeyboxConfig, private val transport: Tran
             "os_version" to config.device.osVersion,
             "version" to config.app.version,
             "build" to config.app.build,
-            "dw" to "360",
+            "dw" to config.device.widthDp,
             "channel" to "heybox",
             "x_app" to "heybox",
             "time_zone" to "Asia/Shanghai",
@@ -219,7 +224,7 @@ class HeyboxClient(private val config: HeyboxConfig, private val transport: Tran
             "User-Agent" to "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/41.0.2272.118 Safari/537.36 ApiMaxJia/1.0",
             "Accept" to "application/json",
             "Referer" to "http://api.maxjia.com/",
-            "Cookie" to "pkey=${config.session.pkey}; x_xhh_tokenid=${config.session.tokenId}",
+            "Cookie" to "pkey=${config.session.pkey};x_xhh_tokenid=${config.session.tokenId}",
         )
         if (body != null) headers["Content-Type"] = "application/x-www-form-urlencoded"
         return PreparedRequest("https://api.xiaoheihe.cn$endpoint?${encode(params)}", headers, body?.let { encode(it) })
@@ -318,9 +323,10 @@ object LoginApi {
         osVersion: String,
         token: String,
         deviceId: String = java.util.UUID.randomUUID().toString(),
+        widthDp: String = "360",
     ): HeyboxConfig = HeyboxConfig(
         session = SessionInfo(heyboxId = "-1", pkey = "", deviceId = deviceId, tokenId = token),
-        device = DeviceInfo(model = deviceModel, osVersion = osVersion),
+        device = DeviceInfo(model = deviceModel, osVersion = osVersion, widthDp = widthDp),
     )
 
     fun normalizePhone(phone: String): String {

@@ -15,6 +15,8 @@ class CheckInReceiver : BroadcastReceiver() {
 
         // 截止检查：窗口结束还没跑就补一次（由精确闹钟触发，允许拉起前台服务）
         if (intent.action == Scheduler.ACTION_DEADLINE) {
+            // 暂停的账号不补签；恢复时由界面重新排程。
+            if (SessionStore(context, slot).paused()) return
             Watchdog.catchUp(context, slot)
             return
         }
@@ -22,6 +24,11 @@ class CheckInReceiver : BroadcastReceiver() {
         val store = SessionStore(context, slot)
         AppLog.info(context, "trigger", "闹钟触发 槽位=$slot 类型=${intent.action ?: "普通"}")
         if (!store.scheduledEnabled()) return
+        // 单账号暂停：闹钟到点也不跑，也不重排（恢复时由界面重新排一次）。
+        if (store.paused()) {
+            AppLog.info(context, "trigger", "槽位=$slot 已暂停，跳过")
+            return
+        }
         // 凭据被清掉（退出登录 / 重登中）时不要空跑一次再报失败；等重新登录后首页重排。
         if (!store.hasCredentials()) {
             AppLog.warn(context, "trigger", "槽位=$slot 没有凭据，跳过")

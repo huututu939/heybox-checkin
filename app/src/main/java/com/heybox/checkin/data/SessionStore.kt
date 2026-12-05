@@ -50,6 +50,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
             .putString(key(KEY_TOKEN), token)
             .putString(KEY_MODEL, config.device.model)
             .putString(KEY_OS, config.device.osVersion)
+            .putString(KEY_WIDTH_DP, config.device.widthDp)
             .putBoolean(key(KEY_EXPIRED), false)
             .apply()
     }
@@ -69,6 +70,8 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
             device = DeviceInfo(
                 model = prefs.getString(KEY_MODEL, null) ?: "",
                 osVersion = prefs.getString(KEY_OS, null) ?: "",
+                // 老版本没存过宽度，读不到就按 360 兜底，和以前行为一致
+                widthDp = prefs.getString(KEY_WIDTH_DP, null) ?: "360",
             ),
             app = AppInfo(shaderVersion = shaderVersion()),
         )
@@ -92,6 +95,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
                 alias = meta.alias,
                 expired = prefs.getBoolean(accountKey(KEY_EXPIRED, meta.slot), false),
                 current = meta.slot == current,
+                paused = prefs.getBoolean(accountKey(KEY_PAUSED, meta.slot), false),
             )
         }
     }
@@ -276,6 +280,14 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     fun scheduledEnabled(): Boolean = prefs.getBoolean(KEY_SCHEDULED, false)
 
     fun setScheduled(enabled: Boolean) = prefs.edit().putBoolean(KEY_SCHEDULED, enabled).apply()
+
+    /**
+     * 单账号暂停：只停这个账号的自动执行，不影响另一个账号。
+     * 账号被平台限制时用来「养号」——停几天、只用官方 App 正常签到。
+     */
+    fun paused(): Boolean = prefs.getBoolean(key(KEY_PAUSED), false)
+
+    fun setPaused(paused: Boolean) = prefs.edit().putBoolean(key(KEY_PAUSED), paused).apply()
 
     /** 外观：auto（跟随系统）/ light / dark。 */
     fun appearance(): String = prefs.getString(KEY_APPEARANCE, "auto") ?: "auto"
@@ -629,6 +641,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_TOKEN = "token"
         private const val KEY_MODEL = "model"
         private const val KEY_OS = "os"
+        private const val KEY_WIDTH_DP = "width_dp"
         private const val KEY_LAST_RESULT = "last_result"
         private const val KEY_LAST_STAGE = "last_stage"
         internal const val KEY_RUN_RECORD = "run_record"
@@ -652,6 +665,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_LATE_RETRY_COUNT = "late_retry_count"
         private const val KEY_APPEARANCE = "appearance"
         private const val KEY_HIDE_RECENT = "hide_recent"
+        private const val KEY_PAUSED = "paused"
         private const val KEY_NOTICE_VERSION = "notice_version"
 
         private const val KEY_SKIPPED_VERSION = "skipped_version"
@@ -708,7 +722,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
         /** 退出账号时要一起清掉的账号级 key（裸 key，实际用时再按槽位加前缀）。 */
         private val ACCOUNT_KEYS = listOf(
-            KEY_HEYBOX_ID, KEY_PKEY, KEY_DEVICE_ID, KEY_TOKEN, KEY_EXPIRED,
+            KEY_HEYBOX_ID, KEY_PKEY, KEY_DEVICE_ID, KEY_TOKEN, KEY_EXPIRED, KEY_PAUSED,
             KEY_LAST_RESULT, KEY_LAST_STAGE,
             KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
             KEY_NEXT_TRIGGER, KEY_LAST_RUN_DAY,
@@ -725,5 +739,15 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
             model = android.os.Build.MODEL ?: "unknown",
             osVersion = android.os.Build.VERSION.RELEASE ?: "unknown",
         )
+
+        /**
+         * 官方 `dw` 参数 = 屏幕宽度 dp（`ViewUtils.h0` 就是 px / density，四舍五入）。
+         * 拿不到窗口尺寸时退回 360，和官方默认值一致。
+         */
+        fun screenWidthDp(context: Context): String = runCatching {
+            val metrics = context.resources.displayMetrics
+            if (metrics.density <= 0f) return@runCatching "360"
+            (metrics.widthPixels / metrics.density + 0.5f).toInt().toString()
+        }.getOrDefault("360")
     }
 }

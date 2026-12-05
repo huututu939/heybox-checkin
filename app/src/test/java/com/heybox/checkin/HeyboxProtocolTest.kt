@@ -60,9 +60,17 @@ class HeyboxProtocolTest {
         assertTrue("客户端版本要对齐官方", request.url.contains("version=1.3.402"))
         assertTrue("客户端 build 要对齐官方", request.url.contains("build=1155"))
         assertTrue("默认 shader 版本是 14", request.url.contains("_rnd=14%3A"))
-        assertEquals("pkey=pkey-value; x_xhh_tokenid=Btoken", request.headers["Cookie"])
+        assertEquals("官方 Cookie 以分号拼接、分号后没有空格", "pkey=pkey-value;x_xhh_tokenid=Btoken", request.headers["Cookie"])
         assertEquals("http://api.maxjia.com/", request.headers["Referer"])
         assertTrue(request.headers["User-Agent"]!!.endsWith("ApiMaxJia/1.0"))
+    }
+
+    @Test
+    fun nativeRequestUsesDeviceWidthDp() {
+        // 官方 dw 是屏幕宽度 dp；硬编码 360 在 411dp 之类的机型上会多一个指纹差异
+        val wide = config.copy(device = config.device.copy(widthDp = "411"))
+        val request = HeyboxClient(wide).prepareNative("/task/sign_v3/sign")
+        assertTrue("dw 应取设备宽度", request.url.contains("dw=411"))
     }
 
     @Test

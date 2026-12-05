@@ -28,6 +28,8 @@ data class WeekCell(
     val error: String? = null,
     /** 失败分类，见 [com.heybox.checkin.data.FailureKind]。 */
     val errorKind: String? = null,
+    /** 签到成功但奖励未入账：服务端没记账，通常是账号被平台限制。 */
+    val signUnpaid: Boolean = false,
     /** 月历排版用，月从 1 开始。 */
     val year: Int = 0,
     val month: Int = 0,
@@ -74,6 +76,7 @@ internal fun weekCells(history: List<RunRecord>, now: Long, days: Int = 7): List
             batteryDelta = record?.batteryDelta,
             error = record?.error,
             errorKind = record?.errorKind,
+            signUnpaid = record?.signUnpaid == true,
             year = day.get(Calendar.YEAR),
             month = day.get(Calendar.MONTH) + 1,
             day = day.get(Calendar.DAY_OF_MONTH),

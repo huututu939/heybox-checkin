@@ -50,6 +50,7 @@ class LoginFlow(private val context: Context, private val store: SessionStore) {
             osVersion = android.os.Build.VERSION.RELEASE ?: "unknown",
             token = token,
             deviceId = official?.deviceId ?: java.util.UUID.randomUUID().toString(),
+            widthDp = SessionStore.screenWidthDp(context),
         )
         LoginApi.sendCode(HeyboxClient(config, LoggingTransport(context)), phone)
         pending = config

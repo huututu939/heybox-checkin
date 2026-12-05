@@ -71,6 +71,8 @@ internal data class AutoPlan(
     val nextAt: Long,
     val startHour: Int,
     val endHour: Int,
+    /** 当前账号被单独暂停：定时开着也不会执行。 */
+    val paused: Boolean = false,
 )
 
 internal const val SHARE_POST = "1"
@@ -103,6 +105,7 @@ internal fun HomeScreen(
     onAddAccount: () -> Unit,
     onRenameAccount: (Int, String) -> Unit,
     onReloginAccount: (Int) -> Unit,
+    onTogglePauseAccount: (Int, Boolean) -> Unit,
     onLogout: () -> Unit,
 ) {
     var history by remember { mutableStateOf(previewHistory ?: recentHistory(store)) }
@@ -121,6 +124,7 @@ internal fun HomeScreen(
                 nextAt = if (previewHistory != null) previewNextRun() else store.nextTrigger(),
                 startHour = store.windowStart(),
                 endHour = store.windowEnd(),
+                paused = store.paused(),
             ),
         )
     }
@@ -330,6 +334,20 @@ internal fun HomeScreen(
                 onReloginAccount(slot)
                 showAccounts = false
             },
+            onTogglePause = { slot, paused ->
+                onTogglePauseAccount(slot, paused)
+                // 当前账号的状态就在这一屏上，改完要立刻反映，不能等下一次 resume
+                if (slot == activeSlot) {
+                    plan = plan.copy(
+                        paused = paused,
+                        nextAt = when {
+                            paused -> 0L
+                            previewHistory != null -> plan.nextAt
+                            else -> store.nextTrigger()
+                        },
+                    )
+                }
+            },
             onLogout = {
                 onLogout()
                 showAccounts = false
@@ -410,7 +428,8 @@ internal fun HomeScreen(
         permissions = readPermissions(context)
         val scheduledNow = store.scheduledEnabled()
         val stored = store.nextTrigger()
-        val nextAtNow = if (scheduledNow) {
+        val pausedNow = store.paused()
+        val nextAtNow = if (scheduledNow && !pausedNow) {
             when {
                 // 正在执行的那次会自己排下一次，这里别抢。
                 RunLock.isBusy() || RunState.running.value -> stored
@@ -422,7 +441,7 @@ internal fun HomeScreen(
         } else {
             0L
         }
-        plan = AutoPlan(scheduledNow, nextAtNow, store.windowStart(), store.windowEnd())
+        plan = AutoPlan(scheduledNow, nextAtNow, store.windowStart(), store.windowEnd(), pausedNow)
         expired = store.sessionExpired()
         history = recentHistory(store)
         Widgets.refresh(context)

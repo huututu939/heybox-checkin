@@ -205,6 +205,9 @@ class CheckInService : Service() {
                 report.batteryDelta?.let { append(" · 电池 +$it") }
                 val executed = report.execution.filterValues { it == "executed" }.keys
                 if (executed.isNotEmpty()) append("\n本次执行：${executed.joinToString("、") { name(it) }}")
+                // 签到确认成功、接口也报了奖励，但流水没有这一笔：明确告诉用户是平台侧没记账，
+                // 不是本机算错。这种情况通常是被账号级限制，继续自动签到也不会恢复。
+                if (report.signUnpaid) append("\n签到奖励暂未入账（流水里还没有这笔），可稍后或到官方 App 核对")
             }
             store.setLastResult(text)
             store.markRanToday(dayKey(runDay))

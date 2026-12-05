@@ -492,6 +492,7 @@ internal fun detailText(cell: WeekCell): String = when (cell.state) {
         append(cell.expDelta?.let { if (it >= 0) "+$it" else "$it" } ?: "—")
         append(" · H 币 +${cell.coinDelta}")
         cell.batteryDelta?.let { append(" · 电池 +$it") }
+        if (cell.signUnpaid) append(" · 签到奖励暂未入账")
     }
 
     DayState.SKIPPED -> "已在其它入口完成，没有重复请求"

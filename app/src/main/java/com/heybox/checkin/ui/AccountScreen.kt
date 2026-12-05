@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ internal fun AccountScreen(
     onAdd: () -> Unit,
     onRename: (Int, String) -> Unit,
     onRelogin: (Int) -> Unit,
+    onTogglePause: (Int, Boolean) -> Unit,
     onLogout: () -> Unit,
 ) {
     BackHandler { onBack() }
@@ -92,6 +94,7 @@ internal fun AccountScreen(
                     renameText = account.alias
                 },
                 onRelogin = { onRelogin(account.slot) },
+                onTogglePause = { paused -> onTogglePause(account.slot, paused) },
             )
             Spacer(Modifier.height(10.dp))
         }
@@ -203,6 +206,7 @@ private fun AccountCard(
     onSwitch: () -> Unit,
     onRename: () -> Unit,
     onRelogin: () -> Unit,
+    onTogglePause: (Boolean) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -222,6 +226,10 @@ private fun AccountCard(
                     if (account.current) {
                         Spacer(Modifier.width(6.dp))
                         AccountTag("当前", Ink.accent)
+                    }
+                    if (account.paused) {
+                        Spacer(Modifier.width(6.dp))
+                        AccountTag("已暂停", Ink.muted)
                     }
                     if (account.expired) {
                         Spacer(Modifier.width(6.dp))
@@ -268,6 +276,35 @@ private fun AccountCard(
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                 )
             }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Ink.raised.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                .padding(start = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "自动签到",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Ink.ink,
+                    fontSize = 12.5.sp,
+                )
+                Text(
+                    "暂停后不再签到和分享，不影响另一个账号",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 10.5.sp,
+                )
+            }
+            Switch(
+                checked = !account.paused,
+                onCheckedChange = { onTogglePause(!it) },
+                colors = switchColors(),
+            )
         }
     }
 }

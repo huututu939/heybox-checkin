@@ -155,6 +155,8 @@ object Watchdog {
     private fun shouldRun(context: Context, slot: Int, now: Long): Boolean {
         val store = SessionStore(context, slot)
         if (!store.scheduledEnabled() || !store.hasCredentials()) return false
+        // 账号被暂停：不补签，避免「暂停了还在后台跑」
+        if (store.paused()) return false
         // 登录过期时补签也是空跑：等用户重新登录（首页会重排）
         if (store.sessionExpired()) return false
         val record = store.loadRun()?.takeIf { Scheduler.isSameLocalDay(it.at, now) }
@@ -170,6 +172,7 @@ object Watchdog {
     private fun shouldLateRetry(context: Context, slot: Int, now: Long): Boolean {
         val store = SessionStore(context, slot)
         if (!store.scheduledEnabled() || !store.hasCredentials()) return false
+        if (store.paused()) return false
         if (store.sessionExpired()) return false
         val next = store.nextTrigger()
         return shouldLateRetry(

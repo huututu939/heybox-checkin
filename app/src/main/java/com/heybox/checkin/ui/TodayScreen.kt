@@ -337,12 +337,13 @@ private fun WindowBlock(plan: AutoPlan) {
         Text("下次执行", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
         Text(
             when {
+                plan.paused -> "已暂停"
                 !plan.scheduled -> "定时未开启"
                 plan.nextAt > 0L -> formatTime(plan.nextAt)
                 else -> "尚未排定"
             },
             style = NumberSmall,
-            color = if (plan.scheduled && plan.nextAt > 0L) Ink.ink else Ink.muted,
+            color = if (plan.scheduled && !plan.paused && plan.nextAt > 0L) Ink.ink else Ink.muted,
             fontSize = 15.sp,
         )
     }

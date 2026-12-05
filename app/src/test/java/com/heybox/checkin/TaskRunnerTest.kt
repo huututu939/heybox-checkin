@@ -250,6 +250,22 @@ class TaskRunnerTest {
     }
 
     @Test
+    fun `签到成功但流水没有这一笔时标记未入账`() {
+        val api = FakeApi(signReward = 110, staleBalance = true)
+        val report = runBlocking { runner(api, shares = emptySet()).runDaily() }
+
+        assertTrue("流水里没有签到入账，应标记未入账", report.signUnpaid)
+    }
+
+    @Test
+    fun `流水里有签到入账时不标记未入账`() {
+        val api = FakeApi(signReward = 110, ledgerReward = 110, staleBalance = true)
+        val report = runBlocking { runner(api, shares = emptySet()).runDaily() }
+
+        assertTrue("流水已经记账，不应报未入账", !report.signUnpaid)
+    }
+
+    @Test
     fun `签到响应丢失但状态已成功时按成功处理`() {
         val api = FakeApi(signResponseLost = true, signReward = 110, staleBalance = true)
         val report = runBlocking { runner(api, shares = emptySet()).runDaily() }

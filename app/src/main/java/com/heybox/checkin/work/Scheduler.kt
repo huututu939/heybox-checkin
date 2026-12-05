@@ -98,6 +98,13 @@ object Scheduler {
         val end = store.windowEnd()
         val bias = store.windowBias()
 
+        // 账号被暂停：取消它的闹钟，不再排下一次。另一个账号的排程不受影响。
+        if (store.paused()) {
+            cancel(context, slot)
+            AppLog.info(context, "schedule", "账号槽位=$slot 已暂停，不排程")
+            return 0L
+        }
+
         var at = nextTriggerMillis(now, start, end, bias = bias)
         val sameDay = isSameLocalDay(at, now)
         if (skipToday || store.ranToday()) {

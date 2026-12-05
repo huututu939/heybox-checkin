@@ -30,6 +30,8 @@ data class RunRecord(
     val error: String? = null,
     /** 失败分类（[FailureKind.key]）：记录页据此着色，界面不必再解析文案。 */
     val errorKind: String? = null,
+    /** 签到确认成功且接口报了奖励，但当天 H 币流水没有这一笔：服务端没记账，通常是账号被平台限制。 */
+    val signUnpaid: Boolean = false,
 ) {
     companion object {
         fun from(snapshot: TaskSnapshot, signed: Boolean, report: RunReport? = null): RunRecord =
@@ -46,6 +48,7 @@ data class RunRecord(
                 maxExp = snapshot.maxExp,
                 signed = signed,
                 taskStates = snapshot.tasks.associate { it.id to it.state },
+                signUnpaid = report?.signUnpaid == true,
             )
 
         /** 一次失败：没有可用的余额快照，余额由调用方用 [withBalanceOf] 补上。 */

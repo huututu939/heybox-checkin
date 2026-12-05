@@ -17,6 +17,8 @@ data class RunReport(
     val batteryDelta: Long?,
     val execution: Map<String, String>,
     val snapshot: TaskSnapshot,
+    /** 签到确认成功且接口报了奖励，但当天 H 币流水里没有这一笔：服务端没记账（通常是被平台限制）。 */
+    val signUnpaid: Boolean = false,
 )
 
 /**
@@ -157,14 +159,18 @@ class TaskRunner(
         // 余额差是净变化，通常最准；但奖励结算晚于签到状态时它会等于 0，
         // 这时用签到接口自己报的奖励，其次查 H 币流水，避免「签到了但显示 +0」。
         val balanceDelta = after.snapshot.coin - before.snapshot.coin
+        val ledger = if (signExecuted) readLedger() else null
+        // 签到确认成功、接口也报了奖励，但流水里没有这一笔 —— 服务端没记账。
+        // 账号被平台限制时就是这个表现；记录下来让用户一眼看出不是本机算错。
+        val signUnpaid = signExecuted && (signReward ?: 0L) > 0L && ledger != null && !ledger.hasSignEntry
         val coinDelta = when {
             balanceDelta > 0 -> balanceDelta
             signReward != null && signReward > 0 -> signReward
-            signExecuted -> coinFromLedger() ?: 0L
+            signExecuted -> ledger?.total ?: 0L
             else -> 0L
         }
         // 诊断：把当天 H 币流水里的签到入账单独打一行，区分「服务端没发」和「余额读错」。
-        onLog("H币流水 ${ledgerSummary()}")
+        onLog("H币流水 ${ledger?.summary ?: "未查询"}")
         // 升级跨级时 experienceDelta 会返回 null，签到接口的 exp 至少能补上签到这一份。
         val finalExpDelta = if (signExp != null && signExp > 0 && (expDelta == null || expDelta == 0L)) {
             signExp
@@ -175,6 +181,7 @@ class TaskRunner(
         RunReport(
             expDelta = finalExpDelta,
             coinDelta = coinDelta,
+            signUnpaid = signUnpaid,
             batteryDelta = if (before.snapshot.battery == null || after.snapshot.battery == null) {
                 null
             } else {
@@ -227,52 +234,42 @@ class TaskRunner(
         }
     }
 
-    /**
-     * H 币流水里今天的签到入账摘要，只用于日志：能直接看出服务端到底有没有记账，
-     * 而不是靠任务列表余额差去猜。
-     */
-    private fun ledgerSummary(): String = runCatching {
-        val root = client.webResult("/store/hcoin/history/", mapOf("offset" to "0", "limit" to "30"))
-        val history = root.optJSONArray("history") ?: return@runCatching "无 history"
-        val today = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply {
-            timeZone = TimeZone.getTimeZone("Asia/Shanghai")
-        }.format(Date())
-        val rows = ArrayList<String>()
-        for (i in 0 until history.length()) {
-            val item = history.optJSONObject(i) ?: continue
-            if (item.optString("event_desc") != "完成签到任务") continue
-            val timestamp = item.optString("timestamp")
-            if (!timestamp.startsWith(today)) continue
-            rows += "${item.optString("type")} ${item.opt("value")?.toString() ?: "?"} ($timestamp)"
-        }
-        if (rows.isEmpty()) "今天无签到入账" else rows.joinToString("; ")
-    }.getOrElse { "查询失败 ${it.javaClass.simpleName}" }
+    /** 一次流水查询的结果：日志摘要 + 今天到底有没有签到入账。 */
+    private data class Ledger(val summary: String, val hasSignEntry: Boolean, val total: Long?)
 
     /**
-     * H 币流水里今天的签到奖励。只在余额差与签到响应都没给出正数时调用，
-     * 兜底「签到已成功、奖励稍后才入账」的账户。
+     * H 币流水里今天的签到入账。只查一次，日志与兜底共用：
+     * 能区分「服务端没记账」和「本机把余额读错了」——`sign_in_coin` 只是展示值，不代表入账。
      */
-    private fun coinFromLedger(): Long? = runCatching {
+    private fun readLedger(): Ledger? = runCatching {
         val root = client.webResult("/store/hcoin/history/", mapOf("offset" to "0", "limit" to "30"))
         val history = root.optJSONArray("history") ?: return@runCatching null
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply {
             timeZone = TimeZone.getTimeZone("Asia/Shanghai")
         }.format(Date())
         var total = 0L
-        var found = false
+        var hasInc = false
+        val rows = ArrayList<String>()
         for (i in 0 until history.length()) {
             val item = history.optJSONObject(i) ?: continue
             if (item.optString("event_desc") != "完成签到任务") continue
-            if (item.optString("type") != "inc") continue
-            if (!item.optString("timestamp").startsWith(today)) continue
-            val value = item.opt("value")?.toString()?.trim()?.toLongOrNull() ?: continue
-            if (value > 0) {
-                total += value
-                found = true
+            val timestamp = item.optString("timestamp")
+            if (!timestamp.startsWith(today)) continue
+            hasInc = true
+            rows += "${item.optString("type")} ${item.opt("value")?.toString() ?: "?"} ($timestamp)"
+            if (item.optString("type") == "inc") {
+                item.opt("value")?.toString()?.trim()?.toLongOrNull()?.let { if (it > 0) total += it }
             }
         }
-        if (found) total else null
-    }.getOrNull()
+        Ledger(
+            summary = if (rows.isEmpty()) "今天无签到入账" else rows.joinToString("; "),
+            hasSignEntry = hasInc,
+            total = if (total > 0) total else null,
+        )
+    }.getOrElse {
+        onLog("H币流水 查询失败 ${it.javaClass.simpleName}")
+        null
+    }
 
     private fun selectShare(id: String): ShareContent {
         if (id == "1") {
