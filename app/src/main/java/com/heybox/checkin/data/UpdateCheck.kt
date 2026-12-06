@@ -1,6 +1,9 @@
 package com.heybox.checkin.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -37,6 +40,9 @@ object UpdateCheck {
     /** Releases 最新页：检查失败（墙、限流）时也让用户能手动打开。 */
     const val RELEASES_URL = "https://github.com/huututu939/heybox-checkin/releases/latest"
 
+    /** 同一份安装包在国内的镜像页；Gitee 的接口与直链都不经过 GitHub。 */
+    internal const val GITEE_RELEASES_URL = "https://gitee.com/hututu00/heybox-checkin/releases/latest"
+
     /**
      * 自动检查的最小间隔。
      *
@@ -67,6 +73,10 @@ object UpdateCheck {
     private const val API =
         "https://api.github.com/repos/huututu939/heybox-checkin/releases/latest"
 
+    /** Gitee 的 Release 接口，公开仓库可匿名读；国内直连比 GitHub 稳。 */
+    private const val GITEE_API =
+        "https://gitee.com/api/v5/repos/hututu00/heybox-checkin/releases/latest"
+
     /**
      * 更新检查的备用线路。直连 api.github.com 在国内时通时不通，
      * 而这些下载镜像只代理公开 Release，检查本身不含任何账号信息。
@@ -76,16 +86,58 @@ object UpdateCheck {
         "https://ghproxy.net/",
     )
 
+    /** 每个来源带自己的「Release 页面」兜底：Gitee 的接口响应里没有 html_url。 */
+    private data class Source(val url: String, val page: String)
+
+    /**
+     * 并发查所有来源，取版本号最高的那条。
+     *
+     * 发布时先建 GitHub Release、再同步 Gitee，两边可能有几分钟不同步；
+     * 「先到先用」会在这段时间里把旧版本当成最新，所以这里按版本号取最大。
+     * 同版本时优先排在前面的 Gitee：下载直链在国内更快。
+     */
+    private val SOURCES = listOf(
+        Source(GITEE_API, GITEE_RELEASES_URL),
+        Source(API, RELEASES_URL),
+    ) + API_MIRRORS.map { Source(it + API, RELEASES_URL) }
+
     suspend fun latest(): Result<UpdateInfo> = withContext(Dispatchers.IO) {
-        var failure: Throwable? = null
-        val urls = listOf(API) + API_MIRRORS.map { it + API }
-        for ((index, url) in urls.withIndex()) {
-            // 直连多等一会儿；备用线路只是兜底，别让手动检查等太久
-            val result = runCatching { parse(read(url, if (index == 0) 8_000 else 6_000)) }
-            result.getOrNull()?.let { return@withContext Result.success(it) }
-            failure = result.exceptionOrNull()
+        coroutineScope {
+            val results = Channel<Pair<Int, Result<UpdateInfo>>>(SOURCES.size)
+            SOURCES.forEachIndexed { index, source ->
+                launch {
+                    // 单条 6 秒：并发后最坏也只等这么久，比串行 8+6+6 快
+                    results.trySend(index to runCatching { parse(read(source.url, 6_000), source.page) })
+                }
+            }
+            var failure: Throwable? = null
+            val parsed = ArrayList<Pair<Int, UpdateInfo>>(SOURCES.size)
+            repeat(SOURCES.size) {
+                val (index, result) = results.receive()
+                val info = result.getOrNull()
+                if (info == null) {
+                    failure = result.exceptionOrNull() ?: failure
+                    return@repeat
+                }
+                parsed += index to info
+            }
+            pickNewest(parsed)?.let { Result.success(it) }
+                ?: Result.failure(failure ?: IllegalStateException("检查更新失败"))
         }
-        Result.failure(failure ?: IllegalStateException("检查更新失败"))
+    }
+
+    /** 版本最高者胜；同版本时保留来源序号更小的那条（Gitee 排在 GitHub 前面）。 */
+    internal fun pickNewest(items: List<Pair<Int, UpdateInfo>>): UpdateInfo? {
+        var best: UpdateInfo? = null
+        var bestIndex = Int.MAX_VALUE
+        for ((index, info) in items) {
+            val order = best?.let { compare(info.tag, it.tag) } ?: 1
+            if (order > 0 || (order == 0 && index < bestIndex)) {
+                best = info
+                bestIndex = index
+            }
+        }
+        return best
     }
 
     private fun read(url: String, timeoutMs: Int = 8_000): String {
@@ -105,11 +157,11 @@ object UpdateCheck {
         }
     }
 
-    internal fun parse(body: String): UpdateInfo {
+    internal fun parse(body: String, pageFallback: String = RELEASES_URL): UpdateInfo {
         val json = JSONObject(body)
         val tag = json.optString("tag_name").trim()
         require(tag.isNotEmpty()) { "响应里没有 tag_name" }
-        val url = json.optString("html_url").trim().ifEmpty { RELEASES_URL }
+        val url = json.optString("html_url").trim().ifEmpty { pageFallback }
         val assets = json.optJSONArray("assets")
             ?.let { array -> (0 until array.length()).mapNotNull { array.optJSONObject(it) } }
             .orEmpty()

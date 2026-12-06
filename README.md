@@ -33,6 +33,8 @@
 
 到 [最新 Release](https://github.com/huututu939/heybox-checkin/releases/latest) 下载 `app-release.apk`（约 1.7 MB），允许「安装未知来源应用」后侧载。
 
+国内网络可直接用 [Gitee 镜像](https://gitee.com/hututu00/heybox-checkin/releases/latest)：同一个安装包，SHA-256 与 GitHub 一致。
+
 - 需要 Android 8.0 及以上
 - 备用机建议长期插电，关掉系统对它的省电限制
 - debug 包与 release 包签名不同，不能互相覆盖安装

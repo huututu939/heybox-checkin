@@ -294,7 +294,7 @@ private fun AccountCard(
                     fontSize = 12.5.sp,
                 )
                 Text(
-                    "暂停后不再签到和分享，不影响另一个账号",
+                    "暂停后不再自动签到和分享，不影响另一个账号",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.muted,
                     fontSize = 10.5.sp,

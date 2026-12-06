@@ -1,6 +1,7 @@
 package com.heybox.checkin
 
 import com.heybox.checkin.data.UpdateCheck
+import com.heybox.checkin.data.UpdateInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -216,6 +217,32 @@ class UpdateCheckTest {
         assertFalse(UpdateCheck.looksOutdated("正在获取设备令牌并请求短信…"))
         assertFalse(UpdateCheck.looksOutdated("发送失败：HTTP 500"))
         assertFalse(UpdateCheck.looksOutdated(""))
+    }
+
+    @Test
+    fun `Gitee 响应没有 html_url 时回落到 Gitee 发布页`() {
+        val info = UpdateCheck.parse(
+            """{"tag_name":"v1.15.5","assets":[{"name":"app-release.apk","browser_download_url":"https://gitee.com/hututu00/heybox-checkin/releases/download/v1.15.5/app-release.apk"}]}""",
+            UpdateCheck.GITEE_RELEASES_URL,
+        )
+        assertEquals(UpdateCheck.GITEE_RELEASES_URL, info.url)
+        assertTrue(info.apkUrl!!.contains("gitee.com"))
+    }
+
+    @Test
+    fun `多来源并发时取版本最高的那条`() {
+        val old = UpdateInfo(tag = "v1.15.4", url = "https://example.com/old")
+        val new = UpdateInfo(tag = "v1.15.5", url = "https://example.com/new")
+        assertEquals(new, UpdateCheck.pickNewest(listOf(0 to new, 1 to old)))
+        assertEquals(new, UpdateCheck.pickNewest(listOf(0 to old, 1 to new)))
+    }
+
+    @Test
+    fun `同版本优先用排在前面的 Gitee 直链`() {
+        val gitee = UpdateInfo(tag = "v1.15.5", url = "https://gitee.com/x", apkUrl = "https://gitee.com/a.apk")
+        val github = UpdateInfo(tag = "v1.15.5", url = "https://github.com/x", apkUrl = "https://github.com/a.apk")
+        assertEquals(gitee, UpdateCheck.pickNewest(listOf(0 to gitee, 1 to github)))
+        assertEquals(gitee, UpdateCheck.pickNewest(listOf(1 to github, 0 to gitee)))
     }
 
     private val now = 1_800_000_000_000L

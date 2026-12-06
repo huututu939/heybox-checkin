@@ -92,14 +92,18 @@ internal object InboxFeed {
 
     /**
      * 直连 GitHub 在国内时通时不通，所以按「新鲜度 / 可达性」排：
-     * API 最新但受 60 次/小时限制；jsDelivr 国内通常能通但可能慢几小时；
+     * Gitee 镜像与 API 在国内最稳；API 最新但受 60 次/小时限制；
+     * jsDelivr 国内通常能通但可能慢几小时；
      * raw 与下载镜像复用 [UpdateSources] 的那套线路，少维护一份列表。
      */
+    private const val GITEE =
+        "https://gitee.com/hututu00/heybox-checkin/raw/master/docs/inbox.json"
     private const val API =
         "https://api.github.com/repos/huututu939/heybox-checkin/contents/docs/inbox.json?ref=main"
     private const val RAW =
         "https://raw.githubusercontent.com/huututu939/heybox-checkin/main/docs/inbox.json"
     private val SOURCES = listOf(
+        GITEE,
         API,
         "https://cdn.jsdelivr.net/gh/huututu939/heybox-checkin@main/docs/inbox.json",
     ) + UpdateSources.candidates(RAW)
