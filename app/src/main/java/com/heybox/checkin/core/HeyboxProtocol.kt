@@ -361,7 +361,8 @@ object LoginApi {
         captchaTicket: String = "",
         captchaRandstr: String = "",
     ): String {
-        require(Regex("^\\d{4,8}$").matches(code)) { "验证码应为 4 至 8 位数字" }
+        // 不假设位数：官方换过验证码长度，客户端只校验「非空且全是数字」
+        require(Regex("^\\d+$").matches(code)) { "验证码格式不正确" }
         val extra = linkedMapOf("code" to code, "is_new_device" to "1")
         if (captchaTicket.isNotEmpty()) {
             extra["captcha_type"] = "confirm"

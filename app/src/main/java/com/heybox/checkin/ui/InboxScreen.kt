@@ -1,6 +1,7 @@
 package com.heybox.checkin.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +32,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,8 +84,10 @@ internal fun InboxScreen(
         lastCheckOk -> "上次同步 ${formatTime(lastCheckedAt)}"
         else -> "上次同步失败 ${formatTime(lastCheckedAt)}"
     }
-    val summary = if (messages.isEmpty()) sync else {
-        "${if (unread > 0) "$unread 条未读" else "全部读完"} · $sync"
+    val summary = when {
+        syncing -> "正在同步…"
+        messages.isEmpty() -> sync
+        else -> "${if (unread > 0) "$unread 条未读" else "全部读完"} · $sync"
     }
 
     Column(
@@ -97,41 +109,30 @@ internal fun InboxScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("收件箱", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-            Text(
-                if (syncing) "同步中…" else "刷新",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (syncing) Ink.muted else Ink.accent,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(enabled = !syncing, onClick = onRefresh)
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (unread > 0) {
+                    HeaderIcon("全部已读", color = Ink.accent, onClick = onMarkAllRead) { tint ->
+                        drawCheckAll(tint)
+                    }
+                }
+                HeaderIcon(
+                    label = if (syncing) "正在同步" else "刷新",
+                    enabled = !syncing,
+                    onClick = onRefresh,
+                ) { tint ->
+                    drawRefresh(tint)
+                }
+            }
         }
 
         Spacer(Modifier.height(3.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp)
-            if (unread > 0) {
-                Text(
-                    "全部已读",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                    fontSize = 11.5.sp,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onMarkAllRead)
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                )
-            }
-        }
+        Text(summary, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp)
 
         Spacer(Modifier.height(14.dp))
         if (messages.isEmpty()) {
@@ -157,6 +158,65 @@ internal fun InboxScreen(
         }
         Spacer(Modifier.height(18.dp))
     }
+}
+
+@Composable
+private fun HeaderIcon(
+    label: String,
+    color: Color = Ink.muted,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    draw: DrawScope.(Color) -> Unit,
+) {
+    val tint = if (enabled) color else color.copy(alpha = 0.35f)
+    Box(
+        modifier = Modifier
+            .size(38.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(Ink.raised.copy(alpha = 0.45f))
+            .clickable(enabled = enabled, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(19.dp)) { draw(tint) }
+    }
+}
+
+private fun DrawScope.drawRefresh(color: Color) {
+    val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+    val w = size.width
+    val h = size.height
+    drawArc(
+        color = color,
+        startAngle = -50f,
+        sweepAngle = 285f,
+        useCenter = false,
+        topLeft = Offset(w * 0.16f, h * 0.16f),
+        size = Size(w * 0.68f, h * 0.68f),
+        style = stroke,
+    )
+    // 起点在右上，两条短线拼出箭头；比整段文字更省空间
+    val tip = Offset(w * 0.72f, h * 0.24f)
+    drawLine(color, tip, Offset(w * 0.60f, h * 0.23f), stroke.width, StrokeCap.Round)
+    drawLine(color, tip, Offset(w * 0.73f, h * 0.11f), stroke.width, StrokeCap.Round)
+}
+
+private fun DrawScope.drawCheckAll(color: Color) {
+    val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val w = size.width
+    val h = size.height
+    val first = Path().apply {
+        moveTo(w * 0.08f, h * 0.54f)
+        lineTo(w * 0.26f, h * 0.72f)
+        lineTo(w * 0.50f, h * 0.38f)
+    }
+    val second = Path().apply {
+        moveTo(w * 0.42f, h * 0.54f)
+        lineTo(w * 0.60f, h * 0.72f)
+        lineTo(w * 0.92f, h * 0.24f)
+    }
+    drawPath(first, color, style = stroke)
+    drawPath(second, color, style = stroke)
 }
 
 @Composable

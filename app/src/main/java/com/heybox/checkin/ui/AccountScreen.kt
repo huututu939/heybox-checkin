@@ -266,12 +266,14 @@ private fun AccountCard(
                 Text(
                     "重新登录",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Ink.error,
+                    color = Ink.onAccent,
                     fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Ink.accent)
                         .clickable(onClick = onRelogin)
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
                 )
             }
         }
@@ -295,6 +297,7 @@ private fun AccountCard(
             Switch(
                 checked = !account.paused,
                 onCheckedChange = { onTogglePause(!it) },
+                enabled = !account.expired,
                 colors = switchColors(),
             )
         }

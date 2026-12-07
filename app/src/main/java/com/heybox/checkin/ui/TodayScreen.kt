@@ -451,7 +451,13 @@ private fun TaskTiles(today: RunRecord?, enabledShares: Set<String>, onToggleSha
 }
 
 @Composable
-private fun Tile(name: String, state: String, modifier: Modifier, trailing: @Composable () -> Unit) {
+private fun Tile(
+    name: String,
+    state: String,
+    modifier: Modifier,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val done = state == "已完成"
     Column(
         modifier = modifier
             // 用最小高度而不是固定高度：系统字体放大时卡片跟着长高，别把状态行裁掉
@@ -473,30 +479,36 @@ private fun Tile(name: String, state: String, modifier: Modifier, trailing: @Com
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                state,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (state == "已完成") Ink.success else Ink.muted,
-                fontSize = 11.5.sp,
-                maxLines = 1,
-            )
-            trailing()
+            // 完成状态交给对勾，不再每张卡重复写一遍「已完成」
+            if (done) {
+                CheckBadge()
+            } else {
+                Text(
+                    state,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                )
+            }
+            trailing?.invoke()
         }
     }
 }
 
 @Composable
 private fun SignTile(state: String, modifier: Modifier) {
-    Tile(name = "签到", state = state, modifier = modifier) {
-        if (state == "已完成") CheckBadge()
-    }
+    Tile(name = "签到", state = state, modifier = modifier)
 }
 
 @Composable
 private fun ShareTile(name: String, state: String, enabled: Boolean, onToggle: () -> Unit, modifier: Modifier) {
-    Tile(name = name, state = state, modifier = modifier) {
-        SmallSwitch(checked = enabled, onToggle = onToggle)
-    }
+    Tile(
+        name = name,
+        state = state,
+        modifier = modifier,
+        trailing = { SmallSwitch(checked = enabled, onToggle = onToggle) },
+    )
 }
 
 @Composable
@@ -504,12 +516,12 @@ private fun CheckBadge() {
     val success = Ink.success
     Box(
         modifier = Modifier
-            .size(22.dp)
+            .size(18.dp)
             .clip(CircleShape)
             .background(success.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(11.dp)) {
+        Canvas(Modifier.size(9.dp)) {
             val path = Path().apply {
                 moveTo(size.width * 0.15f, size.height * 0.56f)
                 lineTo(size.width * 0.38f, size.height * 0.8f)
@@ -518,7 +530,7 @@ private fun CheckBadge() {
             drawPath(
                 path,
                 color = success,
-                style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
         }
     }

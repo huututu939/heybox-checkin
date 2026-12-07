@@ -168,7 +168,7 @@ fun LoginScreen(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "没插卡也能收码：验证码会发到绑定手机，填到第 2 步。",
+            "没插卡也能收码：验证码会发到绑定手机，填到下一步。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
         )
@@ -197,8 +197,8 @@ fun LoginScreen(
         Box(Modifier.bringIntoViewRequester(codeRequester)) {
             DarkField(
                 value = code,
-                onValueChange = { code = it.filter { ch -> ch.isDigit() }.take(8) },
-                label = "6 位数字",
+                onValueChange = { code = it.filter { ch -> ch.isDigit() } },
+                label = "验证码",
                 enabled = !busy && codeSent,
                 keyboardType = KeyboardType.Number,
                 imeAction = ImeAction.Done,
