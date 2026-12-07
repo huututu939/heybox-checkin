@@ -168,7 +168,7 @@ fun LoginScreen(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "如果这台机器没插卡：点获取验证码后，用平时登录小黑盒的手机收短信，再把 6 位数字填到第二步。",
+            "没插卡也能收码：验证码会发到绑定手机，填到第 2 步。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
         )
@@ -255,20 +255,13 @@ fun LoginScreen(
 
 @Composable
 private fun BrandMark() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(Ink.accent, RoundedCornerShape(11.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("盒", style = MaterialTheme.typography.titleLarge, color = Ink.onAccent)
-        }
-        Column {
-            Text("HEYBOX DAILY", style = MaterialTheme.typography.labelSmall, color = Ink.muted, fontSize = 10.sp)
-            Spacer(Modifier.height(3.dp))
-            Text("备用机值守 · 自建", style = MaterialTheme.typography.bodySmall, color = Ink.ink)
-        }
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .background(Ink.accent, RoundedCornerShape(11.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("盒", style = MaterialTheme.typography.titleLarge, color = Ink.onAccent)
     }
 }
 

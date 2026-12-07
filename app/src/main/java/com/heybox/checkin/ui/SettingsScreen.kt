@@ -96,7 +96,7 @@ internal fun SettingsTab(
                         when {
                             plan.scheduled && plan.nextAt > 0L -> "下次 ${formatTime(plan.nextAt)} · 每天重新随机"
                             plan.scheduled -> "已开启，但系统暂未允许排定 · 检查精确闹钟权限"
-                            else -> "关闭中 · 不会自动执行"
+                            else -> "关闭中"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = Ink.muted,
@@ -147,14 +147,6 @@ internal fun SettingsTab(
                     onWindowBias(SessionStore.WINDOW_BIAS_EARLY)
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                if (windowBias == SessionStore.WINDOW_BIAS_EARLY) "时刻偏向时段开头，多数日子更早签完"
-                else "时刻在时段内均匀随机",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
-            )
         }
 
         GroupLabel("值守")
@@ -192,10 +184,6 @@ internal fun SettingsTab(
             )
         }
 
-        Spacer(Modifier.height(10.dp))
-        Card {
-            ToggleRow(title = "最近任务隐藏", note = null, checked = hideRecent, onChange = onToggleHideRecent)
-        }
         GroupLabel("显示")
         Card {
             Text("外观", style = MaterialTheme.typography.labelSmall, color = Ink.muted)

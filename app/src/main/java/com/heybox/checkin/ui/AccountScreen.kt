@@ -78,7 +78,7 @@ internal fun AccountScreen(
         Text("账号", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
         Spacer(Modifier.height(3.dp))
         Text(
-            "最多两个账号，各自每天自动签到；今日页和记录页跟随当前账号。",
+            "自动签到按账号独立，暂停只影响该账号。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
             fontSize = 11.5.sp,
@@ -140,8 +140,6 @@ internal fun AccountScreen(
     renameTarget?.let { target ->
         GlassDialog(onDismissRequest = { renameTarget = null }) {
             DialogTitle("账号备注")
-            Spacer(Modifier.height(8.dp))
-            DialogBody("给这个账号起个好认的名字，比如「大号」「小号」。")
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = renameText,
@@ -292,12 +290,6 @@ private fun AccountCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = Ink.ink,
                     fontSize = 12.5.sp,
-                )
-                Text(
-                    "暂停后不再自动签到和分享，不影响另一个账号",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 10.5.sp,
                 )
             }
             Switch(

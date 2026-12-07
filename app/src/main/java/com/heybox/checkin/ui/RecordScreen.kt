@@ -77,7 +77,6 @@ fun RecordScreen(
     // 365 格带日期格式化，包一层 remember 避免每次重组都重算
     val cells = remember(history, dayStamp) { weekCells(history, now, SessionStore.HISTORY_DAYS) }
     val doneAll = cells.count { it.state == DayState.DONE }
-    val missedAll = cells.count { it.state == DayState.NONE || it.state == DayState.FAILED }
     val months = remember(history, dayStamp) { monthGrids(history, now, SessionStore.HISTORY_DAYS) }
     val streak = remember(history, dayStamp) { signStreak(history, now) }
     val share = remember(history, dayStamp) { shareSummary(history, now) }
@@ -113,10 +112,7 @@ fun RecordScreen(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            buildString {
-                append("最近 ${SessionStore.HISTORY_DAYS} 天 · 完成 $doneAll 天")
-                if (missedAll > 0) append(" · 缺 $missedAll 天")
-            },
+            "最近 ${SessionStore.HISTORY_DAYS} 天 · 完成 $doneAll 天",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
         )
@@ -533,7 +529,7 @@ private fun BalanceTrend(history: List<RunRecord>) {
             verticalAlignment = Alignment.Bottom,
         ) {
             Column {
-                Text("H 币余额", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+                Text("H 币余额 · 近一年", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     last.toString(),
