@@ -109,6 +109,8 @@ internal fun HomeScreen(
     onLogout: () -> Unit,
 ) {
     var history by remember { mutableStateOf(previewHistory ?: recentHistory(store)) }
+    // 两个账号的今日收益并列：切换账号时不用再进账号页逐个数
+    var slotEarnings by remember { mutableStateOf<Map<Int, SlotEarning>>(emptyMap()) }
     var tab by remember { mutableStateOf(HomeTab.Today) }
     var showAbout by remember { mutableStateOf(false) }
     var showRecord by remember { mutableStateOf(false) }
@@ -293,6 +295,24 @@ internal fun HomeScreen(
     }
 
     val inboxUnread = inbox.count { it.id !in inboxReadIds }
+    // 收益摘要跟随账号、执行结束、回前台与跨天刷新；preview 只造和预览历史一致的数据
+    LaunchedEffect(resumeTick, dayTick, running, accounts, history) {
+        slotEarnings = if (previewHistory != null) {
+            accounts.associate { account ->
+                val current = account.slot == activeSlot
+                account.slot to SlotEarning(
+                    ranToday = current,
+                    executed = current,
+                    signed = current,
+                    coinDelta = if (current) 300L else 0L,
+                    unpaid = false,
+                    paused = account.paused,
+                )
+            }
+        } else {
+            loadSlotEarnings(context, accounts, activeSlot, history, System.currentTimeMillis())
+        }
+    }
     val markInboxRead: (String) -> Unit = { id ->
         if (id !in inboxReadIds) {
             store.markInboxRead(id)
@@ -513,6 +533,7 @@ internal fun HomeScreen(
             HomeTab.Today -> TodayTab(
                 config = config,
                 accounts = accounts,
+                slotEarnings = slotEarnings,
                 activeSlot = activeSlot,
                 status = status,
                 running = running,
@@ -663,26 +684,13 @@ internal fun HomeScreen(
         }
 
         if (startupHelp) {
-            GlassDialog(onDismissRequest = { startupHelp = false }) {
-                DialogTitle("把盒签加进自启动")
-                Spacer(Modifier.height(10.dp))
-                DialogBody(
-                    "各家系统的入口不一样，App 无权直接跳过去，按机型手动开一次即可：\n\n" +
-                        "华为：设置 → 应用 → 应用启动管理 → 盒签 → 关掉「自动管理」，勾选自启动、后台活动\n" +
-                        "小米：设置 → 应用设置 → 授权管理 → 自启动 → 盒签\n" +
-                        "OPPO / vivo：设置 → 应用管理 → 盒签 → 自启动 / 后台运行\n\n" +
-                        "另外在最近任务里把盒签卡片锁定，能少被系统清一次。",
-                )
-                DialogActions(
-                    primary = "打开系统设置",
-                    onPrimary = {
-                        startupHelp = false
-                        openStartupSettings(context)
-                    },
-                    secondary = "知道了",
-                    onSecondary = { startupHelp = false },
-                )
-            }
+            StartupHelpDialog(
+                onDismiss = { startupHelp = false },
+                onOpenSettings = {
+                    startupHelp = false
+                    openStartupSettings(context)
+                },
+            )
         }
 
         foundBackup?.let { records ->
@@ -723,13 +731,39 @@ internal fun HomeScreen(
 private fun recentHistory(store: SessionStore): List<RunRecord> =
     store.history().ifEmpty { listOfNotNull(store.loadRun()) }
 
-private fun readPermissions(context: Context): Permissions = Permissions(
+/**
+ * 每个账号在今天留下的一条记录（只看同一天的）。
+ * 当前账号用页面里已经读好的历史，另一个账号直接读它自己的槽位。
+ */
+private fun loadSlotEarnings(
+    context: Context,
+    accounts: List<AccountSummary>,
+    activeSlot: Int,
+    activeHistory: List<RunRecord>,
+    now: Long,
+): Map<Int, SlotEarning> = accounts.associate { account ->
+    val record = if (account.slot == activeSlot) {
+        activeHistory.firstOrNull { isSameLocalDay(it.at, now) }
+    } else {
+        SessionStore(context, account.slot).history().firstOrNull { isSameLocalDay(it.at, now) }
+    }
+    account.slot to SlotEarning(
+        ranToday = record != null,
+        executed = record?.executed == true,
+        signed = record?.signed == true,
+        coinDelta = record?.coinDelta ?: 0L,
+        unpaid = record?.signUnpaid == true,
+        paused = account.paused,
+    )
+}
+
+internal fun readPermissions(context: Context): Permissions = Permissions(
     notify = PermissionState.notificationsAllowed(context),
     battery = PermissionState.batteryAllowed(context),
     exactAlarm = PermissionState.exactAlarmAllowed(context),
 )
 
-private fun requestIgnoreBattery(context: Context) {
+internal fun requestIgnoreBattery(context: Context) {
     val manager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     if (manager.isIgnoringBatteryOptimizations(context.packageName)) return
     startActivityKept(
@@ -739,7 +773,7 @@ private fun requestIgnoreBattery(context: Context) {
     )
 }
 
-private fun requestExactAlarm(context: Context) {
+internal fun requestExactAlarm(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     if (manager.canScheduleExactAlarms()) return
@@ -750,7 +784,7 @@ private fun requestExactAlarm(context: Context) {
     )
 }
 
-private fun openAppSettings(context: Context) {
+internal fun openAppSettings(context: Context) {
     startActivityKept(
         context,
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
@@ -759,7 +793,7 @@ private fun openAppSettings(context: Context) {
 }
 
 /** 各家 ROM 的自启动页都不是公开 API：按最常见的几个组件名依次尝试，全部失败就退回应用详情。 */
-private fun openStartupSettings(context: Context) {
+internal fun openStartupSettings(context: Context) {
     val candidates = listOf(
         ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
         ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),

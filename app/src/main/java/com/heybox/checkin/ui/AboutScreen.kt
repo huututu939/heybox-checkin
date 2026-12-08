@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.R
+import com.heybox.checkin.data.DiagnosisBundle
 import com.heybox.checkin.data.Diagnostics
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.UpdateCheck
@@ -77,6 +78,8 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
 
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }
+    var bundling by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -189,11 +192,40 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                "解决不了再复制环境信息发给我，比截图更好定位；需要更细的过程时抓一份日志。",
+                "解决不了就生成诊断包发给我：环境、自检、最近日志和 14 天记录一次打包。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
             )
             Spacer(Modifier.height(6.dp))
+            TextButton(
+                onClick = {
+                    if (!bundling) {
+                        bundling = true
+                        scope.launch {
+                            val result = runCatching { DiagnosisBundle.create(context) }
+                            bundling = false
+                            result
+                                .onSuccess { shareDiagnosisBundle(context, it) }
+                                .onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        "生成失败：${describe(it)}",
+                                        Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                        }
+                    }
+                },
+                enabled = !bundling,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            ) {
+                Text(
+                    if (bundling) "正在生成…" else "生成诊断包 →",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (bundling) Ink.muted else Ink.accent,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 TextButton(
                     onClick = {

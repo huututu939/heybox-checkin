@@ -18,6 +18,7 @@ fun historyCsv(history: List<RunRecord>): String {
         "状态",
         "经验增量",
         "H币增量",
+        "签到未入账",
         "电池增量",
         "H币余额",
         "等级",
@@ -31,6 +32,7 @@ fun historyCsv(history: List<RunRecord>): String {
             stateText(record),
             record.expDelta?.toString().orEmpty(),
             record.coinDelta.toString(),
+            if (record.signUnpaid) "是" else "",
             record.batteryDelta?.toString().orEmpty(),
             record.coin.toString(),
             record.level?.toString().orEmpty(),
@@ -75,6 +77,9 @@ internal fun RunRecord.toJsonObject(): org.json.JSONObject {
         // 增量未知时不要写成 0：0 会被界面当成「这次确实没加经验」。
         expDelta?.let { put("exp_delta", it) }
         put("coin_delta", coinDelta)
+        // 签到确认成功、服务端却报了奖励没入账：这是当天的结论，必须跟着记录走，
+        // 否则进程一重启、备份一换机，界面就再也说不出「不是本机算错」。
+        if (signUnpaid) put("sign_unpaid", true)
         error?.let { put("error", it) }
         errorKind?.let { put("error_kind", it) }
         batteryDelta?.let { put("battery_delta", it) }
@@ -125,6 +130,7 @@ internal fun runRecordFromJson(json: org.json.JSONObject, rejectFuture: Boolean 
         level = optionalBounded("level", 0, LEVEL_LIMIT),
         maxExp = optionalBounded("max_exp", 0, EXP_LIMIT),
         signed = json.optBoolean("signed"),
+        signUnpaid = json.optBoolean("sign_unpaid"),
         taskStates = states,
         error = json.optString("error").takeIf { it.isNotEmpty() }?.take(ERROR_MAX),
         errorKind = json.optString("error_kind").takeIf { it.isNotEmpty() }?.take(ERROR_MAX),

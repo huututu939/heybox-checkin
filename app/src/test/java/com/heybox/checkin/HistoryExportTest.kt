@@ -6,6 +6,7 @@ import com.heybox.checkin.data.csvField
 import com.heybox.checkin.data.historyCsv
 import java.util.Calendar
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.heybox.checkin.data.historyJson
@@ -85,8 +86,20 @@ class HistoryExportTest {
         val skipped = done(at(2026, 11, 24))
             .copy(executed = false, expDelta = null, coinDelta = 0, batteryDelta = null)
         val line = historyCsv(listOf(skipped)).trim().lines()[1]
-        // 日期时间,状态,经验增量,H币增量,电池增量 → 增量为空的列相邻两个逗号
-        assertTrue(line.contains(",其它入口,,0,,"))
+        // 日期时间,状态,经验增量,H币增量,签到未入账,电池增量 → 增量为空的列相邻两个逗号
+        assertTrue(line.contains(",其它入口,,0,,,"))
+    }
+
+    @Test
+    fun `签到未入账跟着备份与 CSV 走`() {
+        val unpaid = done(at(2026, 11, 25)).copy(signUnpaid = true)
+        val restored = recordsFromJson(historyJson(listOf(unpaid)))!!
+        assertTrue(restored[0].signUnpaid)
+        val line = historyCsv(listOf(unpaid)).trim().lines()[1]
+        assertTrue(line.contains(",300,是,1,"))
+        // 正常入账的日子这一列留空，不写「否」
+        val normal = historyCsv(listOf(done(at(2026, 11, 24)))).trim().lines()[1]
+        assertFalse(normal.contains(",是,"))
     }
 
     @Test

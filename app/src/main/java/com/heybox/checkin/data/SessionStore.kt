@@ -305,6 +305,23 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
     fun markPermissionHelpSeen() = prefs.edit().putBoolean(KEY_PERMISSION_HELP, true).apply()
 
+    /** 第一个账号登录后的就绪检查只走一次；跳过也算走完，之后不再拦。 */
+    fun onboardingDone(): Boolean = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+
+    fun markOnboardingDone() = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
+
+    /**
+     * 自启动没有系统接口可查，只能在用户从系统设置回来后自行确认。
+     * 只用于就绪页的清单，不参与自检结论。
+     */
+    fun startupConfirmed(): Boolean = prefs.getBoolean(KEY_STARTUP_CONFIRMED, false)
+
+    fun setStartupConfirmed(confirmed: Boolean) =
+        prefs.edit().putBoolean(KEY_STARTUP_CONFIRMED, confirmed).apply()
+
+    /** 用户是否手动设置过自动签到；新装默认在就绪页替他打开，老用户保持原值。 */
+    fun scheduledConfigured(): Boolean = prefs.contains(KEY_SCHEDULED)
+
     /** 用户点过「跳过这个版本」的 tag；同一个版本不再自动弹窗。 */
     fun skippedVersion(): String? = prefs.getString(KEY_SKIPPED_VERSION, null)
 
@@ -670,6 +687,8 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
         private const val KEY_SKIPPED_VERSION = "skipped_version"
         private const val KEY_PERMISSION_HELP = "permission_help_seen"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_STARTUP_CONFIRMED = "startup_confirmed"
         private const val KEY_BACKUP_PROMPTED = "backup_prompted"
         private const val KEY_BACKUP_HANDLED = "backup_handled"
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"

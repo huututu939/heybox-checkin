@@ -338,6 +338,7 @@ private fun MonthCard(
                 }
                 // 整天没跑的那几天：闹钟被清、后台被冻都不会留下失败记录，只有这里能看见
                 miss.firstOrNull { it.label == "没跑" }?.let { append(" · 没跑 ${it.count}") }
+                if (summary.unpaid > 0) append(" · 未入账 ${summary.unpaid} 天")
                 summary.coinDelta?.let {
                     append(" · H 币 ")
                     append(if (it >= 0) "+$it" else "$it")

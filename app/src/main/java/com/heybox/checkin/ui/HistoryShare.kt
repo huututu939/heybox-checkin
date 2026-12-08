@@ -83,6 +83,23 @@ private fun shareHistoryFile(
     startActivityKept(context, chooser)
 }
 
+/** 诊断包走同一条系统分享；部分分享目标不认 zip 时退回通用二进制流。 */
+internal fun shareDiagnosisBundle(context: Context, file: File) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val type = if (context.hasSendTarget("application/zip")) "application/zip" else "application/octet-stream"
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        this.type = type
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, "盒签诊断包")
+        clipData = ClipData.newRawUri("盒签诊断包", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val chooser = Intent.createChooser(intent, "发送诊断包").apply {
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    startActivityKept(context, chooser)
+}
+
 private fun Context.hasSendTarget(type: String): Boolean =
     packageManager.queryIntentActivities(
         Intent(Intent.ACTION_SEND).setType(type),

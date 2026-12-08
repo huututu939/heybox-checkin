@@ -87,6 +87,8 @@ data class RunRecord(
         expDelta = sumNullable(expDelta, later.expDelta),
         coinDelta = coinDelta + later.coinDelta,
         batteryDelta = sumNullable(batteryDelta, later.batteryDelta),
+        // 「未入账」是当天签到那次的结论，后续核对不会重新判定，别把它覆盖掉
+        signUnpaid = signUnpaid || later.signUnpaid,
     )
 
     /**
@@ -101,6 +103,8 @@ data class RunRecord(
         expDelta = expDelta ?: later.expDelta,
         coinDelta = coinDelta.takeIf { it != 0L } ?: later.coinDelta,
         batteryDelta = batteryDelta ?: later.batteryDelta,
+        // 同 [withAnotherRun]：只刷新余额时保留当天已经下过的「未入账」结论
+        signUnpaid = signUnpaid || later.signUnpaid,
     )
 
     private fun sumNullable(a: Long?, b: Long?): Long? =

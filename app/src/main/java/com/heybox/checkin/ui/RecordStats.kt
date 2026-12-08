@@ -5,11 +5,12 @@ import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.dayKey
 
-/** 一个自然月的汇总：完成 / 跳过 / 失败，以及月末相对月初的 H 币增量。 */
+/** 一个自然月的汇总：完成 / 跳过 / 失败 / 签到未入账，以及月末相对月初的 H 币增量。 */
 internal data class MonthSummary(
     val done: Int,
     val skipped: Int,
     val failed: Int,
+    val unpaid: Int,
     val coinDelta: Long?,
 )
 
@@ -19,6 +20,8 @@ internal fun monthSummary(days: List<WeekCell>): MonthSummary {
         done = days.count { it.state == DayState.DONE },
         skipped = days.count { it.state == DayState.SKIPPED },
         failed = days.count { it.state == DayState.FAILED },
+        // 签到成功、接口也报了奖励，但流水里没有这笔：按天计数，账号被限制时最直观
+        unpaid = days.count { it.signUnpaid },
         // 只有一天有余额时算不出增量，宁可显示「—」也不编一个数
         coinDelta = if (balances.size >= 2) balances.last() - balances.first() else null,
     )

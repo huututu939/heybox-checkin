@@ -113,8 +113,7 @@ fun WelcomeScreen(onAccept: () -> Unit) {
 
         Spacer(Modifier.height(26.dp))
         Text(
-            "登录后建议到「设置 → 值守」把自启动、电池白名单和精确闹钟都打开，" +
-                "否则国产系统会在后台把定时任务清掉。",
+            "第一个账号登录后，会带你检查权限、自启动并试跑一次；跳过的话，之后也能到「设置 → 值守」补齐。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
         )

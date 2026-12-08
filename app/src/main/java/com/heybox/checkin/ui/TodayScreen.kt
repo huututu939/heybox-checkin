@@ -73,10 +73,24 @@ internal enum class TodayStatus(val label: String) {
     PENDING("今日待执行"),
 }
 
+/**
+ * 账号切换列表里每个账号的今日摘要。
+ * 两个账号的收益放在一起看，才分得清「没执行」和「执行了但没给」。
+ */
+internal data class SlotEarning(
+    val ranToday: Boolean,
+    val executed: Boolean,
+    val signed: Boolean,
+    val coinDelta: Long,
+    val unpaid: Boolean,
+    val paused: Boolean,
+)
+
 @Composable
 internal fun TodayTab(
     config: HeyboxConfig,
     accounts: List<AccountSummary>,
+    slotEarnings: Map<Int, SlotEarning>,
     activeSlot: Int,
     status: TodayStatus,
     running: Boolean,
@@ -138,6 +152,7 @@ internal fun TodayTab(
                 accounts.sortedBy { it.slot }.forEach { account ->
                     AccountRow(
                         account = account,
+                        earning = slotEarnings[account.slot],
                         onClick = {
                             switchOpen = false
                             onSwitchAccount(account.slot)
@@ -182,6 +197,19 @@ internal fun TodayTab(
 
         Spacer(Modifier.height(8.dp))
         Text(balanceText(today), style = NumberTiny, color = Ink.muted)
+        if (today?.signUnpaid == true) {
+            Spacer(Modifier.height(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Ink.accent))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "签到奖励暂未入账",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.5.sp,
+                )
+            }
+        }
 
         Spacer(Modifier.height(14.dp))
         WindowBlock(plan = plan)
@@ -736,7 +764,7 @@ private fun AccountChip(label: String, expired: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AccountRow(account: AccountSummary, onClick: () -> Unit) {
+private fun AccountRow(account: AccountSummary, earning: SlotEarning?, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -755,18 +783,48 @@ private fun AccountRow(account: AccountSummary, onClick: () -> Unit) {
             Spacer(Modifier.height(2.dp))
             Text("heybox_id ${account.heyboxId}", style = NumberTiny, color = Ink.muted)
         }
-        val tag = buildList {
-            if (account.current) add("当前")
-            if (account.expired) add("已过期")
-        }.joinToString(" · ")
-        if (tag.isNotEmpty()) {
-            Text(
-                tag,
-                style = NumberTiny,
-                color = if (account.expired) Ink.error else Ink.accent,
-            )
+        Column(horizontalAlignment = Alignment.End) {
+            earning?.let {
+                Text(
+                    earningText(it),
+                    style = NumberTiny,
+                    color = earningColor(it),
+                )
+                Spacer(Modifier.height(2.dp))
+            }
+            val tag = buildList {
+                if (account.current) add("当前")
+                if (account.expired) add("已过期")
+            }.joinToString(" · ")
+            if (tag.isNotEmpty()) {
+                Text(
+                    tag,
+                    style = NumberTiny,
+                    color = if (account.expired) Ink.error else Ink.accent,
+                )
+            }
         }
     }
+}
+
+/** 切换列表里的一行今天状态：先看暂停，再看有没有跑，最后才看到账与未入账。 */
+private fun earningText(earning: SlotEarning): String = when {
+    earning.paused -> "已暂停"
+    !earning.ranToday -> "未执行"
+    // 已在官方 App 等其它入口完成：那天没有本机的增量，别显示成 +0
+    !earning.executed -> "已在别处完成"
+    earning.unpaid -> "未入账"
+    earning.signed && earning.coinDelta != 0L -> "H币 +${earning.coinDelta}"
+    earning.signed -> "H币 +0"
+    else -> "失败"
+}
+
+@Composable
+private fun earningColor(earning: SlotEarning): Color = when {
+    earning.paused || !earning.ranToday || !earning.executed -> Ink.muted
+    earning.unpaid -> Ink.accent
+    earning.signed -> Ink.success
+    else -> Ink.error
 }
 
 /* -------------------------------------------------------------- 系统侧 */

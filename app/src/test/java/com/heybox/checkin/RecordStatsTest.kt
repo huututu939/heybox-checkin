@@ -27,6 +27,7 @@ class RecordStatsTest {
         month: Int = 11,
         errorKind: String? = null,
         today: Boolean = false,
+        unpaid: Boolean = false,
     ) = WeekCell(
         monthDay = "$month/$day",
         monthLabel = "${month}月",
@@ -41,6 +42,7 @@ class RecordStatsTest {
         batteryDelta = null,
         error = null,
         errorKind = errorKind,
+        signUnpaid = unpaid,
         year = 2026,
         month = month,
         day = day,
@@ -86,6 +88,16 @@ class RecordStatsTest {
     fun `只有一天有余额时算不出月增量`() {
         val days = listOf(cell(DayState.DONE, coin = 500), cell(DayState.NONE, day = 2))
         assertNull(monthSummary(days).coinDelta)
+    }
+
+    @Test
+    fun `月汇总单独数未入账的天数`() {
+        val days = listOf(
+            cell(DayState.DONE, day = 1, unpaid = true),
+            cell(DayState.DONE, day = 2),
+            cell(DayState.DONE, day = 3, unpaid = true),
+        )
+        assertEquals(2, monthSummary(days).unpaid)
     }
 
     @Test

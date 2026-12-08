@@ -61,4 +61,14 @@ class RunRecordTest {
 
         assertEquals(100L, merged.expDelta)
     }
+
+    @Test
+    fun `后续核对不会抹掉当天的未入账结论`() {
+        val unpaid = later(coinDelta = 0).copy(signUnpaid = true)
+        // 当天再跑一次只刷新余额：未入账是签到那一次的结论，不能被后来的 0 覆盖
+        assertTrue(unpaid.withBalanceOnly(later(coinDelta = 0)).signUnpaid)
+        assertTrue(unpaid.withAnotherRun(later(coinDelta = 10)).signUnpaid)
+        // 新的一天从未入账状态开始
+        assertTrue(!later().signUnpaid)
+    }
 }

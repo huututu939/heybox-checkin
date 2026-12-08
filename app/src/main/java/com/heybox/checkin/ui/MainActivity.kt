@@ -256,7 +256,7 @@ private fun previewUpdateInfo() = UpdateInfo(
 
 /** 走查账号切换用：两个假账号，ID 明显不是真的，不写任何会话。 */
 private fun previewAccountSummaries(): List<AccountSummary> = listOf(
-    AccountSummary(slot = 0, heyboxId = "100000777", alias = "账号 1", expired = false, current = true),
+    AccountSummary(slot = 0, heyboxId = "100000001", alias = "账号 1", expired = false, current = true),
     AccountSummary(slot = 1, heyboxId = "100000002", alias = "小号", expired = true, current = false),
 )
 
@@ -351,6 +351,15 @@ private fun App(
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         debuggable && activity?.intent?.getBooleanExtra("preview_welcome", false) == true
     }
+    // 设计走查用：直接看第一个账号登录后的就绪页；不写任何会话，也不真的执行签到
+    val previewReady = remember {
+        val activity = context as? ComponentActivity
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        debuggable && activity?.intent?.getBooleanExtra("preview_ready", false) == true
+    }
+    // 就绪页本身是否在显示；previewReady 额外负责绕过首启说明与登录页
+    var readyActive by remember { mutableStateOf(previewReady) }
+    var showReady by remember { mutableStateOf(false) }
     var noticeAccepted by remember { mutableStateOf(store.acceptedNotice() >= NOTICE_VERSION) }
     // 通知权限等用户读完首启说明再问：原来在 onCreate 里就弹，系统弹窗会把说明页盖住，
     // 5 秒的阅读时间在弹窗后面悄悄走掉了。
@@ -399,14 +408,14 @@ private fun App(
             .fillMaxSize()
             .statusBarsPadding(),
     ) {
-        if (previewWelcome || (!noticeAccepted && !previewHome && !previewLogin && !previewCode && !previewExpired)) {
+        if (previewWelcome || (!noticeAccepted && !previewHome && !previewLogin && !previewCode && !previewExpired && !previewReady)) {
             WelcomeScreen(
                 onAccept = {
                     if (!previewWelcome) store.acceptNotice(NOTICE_VERSION)
                     noticeAccepted = true
                 },
             )
-        } else if ((config == null && !previewHome) || previewLogin || adding) {
+        } else if ((config == null && !previewHome && !previewReady) || previewLogin || adding) {
             // 添加账号时登录到空槽位；首次登录 / 重登落到当前槽位
             val loginSlot = if (adding) addSlot else activeSlot
             // store 必须随槽位稳定重建：LoginFlow 里的 store 会决定凭据写到哪个账号
@@ -417,6 +426,8 @@ private fun App(
                 adding = adding,
                 onCancel = if (adding) ({ adding = false }) else null,
                 onLoggedIn = { newConfig ->
+                    // 只有「这台机器第一次登录」才走就绪检查；老用户重新登录不重复拦一次
+                    val firstAccount = accounts.isEmpty()
                     val target = store.upsertAccount(loginSlot, newConfig.session.heyboxId)
                     if (target != null) {
                         store.setCurrentSlot(target)
@@ -431,6 +442,10 @@ private fun App(
                         // 当天没有闹钟、截止检查也过了（当时还是过期态）——不补就静默丢一天。
                         // 窗口内重抽今天的点；窗口已过（catchUp）1–3 分钟后立刻补跑
                         if (!SessionStore(context, target).ranToday()) Scheduler.scheduleNext(context, target)
+                        if (!previewAccounts && firstAccount && !store.onboardingDone()) {
+                            showReady = true
+                            readyActive = true
+                        }
                     } else {
                         // 槽位在登录途中被别的账号占了：刚写进去的凭据不能留着覆盖它
                         SessionStore(context, loginSlot).clearCredentials()
@@ -438,6 +453,28 @@ private fun App(
                     }
                 },
                 previewCode = previewCode,
+            )
+        } else if (readyActive) {
+            // 第一个账号刚登录：把权限、自启动和一次真实签到走完再进首页
+            ReadyScreen(
+                context = context,
+                store = accountStore,
+                resumeTick = resumeTick,
+                preview = previewReady,
+                onDone = { autoSign ->
+                    if (!previewReady) {
+                        if (autoSign) {
+                            store.setScheduled(true)
+                        } else {
+                            store.setScheduled(false)
+                            Scheduler.cancelAll(context)
+                        }
+                        store.markOnboardingDone()
+                        store.markPermissionHelpSeen()
+                    }
+                    readyActive = false
+                    showReady = false
+                },
             )
         } else {
             key(activeSlot) {
