@@ -70,16 +70,58 @@ class CheckInService : Service() {
         // 同一实例重复收到 start 时，不要用「准备中」覆盖正在跑的那次进度。
         startForeground(SERVICE_ID, Notifications.serviceNotification(this, accountLabel, RunState.stage.value.ifEmpty { "准备中…" }))
         val force = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
-        // 多个账号串行：另一个账号正在跑时，把这个账号推迟 2–5 分钟再来，
-        // 既不打断别人，也不像直接 return 那样把今天的任务静默丢掉。
+        // 多个账号串行：已经有任务在跑、或别的账号占着锁，就把这次排进等待队列，
+        // 等前一个跑完再接上——既不打断别人，也不像直接 return 那样把今天的任务静默丢掉。
         if (job?.isActive == true || !RunLock.tryAcquire(ref)) {
             defer(ref)
             return START_NOT_STICKY
         }
         // 触发时刻就是本次任务的归属时刻：23:58 排的任务跨到 00:02 结束，
         // 记录、已跑标记、增量合并都要算回 23:58 那一天，不能全按结束时的时间算
-        job = scope.launch { runDaily(ref, force, System.currentTimeMillis()) }
+        job = scope.launch {
+            runDaily(ref, force, System.currentTimeMillis())
+            // 队列里还有就接着跑完，不要等下一个闹钟
+            drainQueue()
+        }
         return START_NOT_STICKY
+    }
+
+    /**
+     * 把队列里剩下的账号依次跑完。
+     *
+     * 必须在同一个协程里接着跑：另起服务会撞上「本实例的 job 还活着」的判断，
+     * 下一个账号又会被推回队列，转不出去了。
+     */
+    private suspend fun drainQueue() {
+        while (true) {
+            val next = RunLock.pollNext() ?: return
+            // 锁可能刚被别人抢走（用户手动点了一次执行）：抢不到就放回队列，
+            // 等下一个闹钟再试，不能把这个账号丢掉。
+            if (!RunLock.tryAcquire(next)) {
+                RunLock.enqueue(next)
+                return
+            }
+            // 队首那个「过一会儿再问一次锁空没空」的短闹钟要清掉，不然会再触发一次
+            Scheduler.cancelRunAlarm(this, next)
+            AppLog.info(this, "run", "接续等待队列 账号=${next.id}")
+            try {
+                runDaily(next, force = false, runDay = System.currentTimeMillis())
+            } catch (e: CancellationException) {
+                // 服务被回收：队列里剩下的账号不能跟着消失，
+                // 各自排一个短闹钟，等下次被叫醒时重新排队。
+                requeueRest()
+                throw e
+            }
+        }
+    }
+
+    /** 把队列里剩下的账号各自排一个短闹钟，等下次被叫醒时重新排队。 */
+    private fun requeueRest() {
+        while (true) {
+            val ref = RunLock.pollNext() ?: return
+            val at = System.currentTimeMillis() + Random.nextLong(60_000L, 120_000L)
+            Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.DEFERRED)
+        }
     }
 
     /** 从 Intent 里读账号：新版带「平台:槽位」，旧闹钟只有槽位，落到小黑盒。 */
@@ -102,10 +144,14 @@ class CheckInService : Service() {
             ?: ref.platform.label
     }
 
-    /** 另一个账号占用执行锁：把本账号的闹钟往后挪，等那边跑完再试。 */
+    /** 另一个账号占用执行锁：把本账号排进等待队列，等前一个跑完就接上。 */
     private fun defer(ref: AccountRef) {
-        val at = System.currentTimeMillis() + Random.nextLong(120_000L, 300_000L)
-        if (Scheduler.schedule(this, at, ref)) AccountRegistry.setNextTrigger(this, ref, at)
+        val queued = RunLock.enqueue(ref)
+        // 队列只在进程内：进程被杀就丢了，靠这个短闹钟把它叫醒。
+        // 不是闹钟，而是「过一会儿再问一次锁空没空」。
+        val at = System.currentTimeMillis() + Random.nextLong(60_000L, 120_000L)
+        Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.DEFERRED)
+        AppLog.info(this, "run", "账号=${ref.id} 排进等待队列 新排=$queued 队列长度=${RunLock.waitingCount()}")
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -412,8 +458,7 @@ class CheckInService : Service() {
             }
             retry && takeRetry(ref) -> {
                 val at = System.currentTimeMillis() + Random.nextLong(600_000L, 1_500_000L)
-                val ok = Scheduler.schedule(this, at, ref)
-                AccountRegistry.setNextTrigger(this, ref, if (ok) at else 0L)
+                Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.RETRY)
             }
             else -> Scheduler.scheduleNext(this, ref, skipToday = skipToday)
         }

@@ -583,6 +583,13 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
     fun setNextTrigger(ms: Long) = prefs.edit().putLong(key(KEY_NEXT_TRIGGER), ms).apply()
 
+    /** 下次执行是哪种排班；见 [NextKind]。 */
+    fun nextKind(): String = NextKind.normalize(prefs.getString(key(KEY_NEXT_KIND), NextKind.NONE))
+
+    fun setNextKind(kind: String) = prefs.edit()
+        .putString(key(KEY_NEXT_KIND), NextKind.normalize(kind))
+        .apply()
+
     /** 今天是否已经跑过（成功或确认无需再跑）。用于避免同一天排第二次、以及在窗口过期时补跑。 */
     fun ranToday(day: Int = todayKey()): Boolean = prefs.getInt(key(KEY_LAST_RUN_DAY), 0) == day
 
@@ -681,6 +688,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_WECOM_WEBHOOK = "wecom_webhook"
         private const val KEY_WECOM_ENABLED = "wecom_enabled"
         internal const val KEY_NEXT_TRIGGER = "next_trigger"
+        internal const val KEY_NEXT_KIND = "next_kind"
         internal const val KEY_LEGACY_ALARMS = "legacy_alarms_cleared_v2"
         private const val KEY_LAST_RUN_DAY = "last_run_day"
         private const val KEY_RETRY_DAY = "retry_day"
@@ -751,7 +759,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
             KEY_HEYBOX_ID, KEY_PKEY, KEY_DEVICE_ID, KEY_TOKEN, KEY_EXPIRED, KEY_PAUSED,
             KEY_LAST_RESULT, KEY_LAST_STAGE,
             KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
-            KEY_NEXT_TRIGGER, KEY_LAST_RUN_DAY,
+            KEY_NEXT_TRIGGER, KEY_NEXT_KIND, KEY_LAST_RUN_DAY,
             KEY_RETRY_DAY, KEY_RETRY_COUNT,
             KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT,
         ) + SHARE_TASK_IDS.map { shareTaskKey(it) }

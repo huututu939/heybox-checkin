@@ -56,6 +56,7 @@ object Widgets {
                 expired = entry.expired,
                 paused = entry.paused,
                 nextAt = AccountRegistry.nextTrigger(context, entry.ref),
+                nextKind = AccountRegistry.nextKind(context, entry.ref),
             )
         }
         return describeBoard(accounts, SessionStore(context).scheduledEnabled(), now)

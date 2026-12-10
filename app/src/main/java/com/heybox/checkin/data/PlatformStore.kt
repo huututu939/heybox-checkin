@@ -174,6 +174,14 @@ internal class PlatformStore(context: Context) {
     fun setNextTrigger(ref: AccountRef, ms: Long) =
         prefs.edit().putLong(key(ref, KEY_NEXT_TRIGGER), ms).apply()
 
+    /** 下次执行是哪种排班；见 [NextKind]。 */
+    fun nextKind(ref: AccountRef): String =
+        NextKind.normalize(prefs.getString(key(ref, KEY_NEXT_KIND), NextKind.NONE))
+
+    fun setNextKind(ref: AccountRef, kind: String) = prefs.edit()
+        .putString(key(ref, KEY_NEXT_KIND), NextKind.normalize(kind))
+        .apply()
+
     fun ranToday(ref: AccountRef, day: Int = todayKey()): Boolean =
         prefs.getInt(key(ref, KEY_LAST_RUN_DAY), 0) == day
 
@@ -352,6 +360,7 @@ internal class PlatformStore(context: Context) {
         const val KEY_RUN_HISTORY = "run_history"
         const val KEY_RUN_HISTORY_BROKEN = "run_history_broken"
         const val KEY_NEXT_TRIGGER = "next_trigger"
+        const val KEY_NEXT_KIND = "next_kind"
         const val KEY_LAST_RUN_DAY = "last_run_day"
         const val KEY_RETRY_DAY = "retry_day"
         const val KEY_RETRY_COUNT = "retry_count"
@@ -363,7 +372,7 @@ internal class PlatformStore(context: Context) {
             KEY_COOKIE, KEY_DISPLAY_NAME, KEY_EXPIRED, KEY_PAUSED,
             KEY_LAST_RESULT, KEY_OPTIONS,
             KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
-            KEY_NEXT_TRIGGER, KEY_LAST_RUN_DAY,
+            KEY_NEXT_TRIGGER, KEY_NEXT_KIND, KEY_LAST_RUN_DAY,
             KEY_RETRY_DAY, KEY_RETRY_COUNT,
             KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT,
         )

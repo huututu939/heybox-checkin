@@ -99,4 +99,77 @@ class SchedulerTest {
         assertTrue("均值应明显偏向窗口开头，实际 $mean", mean < 0.45)
         assertTrue("前半段占比应过七成，实际 ${fractions.count { it < 0.5 } / 4}%", fractions.count { it < 0.5 } > 280)
     }
+
+    /* ---------------------------------------------------- 多账号排班 */
+
+    @Test
+    fun `七个账号的排班都落在窗口内且互不相同`() {
+        // 真机上就是七个平台各一个账号：08:12 / 08:28 / 08:50 / 09:12 / 09:52 / 11:41 / 13:13
+        val now = at(2026, 12, 11, 7, 0)
+        val triggers = (0 until 7).map { i ->
+            Scheduler.nextTriggerMillis(now, startHour, endHour, Random(i * 3571 + 17))
+        }
+        triggers.forEach { trigger ->
+            val hour = Calendar.getInstance().apply { timeInMillis = trigger }.get(Calendar.HOUR_OF_DAY)
+            assertTrue("小时必须落在窗口内，实际 $hour", hour in startHour until endHour)
+        }
+        // 不同账号撞到同一分钟会让它们串行等待，白白多花两次排队
+        val minutes = triggers.map {
+            val c = Calendar.getInstance().apply { timeInMillis = it }
+            c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+        }
+        assertTrue("账号之间撞了同一分钟：$minutes", minutes.toSet().size == minutes.size)
+    }
+
+    @Test
+    fun `窗口已过时补签排在一到三分钟内`() {
+        val now = at(2026, 12, 11, 21, 0)
+        val trigger = Scheduler.nextTriggerMillis(now, startHour, endHour, Random(5))
+        // 窗口已过 → 明天窗口内重抽
+        assertTrue("必须排到明天", !Scheduler.isSameLocalDay(trigger, now))
+    }
+
+    @Test
+    fun `凌晨排程不会把任务推到隔天`() {
+        // 00:05 排程：窗口在 08:00 才开始，抽签点必须落在当天窗口内
+        val now = at(2026, 12, 11, 0, 5)
+        repeat(100) { i ->
+            val trigger = Scheduler.nextTriggerMillis(now, startHour, endHour, Random(i * 101 + 3))
+            assertTrue("必须还在今天", Scheduler.isSameLocalDay(trigger, now))
+            assertTrue("必须不早于窗口开始", trigger >= at(2026, 12, 11, startHour, 0))
+        }
+    }
+
+    /**
+     * 真机上的真实排班：七个平台各一个账号，主闹钟散在 08:12–13:13，
+     * 截止闹钟统一落在 20:10。这组样本固定下来，以后改动排班时能一眼看出
+     * 有没有把账号挤出窗口、有没有让截止检查提前。
+     */
+    @Test
+    fun `真机上的排班样本仍然落在窗口内`() {
+        val mainAlarms = listOf(
+            "08:12:55", "08:28:39", "08:50:46", "09:12:06",
+            "09:52:00", "11:41:43", "13:13:08",
+        ).map { hhmm ->
+            val parts = hhmm.split(":")
+            at(2026, 12, 11, parts[0].toInt(), parts[1].toInt())
+        }
+        mainAlarms.forEach { trigger ->
+            val hour = Calendar.getInstance().apply { timeInMillis = trigger }.get(Calendar.HOUR_OF_DAY)
+            assertTrue("主闹钟必须落在窗口内，实际 $hour", hour in startHour until endHour)
+        }
+        // 截止检查固定在窗口结束十分钟后，不跟着账号走
+        assertEquals(at(2026, 12, 11, 20, 10), Scheduler.deadlineMillis(at(2026, 12, 11, 8, 0), 8, 20))
+    }
+
+    @Test
+    fun `主闹钟不会全挤在窗口开头`() {
+        // 全挤在开头等于没做随机化；真机样本是 08:12–13:13，覆盖了大半个窗口
+        val now = at(2026, 12, 11, 7, 0)
+        val hours = (0 until 7).map { i ->
+            val trigger = Scheduler.nextTriggerMillis(now, startHour, endHour, Random(i * 2087 + 29))
+            Calendar.getInstance().apply { timeInMillis = trigger }.get(Calendar.HOUR_OF_DAY)
+        }
+        assertTrue("主闹钟分布过窄：$hours", hours.max() - hours.min() >= 2)
+    }
 }

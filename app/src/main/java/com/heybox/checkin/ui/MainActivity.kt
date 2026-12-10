@@ -499,6 +499,14 @@ private fun App(
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         debuggable && activity?.intent?.getBooleanExtra("preview_home", false) == true
     }
+    // 设计走查用：`--es preview_tab settings` 直接落在设置页，不用点。
+    val previewTab = remember {
+        val activity = context as? ComponentActivity
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        if (!debuggable) null
+        else activity?.intent?.getStringExtra("preview_tab")
+            ?.let { raw -> HomeTab.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } }
+    }
     val previewConfig = remember {
         HeyboxConfig(
             session = SessionInfo(heyboxId = "100000001", pkey = "", deviceId = ""),
@@ -667,6 +675,7 @@ private fun App(
                 previewHistory = if (previewHome) previewHistory else null,
                 previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
                 previewInbox = previewInboxData,
+                previewTab = previewTab,
                 onAppearanceChange = onAppearanceChange,
                 onAccountsChanged = {
                     accounts = AccountRegistry.all(context)

@@ -38,6 +38,16 @@ object Scheduler {
     private const val DEADLINE_GRACE_MS = 10 * 60_000L
 
     /**
+     * 迟到容差：窗口结束后还允许补签多久。
+     *
+     * 失败重试间隔 10–25 分钟、预算两次，最坏能拖到窗口结束后一小时；
+     * 再加上看门狗的补签判定没有上界，账号会被推到深夜才跑完——
+     * 用户设的「08:00–20:00 执行时段」就形同虚设。两小时足够覆盖
+     * 网络恢复、重试预算耗尽这些常见情况，又不会在半夜跑。
+     */
+    const val LATE_GRACE_MS = 2 * 3600_000L
+
+    /**
      * 关键规则：只在「今天窗口里还没过去的剩余时间」里随机，绝不因为随机点比当前时间早
      * 就把任务推到明天（那会静默漏掉今天）。今天窗口已过才落到明天。
      */
@@ -109,22 +119,30 @@ object Scheduler {
             cancel(context, ref)
             // 清掉旧的 next_trigger：暂停期间界面别再显示一个不会执行的「下次」
             com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, 0L)
+            com.heybox.checkin.data.AccountRegistry.setNextKind(
+                context,
+                ref,
+                com.heybox.checkin.data.NextKind.NONE,
+            )
             AppLog.info(context, "schedule", "账号=${ref.id} 已暂停，不排程")
             return 0L
         }
 
         var at = nextTriggerMillis(now, start, end, bias = bias)
         val sameDay = isSameLocalDay(at, now)
+        // 窗口已过、今天还没跑时排的那次是补签，不是正常窗口里的随机点：
+        // 界面上要能看出来这是补救，不是按计划跑。
+        var kind = com.heybox.checkin.data.NextKind.MAIN
         if (skipToday || com.heybox.checkin.data.AccountRegistry.ranToday(context, ref)) {
             if (sameDay) at = nextTriggerMillis(todayWindowEnd(now, start, end), start, end, bias = bias)
         } else if (!sameDay && catchUp) {
             // 今天还没跑，但今天的随机窗口已经过完 → 补一次，1–3 分钟后执行
             at = now + 60_000L + Random.nextLong(0, 120_000L)
+            kind = com.heybox.checkin.data.NextKind.CATCHUP
         }
 
-        val ok = schedule(context, at, ref)
         // 闹钟排不上（极少数 ROM 同时拒绝精确与兜底闹钟）时不要谎报「已排定」。
-        com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, if (ok) at else 0L)
+        val ok = scheduleWithKind(context, at, ref, kind)
         armDeadline(context, ref)
         Watchdog.schedule(context)
         AppLog.info(
@@ -133,6 +151,28 @@ object Scheduler {
             "账号=${ref.id} 下次=${if (ok) at else 0} 跳过今天=$skipToday 窗口=$start-$end",
         )
         return if (ok) at else 0L
+    }
+
+    /**
+     * 落一个闹钟，并记下它是哪种排班。
+     *
+     * 界面靠这个区分「窗口里的随机点」「失败重试」「补签」；只存时间戳的话
+     * 用户看到的是一个未来时间，却不知道它到底会不会真的跑。
+     */
+    fun scheduleWithKind(
+        context: Context,
+        atMillis: Long,
+        ref: AccountRef,
+        kind: String,
+    ): Boolean {
+        val ok = schedule(context, atMillis, ref)
+        com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, if (ok) atMillis else 0L)
+        com.heybox.checkin.data.AccountRegistry.setNextKind(
+            context,
+            ref,
+            if (ok) kind else com.heybox.checkin.data.NextKind.NONE,
+        )
+        return ok
     }
 
     /**
@@ -160,6 +200,19 @@ object Scheduler {
         if (at <= now) at += DAY_MS
         return at
     }
+
+    /**
+     * 允许补签的最晚时刻：今天的窗口结束 + 迟到容差。
+     *
+     * 与 [deadlineMillis] 分工不同：那个是「窗口内的最后一次补签检查点」，
+     * 这个是「再晚就不补了」的上界——超过它账号就留到明天，不再在深夜跑。
+     */
+    internal fun lateDeadlineMillis(
+        now: Long,
+        startHour: Int,
+        endHour: Int,
+        graceMs: Long = LATE_GRACE_MS,
+    ): Long = todayWindowEnd(now, startHour, endHour) + graceMs
 
     fun schedule(
         context: Context,
@@ -195,6 +248,15 @@ object Scheduler {
     ): Boolean {
         val ok = schedule(context, atMillis, ref)
         com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, if (ok) atMillis else 0L)
+        // 种类不变：rearm 只是把同一个闹钟重新落一次，不是换了一种排班。
+        // 闹钟排不上时把种类清掉，界面才不会说「失败重试」却其实没排上。
+        if (!ok) {
+            com.heybox.checkin.data.AccountRegistry.setNextKind(
+                context,
+                ref,
+                com.heybox.checkin.data.NextKind.NONE,
+            )
+        }
         armDeadline(context, ref)
         Watchdog.schedule(context)
         return ok
@@ -234,6 +296,25 @@ object Scheduler {
         manager.cancel(pendingIntent(context, ref))
         manager.cancel(deadlinePendingIntent(context, ref))
         com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, 0L)
+        com.heybox.checkin.data.AccountRegistry.setNextKind(
+            context,
+            ref,
+            com.heybox.checkin.data.NextKind.NONE,
+        )
+    }
+
+    /**
+     * 只取消这个账号的主闹钟，保留 next_trigger 与种类。
+     *
+     * 排队交接时要用：队首账号马上要跑，它那个「过一会儿再问一次锁空没空」
+     * 的短闹钟还挂着，不清会再触发一次，白跑一遍。
+     */
+    fun cancelRunAlarm(
+        context: Context,
+        ref: AccountRef = currentRef(context),
+    ) {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        manager.cancel(pendingIntent(context, ref))
     }
 
     /** 关闭自动签到或清除全部账号时，把所有账号的闹钟都取消。 */

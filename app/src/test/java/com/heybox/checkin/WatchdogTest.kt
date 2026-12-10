@@ -102,12 +102,14 @@ class WatchdogTest {
         now: Long,
         network: Boolean = true,
         pendingRetry: Boolean = false,
+        lateDeadline: Long = at(2026, 11, 27, 22),
     ) = Watchdog.shouldLateRetry(
         now = now,
         record = record,
         windowEnd = at(2026, 11, 27, 20),
         hasNetwork = network,
         pendingRetry = pendingRetry,
+        lateDeadline = lateDeadline,
     )
 
     @Test
@@ -170,5 +172,70 @@ class WatchdogTest {
     fun `没有记录时走正常补签分支`() {
         val now = at(2026, 11, 27, 20, 30)
         assertFalse(late(null, now))
+    }
+
+    /* ------------------------------------------------------ 迟到容差 */
+
+    @Test
+    fun `窗口结束两小时内仍可当晚补签`() {
+        val now = at(2026, 11, 27, 21, 30)
+        assertTrue(late(failed(at(2026, 11, 27, 14), FailureKind.NETWORK), now))
+    }
+
+    @Test
+    fun `超过迟到容差就不再补签`() {
+        // 22:00 是窗口结束 + 两小时的容差上界；21:38 那种深夜执行要从这里掐掉
+        val now = at(2026, 11, 27, 22, 30)
+        assertFalse(late(failed(at(2026, 11, 27, 14), FailureKind.NETWORK), now))
+    }
+
+    @Test
+    fun `迟到容差上界按窗口结束加两小时算`() {
+        val now = at(2026, 11, 27, 10)
+        assertEquals(
+            at(2026, 11, 27, 22),
+            Scheduler.lateDeadlineMillis(now, 8, 20),
+        )
+    }
+
+    @Test
+    fun `容差上界随窗口结束时间平移`() {
+        val now = at(2026, 11, 27, 10)
+        // 窗口 08:00–12:00，容差到 14:00
+        assertEquals(at(2026, 11, 27, 14), Scheduler.lateDeadlineMillis(now, 8, 12))
+    }
+
+    /* ------------------------------------------------------ 忙时防抖 */
+
+    @Test
+    fun `有账号在跑时不判定补签`() {
+        assertEquals(
+            Watchdog.Decision.NONE,
+            Watchdog.decide(anyBusy = true, shouldRun = true, shouldLateRetry = true),
+        )
+    }
+
+    @Test
+    fun `都没跑且该补时判定补签`() {
+        assertEquals(
+            Watchdog.Decision.CATCH_UP,
+            Watchdog.decide(anyBusy = false, shouldRun = true, shouldLateRetry = false),
+        )
+    }
+
+    @Test
+    fun `该晚补时判定晚补`() {
+        assertEquals(
+            Watchdog.Decision.LATE_RETRY,
+            Watchdog.decide(anyBusy = false, shouldRun = false, shouldLateRetry = true),
+        )
+    }
+
+    @Test
+    fun `不该补也不该晚补时什么都不做`() {
+        assertEquals(
+            Watchdog.Decision.NONE,
+            Watchdog.decide(anyBusy = false, shouldRun = false, shouldLateRetry = false),
+        )
     }
 }

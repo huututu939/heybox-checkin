@@ -76,6 +76,8 @@ internal data class AutoPlan(
     val endHour: Int,
     /** 当前账号被单独暂停：定时开着也不会执行。 */
     val paused: Boolean = false,
+    /** 下次执行是哪种排班；见 [com.heybox.checkin.data.NextKind]。 */
+    val nextKind: String = com.heybox.checkin.data.NextKind.NONE,
 )
 
 internal data class Permissions(val notify: Boolean, val battery: Boolean, val exactAlarm: Boolean) {
@@ -99,6 +101,8 @@ internal fun HomeScreen(
     previewHistory: List<RunRecord>? = null,
     previewUpdate: UpdateInfo? = null,
     previewInbox: List<InboxMessage>? = null,
+    /** 走查用：直接落在指定页签，不点也能看。 */
+    previewTab: HomeTab? = null,
     onAppearanceChange: (String) -> Unit,
     onAccountsChanged: () -> Unit,
     onAddPlatform: (Platform) -> Unit,
@@ -108,7 +112,7 @@ internal fun HomeScreen(
     onReloginAccount: (AccountRef) -> Unit,
     onLogoutAccount: (AccountRef) -> Unit,
 ) {
-    var tab by remember { mutableStateOf(HomeTab.Today) }
+    var tab by remember { mutableStateOf(previewTab ?: HomeTab.Today) }
     var detailRef by remember { mutableStateOf<AccountRef?>(null) }
     var showInbox by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -125,13 +129,19 @@ internal fun HomeScreen(
     var error by remember { mutableStateOf<String?>(null) }
 
     var plan by remember {
+        val initial = if (previewHistory != null) {
+            previewNextRun() to com.heybox.checkin.data.NextKind.MAIN
+        } else {
+            earliestNext(context, accounts)
+        }
         mutableStateOf(
             AutoPlan(
                 scheduled = previewHistory != null || store.scheduledEnabled(),
-                nextAt = if (previewHistory != null) previewNextRun() else earliestNextTrigger(context, accounts),
+                nextAt = initial.first,
                 startHour = store.windowStart(),
                 endHour = store.windowEnd(),
                 paused = false,
+                nextKind = initial.second,
             ),
         )
     }
@@ -263,12 +273,12 @@ internal fun HomeScreen(
     val settingsScroll = rememberScrollState()
 
     /** 自动签到开关 / 窗口变更影响所有账号，逐个重排。 */
-    fun scheduleAll(): Long {
-        if (previewHistory != null) return plan.nextAt
+    fun scheduleAll(): Pair<Long, String> {
+        if (previewHistory != null) return plan.nextAt to plan.nextKind
         val list = AccountRegistry.all(context)
         list.forEach { entry -> Scheduler.scheduleNext(context, entry.ref) }
         // 界面上要显示所有账号里最早的一次，而不是 detailRef 对应账号的时间
-        return earliestNextTrigger(context, list)
+        return earliestNext(context, list)
     }
 
     LaunchedEffect(Unit) {
@@ -537,11 +547,14 @@ internal fun HomeScreen(
                 windowBias = cfg.windowBias
                 enabledShares = store.enabledShares()
                 onAppearanceChange(cfg.appearance)
+                // scheduleAll 会重排所有账号，只能调一次
+                val next = if (cfg.scheduled) scheduleAll() else (0L to com.heybox.checkin.data.NextKind.NONE)
                 plan = plan.copy(
                     scheduled = cfg.scheduled,
                     startHour = cfg.startHour,
                     endHour = cfg.endHour,
-                    nextAt = if (cfg.scheduled) scheduleAll() else 0L,
+                    nextAt = next.first,
+                    nextKind = next.second,
                 )
             },
             onHistoryChanged = { onAccountsChanged() },
@@ -569,23 +582,27 @@ internal fun HomeScreen(
                 }
             }
         }
+        val next = if (scheduledNow) earliestNext(context, accounts) else (0L to com.heybox.checkin.data.NextKind.NONE)
         plan = AutoPlan(
             scheduled = scheduledNow,
-            nextAt = if (scheduledNow) earliestNextTrigger(context, accounts) else 0L,
+            nextAt = next.first,
             startHour = store.windowStart(),
             endHour = store.windowEnd(),
             paused = pausedNow,
+            nextKind = next.second,
         )
         Widgets.refresh(context)
     }
     LaunchedEffect(running) {
         if (previewHistory != null) return@LaunchedEffect
         if (running) return@LaunchedEffect
+        val next = earliestNext(context, accounts)
         plan = plan.copy(
             scheduled = store.scheduledEnabled(),
-            nextAt = earliestNextTrigger(context, accounts),
+            nextAt = next.first,
             startHour = store.windowStart(),
             endHour = store.windowEnd(),
+            nextKind = next.second,
         )
         Widgets.refresh(context)
     }
@@ -709,29 +726,35 @@ internal fun HomeScreen(
                     scroll = settingsScroll,
                     onToggleScheduled = { enabled ->
                         store.setScheduled(enabled)
+                        val next = if (enabled) {
+                            scheduleAll()
+                        } else {
+                            Scheduler.cancelAll(context)
+                            0L to com.heybox.checkin.data.NextKind.NONE
+                        }
                         plan = plan.copy(
                             scheduled = enabled,
-                            nextAt = if (enabled) {
-                                scheduleAll()
-                            } else {
-                                Scheduler.cancelAll(context)
-                                0L
-                            },
+                            nextAt = next.first,
+                            nextKind = next.second,
                         )
                     },
                     onWindow = { newStart, newEnd ->
                         store.setWindow(newStart, newEnd)
+                        val next = if (plan.scheduled) scheduleAll() else (plan.nextAt to plan.nextKind)
                         plan = plan.copy(
                             startHour = newStart,
                             endHour = newEnd,
-                            nextAt = if (plan.scheduled) scheduleAll() else plan.nextAt,
+                            nextAt = next.first,
+                            nextKind = next.second,
                         )
                     },
                     onWindowBias = { style ->
                         store.setWindowBias(style)
                         windowBias = style
+                        val next = if (plan.scheduled) scheduleAll() else (plan.nextAt to plan.nextKind)
                         plan = plan.copy(
-                            nextAt = if (plan.scheduled) scheduleAll() else plan.nextAt,
+                            nextAt = next.first,
+                            nextKind = next.second,
                         )
                     },
                     onToggleHideRecent = { enabled ->
@@ -894,14 +917,25 @@ private fun previewStates(accounts: List<AccountEntry>): Map<AccountRef, Account
         }
     }
 
-/** 所有账号里最早的一个下次触发时间，用于看板/设置页展示。 */
+/**
+ * 所有账号里最早的一个下次触发，连同它是哪种排班。
+ *
+ * 种类要跟着账号走：不同账号可能一个在排队、一个在重试，
+ * 只看时间说不出「下次会发生什么」。
+ */
 internal fun earliestNextTrigger(context: Context, accounts: List<AccountEntry>): Long =
+    earliestNext(context, accounts).first
+
+/** 最早的下次触发与它的排班种类。 */
+internal fun earliestNext(context: Context, accounts: List<AccountEntry>): Pair<Long, String> =
     accounts
         // 暂停、过期、没凭据的账号不会执行，别把它们的旧时间算进「下次」
         .filter { it.hasCredentials && !it.paused && !it.expired }
-        .map { AccountRegistry.nextTrigger(context, it.ref) }
-        .filter { it > 0L }
-        .minOrNull() ?: 0L
+        .map { AccountRegistry.nextTrigger(context, it.ref) to it.ref }
+        .filter { it.first > 0L }
+        .minByOrNull { it.first }
+        ?.let { (at, ref) -> at to AccountRegistry.nextKind(context, ref) }
+        ?: (0L to com.heybox.checkin.data.NextKind.NONE)
 
 internal fun accountState(context: Context, entry: AccountEntry): AccountCardState {
     val ref = entry.ref

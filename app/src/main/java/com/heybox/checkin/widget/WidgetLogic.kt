@@ -128,6 +128,8 @@ internal data class WidgetAccount(
     val expired: Boolean,
     val paused: Boolean,
     val nextAt: Long,
+    /** 下次执行是哪种排班；见 [com.heybox.checkin.data.NextKind]。 */
+    val nextKind: String = com.heybox.checkin.data.NextKind.NONE,
 )
 
 /** 多平台小组件的展示数据。 */
@@ -160,7 +162,11 @@ internal fun describeBoard(
     val done = active.count { it.signed }
     val failed = active.count { it.failed && !it.signed }
     val pendingCount = (total - done).coerceAtLeast(0)
-    val nextAt = active.map { it.nextAt }.filter { it > 0L }.minOrNull() ?: 0L
+    // 最早的那次要连着它的排班种类一起取：不同账号可能一个在排队、一个在重试，
+    // 只看时间说不出「下次会发生什么」。
+    val earliest = active.filter { it.nextAt > 0L }.minByOrNull { it.nextAt }
+    val nextAt = earliest?.nextAt ?: 0L
+    val nextKind = earliest?.nextKind ?: com.heybox.checkin.data.NextKind.NONE
     val pending = active.filter { !it.signed }
     val runRefId = if (pending.size == 1) pending.first().refId else null
 
@@ -177,7 +183,10 @@ internal fun describeBoard(
         total == 0 -> "打开 App 添加平台"
         !scheduled -> "定时未开启"
         nextAt <= 0L -> "尚未排定"
-        else -> "下次 ${shortTime(nextAt, now)}"
+        // 闹钟多半被系统清掉了，实话说清楚
+        com.heybox.checkin.data.NextKindText.isExpired(nextAt, now) -> "闹钟已过期 · 打开 App 重排"
+        else -> "下次 ${shortTime(nextAt, now)} · " +
+            com.heybox.checkin.data.NextKindText.describe(nextKind)
     }
     val badge = when {
         needsLogin > 0 -> "待登录"

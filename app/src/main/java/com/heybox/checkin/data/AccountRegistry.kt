@@ -138,6 +138,17 @@ object AccountRegistry {
         else -> PlatformStore(context).setNextTrigger(ref, ms)
     }
 
+    /** 下次执行是哪种排班；见 [NextKind]。界面靠它区分主闹钟 / 重试 / 补签。 */
+    fun nextKind(context: Context, ref: AccountRef): String = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).nextKind()
+        else -> PlatformStore(context).nextKind(ref)
+    }
+
+    fun setNextKind(context: Context, ref: AccountRef, kind: String) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).setNextKind(kind)
+        else -> PlatformStore(context).setNextKind(ref, kind)
+    }
+
     fun paused(context: Context, ref: AccountRef): Boolean = when (ref.platform) {
         Platform.HEYBOX -> SessionStore(context, ref.slot).paused()
         else -> PlatformStore(context).paused(ref)

@@ -83,6 +83,8 @@ object Watchdog {
      *
      * @param pendingRetry 今天还有重试闹钟没到点。此时必须等它先跑：否则截止检查会在
      * 同一晚叠出第二次请求，正是常规重试预算想避免的事。
+     * @param lateDeadline 允许补签的最晚时刻（窗口结束 + 迟到容差）。超过它就留到明天，
+     * 不能让账号在深夜才跑完——用户设的执行时段必须真的算数。
      */
     fun shouldLateRetry(
         now: Long,
@@ -90,10 +92,12 @@ object Watchdog {
         windowEnd: Long,
         hasNetwork: Boolean,
         pendingRetry: Boolean = false,
+        lateDeadline: Long = Long.MAX_VALUE,
     ): Boolean {
         if (record == null || record.signed || !record.executed) return false
         if (!Scheduler.isSameLocalDay(record.at, now)) return false
         if (now < windowEnd) return false
+        if (now > lateDeadline) return false
         if (!hasNetwork) return false
         if (pendingRetry) return false
         return FailureKind.from(record.errorKind) in LATE_RETRY_KINDS
@@ -105,9 +109,15 @@ object Watchdog {
         ref: AccountRef = Scheduler.currentRef(context),
         now: Long = System.currentTimeMillis(),
     ): Boolean = when (decide(context, ref, now)) {
-        Decision.CATCH_UP -> start(context, ref)
+        Decision.CATCH_UP -> {
+            AccountRegistry.setNextKind(context, ref, com.heybox.checkin.data.NextKind.CATCHUP)
+            start(context, ref)
+        }
         // 预算先扣再起服务：起服务失败也不该在下一个 4 小时窗口再打一次
-        Decision.LATE_RETRY -> if (takeLateRetry(context, ref)) start(context, ref) else false
+        Decision.LATE_RETRY -> if (takeLateRetry(context, ref)) {
+            AccountRegistry.setNextKind(context, ref, com.heybox.checkin.data.NextKind.CATCHUP)
+            start(context, ref)
+        } else false
         Decision.NONE -> false
     }
 
@@ -121,6 +131,8 @@ object Watchdog {
                     if (!takeLateRetry(context, ref)) return@forEach
                     // rearm 会把截止闹钟与看门狗一起补挂，幂等
                     Scheduler.rearm(context, now + 60_000L, ref)
+                    // 这次是当晚补签，界面上要能看出来不是正常窗口
+                    AccountRegistry.setNextKind(context, ref, com.heybox.checkin.data.NextKind.CATCHUP)
                 }
                 Decision.NONE -> Unit
             }
@@ -128,17 +140,35 @@ object Watchdog {
     }
 
     /** 看门狗该做什么：正常补签 / 当晚补签 / 什么都不做。 */
-    private enum class Decision { NONE, CATCH_UP, LATE_RETRY }
+    internal enum class Decision { NONE, CATCH_UP, LATE_RETRY }
+
+    /**
+     * 判定看门狗要不要动手，纯函数方便单测。
+     *
+     * 有任何账号正在执行时一律不动手：补签起的服务会被执行锁挡下来，
+     * 白白消耗一次排队机会，还可能把「正在跑」这个账号的阶段提示刷掉。
+     * 下个周期或截止闹钟会重新判定，漏掉一次不影响。
+     */
+    internal fun decide(
+        anyBusy: Boolean,
+        shouldRun: Boolean,
+        shouldLateRetry: Boolean,
+    ): Decision = when {
+        anyBusy -> Decision.NONE
+        shouldRun -> Decision.CATCH_UP
+        shouldLateRetry -> Decision.LATE_RETRY
+        else -> Decision.NONE
+    }
 
     private fun decide(context: Context, ref: AccountRef, now: Long): Decision {
-        // 这个账号自己正在跑：跑完会自己排下一次；此刻再补只会白扣预算。
-        // 另一个账号在跑时照常判断，交给服务去推迟。
-        if (RunLock.isBusy(ref)) return Decision.NONE
-        return when {
-            shouldRun(context, ref, now) -> Decision.CATCH_UP
-            shouldLateRetry(context, ref, now) -> Decision.LATE_RETRY
-            else -> Decision.NONE
-        }
+        // 有账号正在跑（包括这个账号自己）：跑完会自己排下一次，
+        // 此刻再补只会白扣预算。别的账号在跑时同样要等。
+        val decision = decide(
+            anyBusy = RunLock.isBusy(),
+            shouldRun = shouldRun(context, ref, now),
+            shouldLateRetry = shouldLateRetry(context, ref, now),
+        )
+        return decision
     }
 
     private fun start(context: Context, ref: AccountRef): Boolean = runCatching {
@@ -184,6 +214,7 @@ object Watchdog {
             windowEnd = Scheduler.todayWindowEnd(now, store.windowStart(), store.windowEnd()),
             hasNetwork = hasNetwork(context),
             pendingRetry = next > now && Scheduler.isSameLocalDay(next, now),
+            lateDeadline = Scheduler.lateDeadlineMillis(now, store.windowStart(), store.windowEnd()),
         )
     }
 

@@ -62,6 +62,10 @@ class CheckInReceiver : BroadcastReceiver() {
                     val at = System.currentTimeMillis() + 10 * 60_000L
                     val ok = Scheduler.schedule(context, at, ref)
                     store.setNextTrigger(if (ok) at else 0L)
+                    store.setNextKind(
+                        if (ok) com.heybox.checkin.data.NextKind.RETRY
+                        else com.heybox.checkin.data.NextKind.NONE,
+                    )
                 }
             } else {
                 // 平台账号同样要重排，否则 next_trigger 停在过期时间，当天不会再试
@@ -71,9 +75,7 @@ class CheckInReceiver : BroadcastReceiver() {
                 if (used < com.heybox.checkin.data.SessionStore.MAX_RETRIES) {
                     platformStore.setRetryCount(ref, day, used + 1)
                     val at = System.currentTimeMillis() + 10 * 60_000L
-                    if (Scheduler.schedule(context, at, ref)) {
-                        com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, at)
-                    }
+                    Scheduler.scheduleWithKind(context, at, ref, com.heybox.checkin.data.NextKind.RETRY)
                 }
             }
         }

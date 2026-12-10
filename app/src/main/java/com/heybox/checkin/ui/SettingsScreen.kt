@@ -63,6 +63,8 @@ internal fun SettingsTab(
     onManageAccounts: () -> Unit,
     onData: () -> Unit,
     store: SessionStore,
+    /** 当前时间，用来判断「下次执行」是不是已经过期。 */
+    now: Long = System.currentTimeMillis(),
 ) {
     val context = LocalContext.current
     var selfCheckOpen by remember { mutableStateOf(false) }
@@ -91,9 +93,14 @@ internal fun SettingsTab(
                     Text(
                         when {
                             accounts.isEmpty() -> "还没有账号，添加后才会排定时"
-                            plan.scheduled && plan.nextAt > 0L -> "下次 ${formatTime(plan.nextAt)} · 每天重新随机"
-                            plan.scheduled -> "已开启，但系统暂未允许排定 · 检查精确闹钟权限"
-                            else -> "关闭中"
+                            !plan.scheduled -> "关闭中"
+                            plan.nextAt <= 0L -> "已开启，但系统暂未允许排定 · 检查精确闹钟权限"
+                            // 时间已经过去：闹钟多半被系统清掉了。实话说清楚，
+                            // 别让用户盯着一个不会再触发的时间。
+                            com.heybox.checkin.data.NextKindText.isExpired(plan.nextAt, now) ->
+                                "上次的闹钟已过期 · 打开 App 会重排"
+                            else -> "下次 ${formatTime(plan.nextAt)} · " +
+                                com.heybox.checkin.data.NextKindText.describe(plan.nextKind)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = Ink.muted,
