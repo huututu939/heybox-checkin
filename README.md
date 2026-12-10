@@ -29,21 +29,13 @@
 
 ## 截图
 
-| 今天 · 多平台看板 | 记录 · 全部账号 |
+| 今天 · 多平台看板 | 添加平台 |
 | :---: | :---: |
-| ![今天](docs/screenshots/home-light.png) | ![记录](docs/screenshots/record.png) |
+| ![今天](docs/screenshots/home-light.png) | ![添加平台](docs/screenshots/platforms.png) |
 
-| 添加平台 | 设置 |
+| 设置 | 今天 · 夜间 |
 | :---: | :---: |
-| ![添加平台](docs/screenshots/platforms.png) | ![设置](docs/screenshots/settings.png) |
-
-| 今天 · 夜间 | 首启说明 |
-| :---: | :---: |
-| ![今天 夜间](docs/screenshots/home-dark.png) | ![首启说明](docs/screenshots/welcome.png) |
-
-| 网页登录（米游社） |
-| :---: |
-| ![网页登录](docs/screenshots/login.png) |
+| ![设置](docs/screenshots/settings.png) | ![今天 夜间](docs/screenshots/home-dark.png) |
 
 截图使用演示数据拍摄，账号与数字均非真实数据。
 
