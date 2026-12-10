@@ -575,7 +575,7 @@ private fun SmallSwitch(checked: Boolean, onToggle: () -> Unit) {
 }
 
 @Composable
-private fun WeekRow(cells: List<WeekCell>) {
+internal fun WeekRow(cells: List<WeekCell>) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,

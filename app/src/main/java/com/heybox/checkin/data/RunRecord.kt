@@ -32,6 +32,12 @@ data class RunRecord(
     val errorKind: String? = null,
     /** 签到确认成功且接口报了奖励，但当天 H 币流水没有这一笔：服务端没记账，通常是账号被平台限制。 */
     val signUnpaid: Boolean = false,
+    /** 平台 id；旧记录没有这个字段时按小黑盒读。 */
+    val platform: String = Platform.HEYBOX.id,
+    /** 新平台给记录页/通知用的一行摘要，例如「经验 +15 · 硬币 328」「28 个吧」。 */
+    val summary: String? = null,
+    /** 新平台的当日收益，key 由平台定义（exp / coin / forums 等）。 */
+    val rewards: Map<String, Long> = emptyMap(),
 ) {
     companion object {
         fun from(snapshot: TaskSnapshot, signed: Boolean, report: RunReport? = null): RunRecord =
@@ -69,6 +75,39 @@ data class RunRecord(
                 error = message,
                 errorKind = kind.key,
             )
+
+        /**
+         * B 站 / 贴吧的执行结果。没有 H 币/电池那套余额，统一用 [summary] + [rewards]，
+         * 历史、CSV 和记录页都读这两个字段。
+         */
+        fun fromPlatform(
+            at: Long,
+            platform: Platform,
+            success: Boolean,
+            summary: String,
+            tasks: Map<String, String> = emptyMap(),
+            rewards: Map<String, Long> = emptyMap(),
+            error: String? = null,
+            errorKind: FailureKind? = null,
+        ): RunRecord = RunRecord(
+            at = at,
+            executed = true,
+            expDelta = null,
+            coinDelta = 0L,
+            batteryDelta = null,
+            exp = 0,
+            coin = 0,
+            battery = null,
+            level = null,
+            maxExp = null,
+            signed = success,
+            taskStates = tasks,
+            error = error,
+            errorKind = errorKind?.key,
+            platform = platform.id,
+            summary = summary.take(200),
+            rewards = rewards,
+        )
     }
 
     /** 失败记录捎上当天已知的余额，否则首页会显示成一堆 0。 */

@@ -1,0 +1,193 @@
+package com.heybox.checkin
+
+import com.heybox.checkin.core.PreparedRequest
+import com.heybox.checkin.core.Transport
+import com.heybox.checkin.core.TransportResponse
+import com.heybox.checkin.core.platform.PlatformHttp
+import com.heybox.checkin.core.platform.QrState
+import com.heybox.checkin.core.platform.skland.SklandClient
+import com.heybox.checkin.data.PlatformOptions
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 森空岛：扫码换 cred、HMAC 签名、方舟/终末地签到。 */
+class SklandClientTest {
+
+    private class Fake(private val handler: (PreparedRequest) -> String) : Transport {
+        val requests = mutableListOf<PreparedRequest>()
+
+        override fun execute(request: PreparedRequest): String {
+            requests += request
+            return handler(request)
+        }
+
+        override fun executeWithHeaders(request: PreparedRequest): TransportResponse =
+            TransportResponse(execute(request))
+    }
+
+    private fun client(fake: Transport) = SklandClient(PlatformHttp(fake), deviceId = "device-1", sleep = {})
+
+    private fun json(body: String) = body
+
+    private val arknightsBinding = """
+        {"code":0,"data":{"list":[{"appCode":"arknights","bindingList":[
+          {"uid":"u1","channelMasterId":"1","channelName":"官服","nickName":"博士"}
+        ]}]}}
+    """.trimIndent()
+
+    @Test
+    fun `二维码生成返回 scanUrl 和 scanId`() {
+        val fake = Fake {
+            json("""{"status":0,"data":{"scanId":"scan-1","scanUrl":"https://skland.example/qr"}}""")
+        }
+
+        val (url, key) = client(fake).generateQr()
+
+        assertEquals("https://skland.example/qr", url)
+        assertEquals("scan-1", key)
+        assertEquals("device-1", fake.requests.single().headers["dId"])
+    }
+
+    @Test
+    fun `轮询区分未扫码和已扫码`() {
+        val replies = ArrayDeque(
+            listOf(
+                """{"status":1,"msg":"未扫码"}""",
+                """{"status":1,"msg":"已扫码，待确认"}""",
+            ),
+        )
+        val fake = Fake { json(replies.removeFirst()) }
+        val client = client(fake)
+
+        assertEquals(QrState.Waiting, client.pollQr("scan-1"))
+        assertEquals(QrState.Scanned, client.pollQr("scan-1"))
+    }
+
+    @Test
+    fun `二维码失效`() {
+        val fake = Fake { json("""{"status":1,"msg":"二维码已失效"}""") }
+
+        assertEquals(QrState.Expired, client(fake).pollQr("scan-1"))
+    }
+
+    @Test
+    fun `扫码确认后换出 cred 和 token`() {
+        val fake = Fake { request ->
+            when {
+                request.url.endsWith("scan_status?scanId=scan-1") ->
+                    json("""{"status":0,"data":{"scanCode":"sc-1"}}""")
+                request.url.endsWith("token_by_scan_code") ->
+                    json("""{"status":0,"data":{"token":"oauth-1"}}""")
+                request.url.endsWith("oauth2/v2/grant") ->
+                    json("""{"status":0,"data":{"code":"grant-1"}}""")
+                request.url.endsWith("generate_cred_by_code") ->
+                    json("""{"code":0,"data":{"cred":"cred-1","token":"sign-1","userId":"user-1"}}""")
+                request.url.endsWith("player/binding") -> json(arknightsBinding)
+                else -> json("{}")
+            }
+        }
+
+        val state = client(fake).pollQr("scan-1") as QrState.Success
+
+        assertEquals("user-1", state.auth.accountId)
+        assertEquals("cred-1", state.auth.cookies["cred"])
+        assertEquals("sign-1", state.auth.cookies["token"])
+        assertEquals("博士", state.auth.displayName)
+    }
+
+    @Test
+    fun `明日方舟未签到会提交并带回奖励`() {
+        val fake = Fake { request ->
+            when {
+                request.url.endsWith("player/binding") -> json(arknightsBinding)
+                request.url.contains("game/attendance?") ->
+                    json("""{"code":0,"data":{"records":[]}}""")
+                request.url.endsWith("game/attendance") ->
+                    json("""{"code":0,"data":{"awards":[{"resource":{"name":"龙门币"},"count":3000}]}}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("cred" to "c", "token" to "t"),
+            PlatformOptions(games = setOf("arknights")),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("明日方舟 1/1（龙门币×3000）", result.summary)
+        assertEquals("finish", result.tasks["arknights"])
+        assertEquals(1L, result.rewards["signed"])
+        val sign = fake.requests.first { it.url.endsWith("game/attendance") && it.body != null }
+        assertTrue(Regex("""^[0-9a-f]{32}$""").matches(sign.headers["sign"].orEmpty()))
+        assertEquals("1", sign.headers["platform"])
+        assertTrue(sign.body.orEmpty().contains("\"gameId\": \"1\""))
+    }
+
+    @Test
+    fun `今天已经签过就不再提交`() {
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))
+            .atStartOfDay(java.time.ZoneId.of("Asia/Shanghai"))
+            .toEpochSecond() + 3600
+        val fake = Fake { request ->
+            when {
+                request.url.endsWith("player/binding") -> json(arknightsBinding)
+                request.url.contains("game/attendance?") ->
+                    json("""{"code":0,"data":{"records":[{"ts":"$today"}]}}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("cred" to "c", "token" to "t"),
+            PlatformOptions(games = setOf("arknights")),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("明日方舟 1/1", result.summary)
+        assertTrue(fake.requests.none { it.url.endsWith("game/attendance") && it.body != null })
+    }
+
+    @Test
+    fun `终末地按角色头签到`() {
+        val binding = """
+            {"code":0,"data":{"list":[{"appCode":"endfield","bindingList":[
+              {"uid":"acc-1","gameId":"3","gameName":"终末地","roles":[
+                {"roleId":"r1","serverId":"s1","nickname":"管理员"}
+              ]}
+            ]}]}}
+        """.trimIndent()
+        val fake = Fake { request ->
+            when {
+                request.url.endsWith("player/binding") -> json(binding)
+                request.url.endsWith("endfield/attendance") -> json("""{"code":0,"data":{}}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("cred" to "c", "token" to "t"),
+            PlatformOptions(games = setOf("endfield")),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("终末地 1/1", result.summary)
+        val sign = fake.requests.single { it.url.endsWith("endfield/attendance") }
+        assertEquals("3_r1_s1", sign.headers["sk-game-role"])
+    }
+
+    @Test
+    fun `没有绑定角色时给出提示`() {
+        val fake = Fake { request ->
+            if (request.url.endsWith("player/binding")) json("""{"code":0,"data":{"list":[]}}""") else json("{}")
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("cred" to "c", "token" to "t"),
+            PlatformOptions(games = setOf("arknights")),
+        ) {}
+
+        assertTrue(!result.success)
+        assertEquals("没有找到绑定角色，先在森空岛绑定游戏账号", result.summary)
+    }
+}

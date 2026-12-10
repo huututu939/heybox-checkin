@@ -1,0 +1,76 @@
+package com.heybox.checkin
+
+import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.Platform
+import com.heybox.checkin.data.PlatformAccountMeta
+import com.heybox.checkin.data.PlatformOptions
+import com.heybox.checkin.data.decodePlatformAccounts
+import com.heybox.checkin.data.encodePlatformAccounts
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlatformAccountTest {
+
+    @Test
+    fun `账号引用的整数编码不和小黑盒冲突`() {
+        assertEquals(0, AccountRef(Platform.HEYBOX, 0).lockCode)
+        assertEquals(1, AccountRef(Platform.HEYBOX, 1).lockCode)
+        assertEquals(10, AccountRef(Platform.BILIBILI, 0).lockCode)
+        assertEquals(11, AccountRef(Platform.BILIBILI, 1).lockCode)
+        assertEquals(20, AccountRef(Platform.TIEBA, 0).lockCode)
+        assertEquals("bilibili:1", AccountRef(Platform.BILIBILI, 1).id)
+    }
+
+    @Test
+    fun `账号引用解析拒绝坏槽位`() {
+        assertEquals(AccountRef(Platform.TIEBA, 0), AccountRef.parse("tieba:0"))
+        assertNull(AccountRef.parse("tieba:2"))
+        assertNull(AccountRef.parse("tieba"))
+        assertNull(AccountRef.parse("tieba:x"))
+        assertNull(AccountRef.parse(null))
+    }
+
+    @Test
+    fun `平台账号往返保留昵称与备注`() {
+        val list = listOf(
+            PlatformAccountMeta(Platform.BILIBILI, 0, "12345", "星野", "主号", 100L),
+            PlatformAccountMeta(Platform.TIEBA, 1, "67890", "阿岚", "备用", 200L),
+        )
+        val restored = decodePlatformAccounts(encodePlatformAccounts(list))
+        assertEquals(list, restored)
+    }
+
+    @Test
+    fun `平台账号解码跳过小黑盒和坏槽位`() {
+        val raw = """
+            [
+              {"p":"heybox","slot":0,"id":"1"},
+              {"p":"bilibili","slot":0,"id":"2"},
+              {"p":"bilibili","slot":2,"id":"3"},
+              {"p":"tieba","slot":0,"id":""},
+              {"p":"unknown","slot":0,"id":"4"}
+            ]
+        """.trimIndent()
+        val restored = decodePlatformAccounts(raw)
+        assertEquals(1, restored.size)
+        assertEquals(Platform.BILIBILI, restored[0].platform)
+        assertEquals("2", restored[0].accountId)
+    }
+
+    @Test
+    fun `平台选项默认保守且数值有边界`() {
+        val defaults = PlatformOptions.fromJson(null)
+        assertTrue(defaults.watch)
+        assertTrue(!defaults.share)
+        assertEquals(0, defaults.coin)
+
+        val parsed = PlatformOptions.fromJson(
+            """{"share":true,"coin":99,"max_forums":999}""",
+        )
+        assertTrue(parsed.share)
+        assertEquals(5, parsed.coin)
+        assertEquals(100, parsed.maxForums)
+    }
+}

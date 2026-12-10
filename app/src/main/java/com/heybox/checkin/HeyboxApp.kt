@@ -1,6 +1,7 @@
 package com.heybox.checkin
 
 import android.app.Application
+import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.Diagnostics
 import com.heybox.checkin.data.SessionStore
@@ -20,11 +21,24 @@ class HeyboxApp : Application() {
         // 每次进程起来都确认值守兜底还在：JobScheduler 跨重启会恢复，
         // 但覆盖安装、清后台、部分 ROM 的省电策略会把它丢掉，这里幂等补一次。
         val store = SessionStore(this)
+        if (!store.legacyAlarmsCleared()) {
+            Scheduler.cancelLegacy(this)
+            store.markLegacyAlarmsCleared()
+        }
         if (store.scheduledEnabled()) {
-            val slots = store.accountSlots().filter { SessionStore(this, it).hasCredentials() }
-            if (slots.isNotEmpty()) {
+            val accounts = AccountRegistry.all(this)
+                .filter { AccountRegistry.hasCredentials(this, it.ref) }
+            if (accounts.isNotEmpty()) {
                 Watchdog.schedule(this)
-                slots.forEach { Scheduler.armDeadline(this, it) }
+                // 冷启动顺手把主闹钟也补回来：旧版清理、ROM 清后台都可能把主闹钟弄丢
+                accounts.forEach { entry ->
+                    val at = AccountRegistry.nextTrigger(this, entry.ref)
+                    if (at > System.currentTimeMillis()) {
+                        Scheduler.rearm(this, at, entry.ref)
+                    } else {
+                        Scheduler.armDeadline(this, entry.ref)
+                    }
+                }
             }
         }
     }

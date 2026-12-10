@@ -15,18 +15,20 @@ internal class LoggingTransport(
     private val tag: String = "http",
 ) : Transport {
 
-    override fun execute(request: PreparedRequest): String {
+    override fun execute(request: PreparedRequest): String = executeWithHeaders(request).body
+
+    override fun executeWithHeaders(request: PreparedRequest): TransportResponse {
         val method = if (request.body == null) "GET" else "POST"
         val path = pathOf(request.url)
         val started = System.currentTimeMillis()
         AppLog.info(context, tag, "→ $method $path")
         return try {
-            val response = delegate.execute(request)
+            val response = delegate.executeWithHeaders(request)
             val cost = System.currentTimeMillis() - started
             val summary = if (path.startsWith("/account/getui/fix")) {
-                shaderSummary(response)
+                shaderSummary(response.body)
             } else {
-                AppLog.summarizeBody(response)
+                AppLog.summarizeBody(response.body)
             }
             AppLog.info(context, tag, "← $method $path $cost ms $summary")
             response

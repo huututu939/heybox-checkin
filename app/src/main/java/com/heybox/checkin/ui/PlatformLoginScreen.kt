@@ -1,0 +1,1586 @@
+package com.heybox.checkin.ui
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.heybox.checkin.core.platform.PlatformAuthenticator
+import com.heybox.checkin.core.platform.QrState
+import com.heybox.checkin.core.platform.kuro.KuroLoginResult
+import com.heybox.checkin.core.platform.kuro.KuroSmsResult
+import com.heybox.checkin.data.Platform
+import com.heybox.checkin.ui.theme.Ink
+import com.heybox.checkin.ui.theme.NumberTiny
+import com.heybox.checkin.ui.theme.glass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.json.JSONTokener
+
+/** 登录方式。B 站两种都支持；贴吧没有可用的短信接口，只留网页登录。 */
+private enum class LoginMethod(val label: String) {
+    QR("扫码"),
+    PHONE("手机号"),
+}
+
+/** 网易云会检查 WebView UA 里的 "wv" 标记；用干净的手机 Chrome UA 降低被拦概率。 */
+private const val UA_MOBILE_CHROME =
+    "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+/**
+ * 新平台的登录页。
+ *
+ * 小黑盒不在这里——它一直是手机号 + 验证码的原生表单，路由到这儿说明状态错了。
+ */
+@Composable
+internal fun PlatformLoginScreen(
+    platform: Platform,
+    onBack: () -> Unit,
+    onLoggedIn: (cookies: Map<String, String>, accountId: String, displayName: String?) -> Unit,
+) {
+    BackHandler { onBack() }
+
+    if (platform == Platform.HEYBOX) {
+        // 小黑盒走自己的验证码登录；给个网页只会让用户多输一遍
+        LaunchedEffect(Unit) { onBack() }
+        return
+    }
+
+    val context = LocalContext.current
+    // 进页面先清掉旧的网页会话：不清的话一进页面就读到上一次的 Cookie，
+    // 会被当成已经登录，重登也成了空转。清完再挂网页，避免旧会话先加载一遍。
+    var cookiesCleared by remember(platform) { mutableStateOf(false) }
+    LaunchedEffect(platform) {
+        withContext(Dispatchers.IO) { PlatformAuthenticator(context).clearWebCookies() }
+        cookiesCleared = true
+    }
+    if (!cookiesCleared) return
+
+    if (platform == Platform.BILIBILI) {
+        BilibiliLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+    } else if (platform == Platform.NETEASE) {
+        // 网易云扫码会被风控拦（8821），手机号是备用通道
+        NeteaseLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+    } else if (platform == Platform.MIHOYO) {
+        MihoyoLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+    } else if (platform == Platform.SKLAND) {
+        SklandLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+    } else if (platform == Platform.KURO) {
+        KuroLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .imePadding(),
+        ) {
+            Spacer(Modifier.height(6.dp))
+            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                LoginHead(platform = platform, onBack = onBack)
+            }
+            Spacer(Modifier.height(8.dp))
+            WebLoginPane(
+                platform = platform,
+                onLoggedIn = onLoggedIn,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ B 站 */
+
+@Composable
+private fun BilibiliLoginScreen(
+    onBack: () -> Unit,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+) {
+    var method by remember { mutableStateOf(LoginMethod.QR) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginHead(platform = Platform.BILIBILI, onBack = onBack)
+        }
+        Spacer(Modifier.height(12.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginTabs(selected = method, onSelect = { method = it })
+        }
+        Spacer(Modifier.height(12.dp))
+        when (method) {
+            LoginMethod.QR -> QrLoginPane(
+                platform = Platform.BILIBILI,
+                onLoggedIn = onLoggedIn,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 20.dp),
+            )
+            LoginMethod.PHONE -> WebLoginPane(
+                platform = Platform.BILIBILI,
+                onLoggedIn = onLoggedIn,
+                note = "未注册的手机号会被 B 站自动注册成新账号",
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoginTabs(selected: LoginMethod, onSelect: (LoginMethod) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Ink.raised)
+            .padding(3.dp),
+    ) {
+        LoginMethod.entries.forEach { method ->
+            SegmentedOption(
+                text = method.label,
+                selected = method == selected,
+                modifier = Modifier.weight(1f),
+            ) { onSelect(method) }
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ 扫码 */
+
+/** 米游社：只保留官方通行证网页登录（手机号验证码 / 扫码）。 */
+@Composable
+private fun MihoyoLoginScreen(
+    onBack: () -> Unit,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginHead(platform = Platform.MIHOYO, onBack = onBack)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "走米哈游通行证官方页面；手机号验证码或扫码都行，登录后自动读取凭据",
+            style = NumberTiny,
+            color = Ink.muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        WebLoginPane(
+            platform = Platform.MIHOYO,
+            onLoggedIn = onLoggedIn,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** 森空岛：扫码或官方网页登录（网页登录态在 localStorage）。 */
+@Composable
+private fun SklandLoginScreen(
+    onBack: () -> Unit,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+) {
+    var web by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginHead(platform = Platform.SKLAND, onBack = onBack)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Ink.raised)
+                .padding(3.dp),
+        ) {
+            SegmentedOption("扫码", !web, Modifier.weight(1f)) { web = false }
+            SegmentedOption("网页", web, Modifier.weight(1f)) { web = true }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (web) {
+            SklandWebLoginPane(onLoggedIn = onLoggedIn, modifier = Modifier.weight(1f))
+        } else {
+            QrLoginPane(
+                platform = Platform.SKLAND,
+                onLoggedIn = onLoggedIn,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 20.dp),
+            )
+        }
+    }
+}
+
+/** 森空岛网页登录：自动点「登录」，登录后读 localStorage 的 cred/token。 */
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+@Composable
+private fun SklandWebLoginPane(
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val handler = remember { Handler(Looper.getMainLooper()) }
+    var finished by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    var payload by remember { mutableStateOf<String?>(null) }
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(payload) {
+        val raw = payload ?: return@LaunchedEffect
+        if (finished) return@LaunchedEffect
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return@LaunchedEffect
+        val credRaw = json.optString("cred").trim()
+        val tokenRaw = json.optString("token").trim()
+        if (credRaw.isBlank() || tokenRaw.isBlank()) return@LaunchedEffect
+        val credJson = runCatching { JSONObject(credRaw) }.getOrNull()
+        val tokenJson = runCatching { JSONObject(tokenRaw) }.getOrNull()
+        val cred = credJson?.optString("cred")?.takeIf { it.isNotBlank() } ?: credRaw
+        val token = tokenJson?.optString("token")?.takeIf { it.isNotBlank() }
+            ?: tokenJson?.optString("signToken")?.takeIf { it.isNotBlank() }
+            ?: tokenRaw
+        val uid = credJson?.optString("userId").orEmpty()
+            .ifBlank { tokenJson?.optString("userId").orEmpty() }
+        val cookies = buildMap {
+            put("cred", cred)
+            put("token", token)
+            if (uid.isNotBlank()) put("user_id", uid)
+        }
+        finished = true
+        onLoggedIn(
+            cookies,
+            uid.ifBlank {
+                java.security.MessageDigest.getInstance("MD5")
+                    .digest(cred.toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                    .take(16)
+            },
+            null,
+        )
+    }
+
+    fun readNow() {
+        val view = web ?: return
+        view.evaluateJavascript(SKLAND_READ_JS) { raw ->
+            val text = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
+            if (text.isNullOrBlank()) hint = "还没读到登录态，先在网页里完成登录"
+            else handler.post { payload = text }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { size ->
+                        if (!loaded && size.width > 0 && size.height > 0) {
+                            loaded = true
+                            web?.loadUrl("https://www.skland.com/")
+                        }
+                    },
+                factory = {
+                    WebView(context).apply {
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = false
+                            setInitialScale(45)
+                            setSupportZoom(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            userAgentString = KURO_WEB_UA
+                        }
+                        val view = this
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            setAcceptThirdPartyCookies(view, true)
+                        }
+                        addJavascriptInterface(object {
+                            @JavascriptInterface
+                            fun onAuth(value: String) {
+                                handler.post { payload = value }
+                            }
+                        }, "HxSkland")
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest,
+                            ): Boolean {
+                                val scheme = request.url.scheme?.lowercase()
+                                return scheme != "http" && scheme != "https"
+                            }
+
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                view.evaluateJavascript(SKLAND_WEB_JS, null)
+                            }
+                        }
+                        web = this
+                    }
+                },
+                onRelease = { view ->
+                    view.stopLoading()
+                    view.destroy()
+                },
+            )
+        }
+
+        hint?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.error,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "会自动打开登录；登录后自动继续",
+                style = NumberTiny,
+                color = Ink.muted,
+                fontSize = 11.sp,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "我已登录",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink.onInk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Ink.ink)
+                    .clickable { readNow() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+    }
+
+    BackHandler(enabled = web?.canGoBack() == true) { web?.goBack() }
+}
+
+private const val SKLAND_WEB_JS = """
+(function(){
+  if (window.__hxSkTimer) clearInterval(window.__hxSkTimer);
+  try {
+    window.open = function(u){ if (u) location.href = u; return null; };
+  } catch(e) {}
+  function send(){
+    try {
+      var cred = localStorage.getItem('SK_OAUTH_CRED_KEY') || '';
+      var token = localStorage.getItem('SK_TOKEN_CACHE_KEY') || '';
+      if (cred && token) HxSkland.onAuth(JSON.stringify({cred: cred, token: token}));
+    } catch(e) {}
+  }
+  function openLogin(){
+    try {
+      var btn = document.querySelector('.header-button');
+      if (btn) {
+        btn.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+        if (typeof btn.click === 'function') btn.click();
+      }
+    } catch(e) {}
+  }
+  send();
+  window.__hxSkTimer = setInterval(send, 1500);
+  setTimeout(openLogin, 1200);
+  setTimeout(openLogin, 3500);
+})();
+"""
+
+private const val SKLAND_READ_JS = """
+(function(){
+  try {
+    var cred = localStorage.getItem('SK_OAUTH_CRED_KEY') || '';
+    var token = localStorage.getItem('SK_TOKEN_CACHE_KEY') || '';
+    if (!cred || !token) return '';
+    return JSON.stringify({cred: cred, token: token});
+  } catch(e) { return ''; }
+})();
+"""
+
+/** 只有扫码一种方式的平台（森空岛旧实现保留给 QR 页签）。 */
+@Composable
+private fun QrLoginScreen(
+    platform: Platform,
+    note: String,
+    onBack: () -> Unit,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginHead(platform = platform, onBack = onBack)
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            note,
+            style = NumberTiny,
+            color = Ink.muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        QrLoginPane(
+            platform = platform,
+            onLoggedIn = onLoggedIn,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 20.dp),
+        )
+    }
+}
+
+/**
+ * 网易云：扫码为主，被风控拦（8821）时切手机号。
+ *
+ * 手机号走官方登录页，短信、滑块、安全验证都由页面自己处理。
+ */
+@Composable
+private fun NeteaseLoginScreen(
+    onBack: () -> Unit,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+) {
+    var method by remember { mutableStateOf(LoginMethod.QR) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginHead(platform = Platform.NETEASE, onBack = onBack)
+        }
+        Spacer(Modifier.height(12.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginTabs(selected = method, onSelect = { method = it })
+        }
+        Spacer(Modifier.height(12.dp))
+        when (method) {
+            LoginMethod.QR -> QrLoginPane(
+                platform = Platform.NETEASE,
+                onLoggedIn = onLoggedIn,
+                onUsePhone = { method = LoginMethod.PHONE },
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 20.dp),
+            )
+            LoginMethod.PHONE -> WebLoginPane(
+                platform = Platform.NETEASE,
+                onLoggedIn = onLoggedIn,
+                note = "走网易云官方登录页；若提示安全验证，按页面提示完成即可",
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun QrLoginPane(
+    platform: Platform,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+    onUsePhone: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val auth = remember { PlatformAuthenticator(context) }
+    var qr by remember { mutableStateOf<Bitmap?>(null) }
+    var state by remember { mutableStateOf<QrState>(QrState.Waiting) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var key by remember { mutableStateOf("") }
+
+    // 生成二维码 → 轮询 → 成功后交出凭据；过期就换一张，用户不用退出重进
+    LaunchedEffect(Unit) {
+        while (true) {
+            if (key.isEmpty()) {
+                try {
+                    val (url, qrKey) = auth.qrPayload(platform)
+                    key = qrKey
+                    qr = withContext(Dispatchers.Default) { encodeQr(url) }
+                    error = null
+                } catch (e: Exception) {
+                    error = e.message?.takeIf { it.isNotBlank() } ?: "二维码生成失败"
+                    delay(1_500L)
+                    continue
+                }
+            }
+            val next = try {
+                auth.pollQr(platform, key)
+            } catch (e: Exception) {
+                QrState.Failed(e.message?.takeIf { it.isNotBlank() } ?: "网络异常")
+            }
+            state = next
+            when (next) {
+                is QrState.Success -> {
+                    val cookies = next.auth.cookies
+                    onLoggedIn(
+                        cookies,
+                        auth.accountId(platform, cookies) ?: next.auth.accountId,
+                        auth.displayName(platform, cookies) ?: next.auth.displayName,
+                    )
+                    return@LaunchedEffect
+                }
+                is QrState.Expired -> {
+                    key = ""
+                    qr = null
+                    state = QrState.Waiting
+                }
+                is QrState.Failed -> {
+                    error = next.message
+                    delay(1_200L)
+                    key = ""
+                    qr = null
+                    state = QrState.Waiting
+                }
+                // 风控拒绝：换二维码也没用，停止轮询，让用户切手机号
+                is QrState.Blocked -> {
+                    state = next
+                    return@LaunchedEffect
+                }
+                else -> Unit
+            }
+            delay(2_000L)
+        }
+    }
+
+    Column(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color.White)
+                .padding(20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bitmap = qr
+            if (bitmap == null) {
+                Text(
+                    error ?: "正在取二维码…",
+                    style = NumberTiny,
+                    color = Color(0xFF6B7176),
+                    fontSize = 12.sp,
+                )
+            } else {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "登录二维码",
+                    modifier = Modifier
+                        .fillMaxWidth(0.72f)
+                        .aspectRatio(1f),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text(
+            when (val s = state) {
+                is QrState.Waiting -> "等待扫码"
+                is QrState.Scanned -> "已扫码，在手机上确认"
+                is QrState.Success -> "登录成功"
+                is QrState.Expired -> "二维码已过期，正在换一张"
+                is QrState.Failed -> s.message
+                is QrState.Blocked -> s.message
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = Ink.ink,
+            fontSize = 14.sp,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "用${platform.label} App 扫一扫",
+            style = NumberTiny,
+            color = Ink.muted,
+            fontSize = 12.sp,
+        )
+        if (platform == Platform.NETEASE) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "同一台手机装了网易云时，用另一台设备扫码",
+                style = NumberTiny,
+                color = Ink.muted,
+                fontSize = 11.sp,
+            )
+        }
+        if (state is QrState.Blocked && onUsePhone != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "改用手机号登录 →",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink.accent,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Ink.accent.copy(alpha = 0.12f))
+                    .clickable { onUsePhone() }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+/** 把链接画成二维码位图。 */
+private fun encodeQr(text: String): Bitmap? = runCatching {
+    val hints = mapOf<com.google.zxing.EncodeHintType, Any>(
+        com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8",
+    )
+    val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
+        text,
+        com.google.zxing.BarcodeFormat.QR_CODE,
+        560,
+        560,
+        hints,
+    )
+    val size = matrix.width
+    val pixels = IntArray(size * size)
+    for (y in 0 until size) {
+        val offset = y * size
+        for (x in 0 until size) {
+            pixels[offset + x] = if (matrix.get(x, y)) 0xFF15181A.toInt() else 0xFFFFFFFF.toInt()
+        }
+    }
+    Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+        setPixels(pixels, 0, size, 0, 0, size, size)
+    }
+}.getOrNull()
+
+/* ------------------------------------------------------------------ 网页 */
+
+/**
+ * 平台自己的 H5 登录页，通栏铺满，兜底按钮放在网页下面。
+ *
+ * 登录成功后 Cookie 一出现就自动收，用户不用再点按钮；
+ * 「我已登录」只是手动兜底，点了立刻给结果，不会像以前那样默默等 15 秒。
+ */
+@Composable
+private fun WebLoginPane(
+    platform: Platform,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+    note: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val auth = remember { PlatformAuthenticator(context) }
+    val scope = rememberCoroutineScope()
+    var finished by remember { mutableStateOf(false) }
+    var verifying by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    var pasteOpen by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf("") }
+
+    fun submit(found: Pair<Map<String, String>, String>) {
+        if (finished) return
+        finished = true
+        verifying = true
+        scope.launch {
+            val cookies = found.first
+            val resolved = auth.resolve(platform, cookies)
+            // 网易云的 userId 只能查接口拿；查不到就别把 MUSIC_U 当账号 id 存进去
+            if (resolved == null && platform == Platform.NETEASE) {
+                verifying = false
+                finished = false
+                hint = "登录成功但读取账号失败，稍等再点「我已登录」"
+                return@launch
+            }
+            onLoggedIn(
+                cookies,
+                resolved?.accountId ?: auth.accountId(platform, cookies) ?: found.second,
+                resolved?.displayName,
+            )
+        }
+    }
+
+    // 自动盯 Cookie：页面里一登完就接管，不用用户找按钮
+    LaunchedEffect(platform) {
+        while (!finished) {
+            delay(1_000L)
+            val found = auth.cookiesFromBrowser(platform) ?: continue
+            // 登录成功那一瞬间 Cookie 可能还没写全，稍等一下再读，拿最完整的一份
+            delay(1_200L)
+            submit(auth.cookiesFromBrowser(platform) ?: found)
+        }
+    }
+
+    fun checkNow() {
+        if (finished || verifying) return
+        hint = null
+        val found = auth.cookiesFromBrowser(platform)
+        if (found == null) {
+            hint = "还没读到登录凭据，先在页面里完成登录"
+            return
+        }
+        submit(found)
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        note?.let {
+            Text(
+                it,
+                style = NumberTiny,
+                color = Ink.muted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+            )
+        }
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            LoginWebView(
+                url = auth.webLoginUrl(platform),
+                // 网易云/米游社会把 WebView 默认 UA 里的 "wv" 当成风险环境，用干净的手机 Chrome UA
+                userAgent = if (platform == Platform.NETEASE || platform == Platform.MIHOYO) {
+                    UA_MOBILE_CHROME
+                } else {
+                    null
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (verifying) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Ink.canvas.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("正在读取账号…", style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
+                }
+            }
+        }
+
+        // 兜底按钮放在网页下面而不是浮在网页上：WebView 是真正的 View，
+        // 盖在它上面的 Compose 浮层收不到点击。
+        hint?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.error,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "粘贴 Cookie",
+                style = NumberTiny,
+                color = Ink.muted,
+                fontSize = 11.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Ink.surface.copy(alpha = 0.9f))
+                    .clickable { pasteOpen = true }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "我已登录",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink.onInk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Ink.ink)
+                    .clickable { checkNow() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+    }
+
+    if (pasteOpen) {
+        var pasteError by remember { mutableStateOf<String?>(null) }
+        GlassDialog(onDismissRequest = { pasteOpen = false }) {
+            DialogTitle("粘贴 Cookie")
+            Spacer(Modifier.height(8.dp))
+            DialogBody(
+                "从浏览器开发者工具复制整段 Cookie；只要含 " +
+                    when (platform) {
+                        Platform.TIEBA -> "BDUSS"
+                        Platform.NETEASE -> "MUSIC_U"
+                        Platform.MIHOYO -> "ltoken 和 ltuid"
+                        else -> "SESSDATA 和 DedeUserID"
+                    } + " 就行。" +
+                    if (platform == Platform.NETEASE) "\nMUSIC_U 是 HttpOnly，要从请求头里复制。" else "",
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = pasteText,
+                onValueChange = { pasteText = it },
+                minLines = 3,
+                maxLines = 6,
+                placeholder = {
+                    Text(
+                        when (platform) {
+                            Platform.TIEBA -> "BDUSS=...; STOKEN=..."
+                            Platform.NETEASE -> "MUSIC_U=...; __csrf=..."
+                            Platform.MIHOYO -> "ltoken=...; ltuid=...; cookie_token=..."
+                            else -> "SESSDATA=...; bili_jct=...; DedeUserID=..."
+                        },
+                        style = NumberTiny,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
+                    )
+                },
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Ink.raised,
+                    unfocusedContainerColor = Ink.raised,
+                    focusedBorderColor = Ink.accent,
+                    unfocusedBorderColor = Ink.line,
+                    focusedTextColor = Ink.ink,
+                    unfocusedTextColor = Ink.ink,
+                    cursorColor = Ink.accent,
+                ),
+                textStyle = NumberTiny,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            pasteError?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 12.sp)
+            }
+            DialogActions(
+                primary = "登录",
+                onPrimary = {
+                    val cookies = parseCookieText(pasteText)
+                    val ok = when (platform) {
+                        Platform.TIEBA -> cookies.containsKey("BDUSS")
+                        Platform.NETEASE -> cookies.containsKey("MUSIC_U")
+                        Platform.MIHOYO -> {
+                            val hasToken = cookies["ltoken"].isNullOrBlank().not() ||
+                                cookies["ltoken_v2"].isNullOrBlank().not()
+                            val hasUid = listOf("ltuid", "ltuid_v2", "account_id", "account_id_v2")
+                                .any { cookies[it].isNullOrBlank().not() }
+                            hasToken && hasUid
+                        }
+                        else -> cookies.containsKey("SESSDATA") && cookies.containsKey("DedeUserID")
+                    }
+                    if (!ok) {
+                        pasteError = "没找到关键 Cookie，检查是否复制完整"
+                    } else if (platform == Platform.NETEASE) {
+                        // MUSIC_U 不能当账号 id：先查 userId，再交给上层落库
+                        scope.launch {
+                            val resolved = auth.resolve(platform, cookies)
+                            if (resolved == null) {
+                                pasteError = "这个 Cookie 读不到账号，可能已经失效"
+                            } else {
+                                pasteOpen = false
+                                onLoggedIn(cookies, resolved.accountId, resolved.displayName)
+                            }
+                        }
+                    } else {
+                        pasteOpen = false
+                        onLoggedIn(
+                            cookies,
+                            auth.accountId(platform, cookies) ?: "unknown",
+                            null,
+                        )
+                    }
+                },
+                secondary = "取消",
+                onSecondary = { pasteOpen = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoginHead(platform: Platform, onBack: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
+            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+        }
+        Spacer(Modifier.weight(1f))
+        PlatformIcon(platform = platform, iconSize = 26)
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "登录${platform.label}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Ink.ink,
+            fontWeight = FontWeight.Medium,
+            fontSize = 15.sp,
+        )
+    }
+}
+
+/**
+ * 内嵌登录网页。
+ *
+ * 宽页面必须开 [WebSettings.useWideViewPort] 与 [WebSettings.loadWithOverviewMode]，
+ * 否则会按 980px 桌面宽度排版，手机上只看到左边一条、还拖不动。
+ * 同时开双指缩放，页面排版再挤也能放大看清楚。
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun LoginWebView(
+    url: String,
+    userAgent: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+    var canGoBack by remember { mutableStateOf(false) }
+    AndroidView(
+        // 等 WebView 真正量出尺寸再加载：页面在 attach 之前拿到的视口高度是 0，
+        // B 站 H5 会拿这个 0 去算布局，底部协议文字就会叠到登录按钮上。
+        modifier = modifier.onSizeChanged { size ->
+            if (!loaded && size.width > 0 && size.height > 0) {
+                loaded = true
+                web?.loadUrl(url)
+            }
+        },
+        factory = {
+            WebView(context).apply {
+                settings.apply {
+                    javaScriptEnabled = true
+                    domStorageEnabled = true
+                    useWideViewPort = true
+                    loadWithOverviewMode = false
+                    setSupportZoom(true)
+                    builtInZoomControls = true
+                    displayZoomControls = false
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    userAgent?.let { userAgentString = it }
+                }
+                val view = this
+                CookieManager.getInstance().apply {
+                    setAcceptCookie(true)
+                    setAcceptThirdPartyCookies(view, true)
+                }
+                webViewClient = object : WebViewClient() {
+                    // bilibili://、intent:// 这类深链在 WebView 里打不开，拦掉别让页面报错
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView,
+                        request: WebResourceRequest,
+                    ): Boolean {
+                        val scheme = request.url.scheme?.lowercase()
+                        return scheme != "http" && scheme != "https"
+                    }
+
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        canGoBack = view.canGoBack()
+                        // B 站 H5 的容器高度靠 100vh，而 WebView 里 vh 会解析成 0，
+                        // 底部协议文字会叠到登录按钮上。按实际视口高度补一个最小高度。
+                        view.evaluateJavascript(
+                            "(function(){var h=window.innerHeight;if(!h)return;" +
+                                "var s=document.getElementById('hx-vh');" +
+                                "if(!s){s=document.createElement('style');s.id='hx-vh';document.head.appendChild(s);}" +
+                                "s.textContent='.login-wrap{min-height:'+h+'px!important}';})()",
+                            null,
+                        )
+                    }
+
+                    override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+                        canGoBack = view.canGoBack()
+                    }
+                }
+                web = this
+            }
+        },
+        onRelease = { view ->
+            view.stopLoading()
+            view.destroy()
+        },
+    )
+
+    // 点了服务条款这类站内链接后，系统返回先退网页，而不是直接把登录页关掉
+    BackHandler(enabled = canGoBack) { web?.goBack() }
+}
+
+/** 把用户粘贴的 Cookie 字符串切成 Map。 */
+private fun parseCookieText(raw: String): Map<String, String> =
+    raw.split(';').mapNotNull { part ->
+        val item = part.trim()
+        if (!item.contains("=")) return@mapNotNull null
+        val name = item.substringBefore("=").trim()
+        val value = item.substringAfter("=").trim()
+        if (name.isEmpty() || value.isEmpty()) null else name to value
+    }.toMap()
+
+/* ------------------------------------------------------------------ 库街区 */
+
+private const val KURO_WEB_URL = "https://www.kurobbs.com/mc/home/9"
+
+/** 库街区网页对手机 UA 会跳下载页，必须用桌面 UA。 */
+private const val KURO_WEB_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+/**
+ * 库街区：网页登录为主，手机号做备用。
+ *
+ * H5 发码接口现在会要求极验，纯接口走不通；网页登录页自己带极验，
+ * 用户在网页里完成滑块后，我们从 localStorage 读 auth_token。
+ */
+@Composable
+private fun KuroLoginScreen(
+    onBack: () -> Unit,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+) {
+    var web by remember { mutableStateOf(true) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginHead(platform = Platform.KURO, onBack = onBack)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "只签鸣潮每日奖励，不发帖、不互动",
+            style = NumberTiny,
+            color = Ink.muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Ink.raised)
+                .padding(3.dp),
+        ) {
+            SegmentedOption(
+                text = "网页登录",
+                selected = web,
+                modifier = Modifier.weight(1f),
+            ) { web = true }
+            SegmentedOption(
+                text = "手机号",
+                selected = !web,
+                modifier = Modifier.weight(1f),
+            ) { web = false }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (web) {
+            KuroWebLoginPane(
+                onLoggedIn = onLoggedIn,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            KuroPhoneForm(onLoggedIn = onLoggedIn, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** 网页登录：自动打开登录弹窗，登录后从 localStorage 取 token。 */
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
+@Composable
+private fun KuroWebLoginPane(
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val handler = remember { Handler(Looper.getMainLooper()) }
+    var finished by remember { mutableStateOf(false) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    var payload by remember { mutableStateOf<String?>(null) }
+    var dialogOpen by remember { mutableStateOf(false) }
+    var web by remember { mutableStateOf<WebView?>(null) }
+    var loaded by remember { mutableStateOf(false) }
+    var canGoBack by remember { mutableStateOf(false) }
+
+    LaunchedEffect(payload) {
+        val raw = payload ?: return@LaunchedEffect
+        if (finished) return@LaunchedEffect
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return@LaunchedEffect
+        val token = json.optString("token").trim()
+        if (token.isBlank()) return@LaunchedEffect
+        val auth = runCatching { JSONObject(json.optString("auth")) }.getOrNull()
+        val userId = auth?.optString("userId").orEmpty()
+        val cookies = buildMap {
+            put("token", token)
+            json.optString("dc").takeIf { it.isNotBlank() }?.let { put("devcode", it) }
+            json.optString("distinct_id").takeIf { it.isNotBlank() }?.let { put("distinct_id", it) }
+            userId.takeIf { it.isNotBlank() }?.let { put("user_id", it) }
+        }
+        finished = true
+        onLoggedIn(
+            cookies,
+            userId.ifBlank { "kuro" },
+            auth?.optString("userName")?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    fun readNow() {
+        val view = web ?: return
+        view.evaluateJavascript(KURO_READ_JS) { raw ->
+            val text = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
+            if (text.isNullOrBlank()) hint = "还没读到登录态，先在网页里完成登录"
+            else handler.post { payload = text }
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            AndroidView(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { size ->
+                        if (!loaded && size.width > 0 && size.height > 0) {
+                            loaded = true
+                            web?.loadUrl(KURO_WEB_URL)
+                        }
+                    },
+                factory = {
+                    WebView(context).apply {
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            databaseEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = false
+                            setInitialScale(45)
+                            setSupportZoom(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            userAgentString = KURO_WEB_UA
+                        }
+                        val view = this
+                        CookieManager.getInstance().apply {
+                            setAcceptCookie(true)
+                            setAcceptThirdPartyCookies(view, true)
+                        }
+                        addJavascriptInterface(object {
+                            @JavascriptInterface
+                            fun onAuth(value: String) {
+                                handler.post { payload = value }
+                            }
+
+                            @JavascriptInterface
+                            fun onDialog(value: String) {
+                                handler.post { dialogOpen = value == "1" }
+                            }
+                        }, "HxKuro")
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest,
+                            ): Boolean {
+                                val scheme = request.url.scheme?.lowercase()
+                                return scheme != "http" && scheme != "https"
+                            }
+
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                canGoBack = view.canGoBack()
+                                view.evaluateJavascript(KURO_WEB_JS, null)
+                            }
+
+                            override fun doUpdateVisitedHistory(
+                                view: WebView,
+                                url: String?,
+                                isReload: Boolean,
+                            ) {
+                                canGoBack = view.canGoBack()
+                            }
+                        }
+                        web = this
+                    }
+                },
+                onRelease = { view ->
+                    view.stopLoading()
+                    view.destroy()
+                },
+            )
+        }
+
+        hint?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.error,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "会自动打开登录窗；登录后自动继续",
+                style = NumberTiny,
+                color = Ink.muted,
+                fontSize = 11.sp,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "我已登录",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink.onInk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Ink.ink)
+                    .clickable { readNow() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+    }
+
+    val current = web
+    // 登录弹窗是网页 DOM，不是 WebView 历史：先关弹窗，再退网页；无历史交给外层
+    BackHandler(enabled = dialogOpen) {
+        current?.evaluateJavascript(KURO_CLOSE_JS, null)
+        dialogOpen = false
+    }
+    BackHandler(enabled = !dialogOpen && canGoBack) {
+        current?.goBack()
+    }
+}
+
+/** 手机号验证码：有些号码/环境不会触发极验，留作备用。 */
+@Composable
+private fun KuroPhoneForm(
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val auth = remember { PlatformAuthenticator(context) }
+    val scope = rememberCoroutineScope()
+    var phone by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var loggingIn by remember { mutableStateOf(false) }
+    var countdown by remember { mutableIntStateOf(0) }
+    var hint by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(countdown > 0) {
+        while (countdown > 0) {
+            delay(1_000L)
+            countdown -= 1
+        }
+    }
+
+    fun validPhone(): String? {
+        val value = phone.filter(Char::isDigit)
+        return value.takeIf { Regex("^1\\d{10}$").matches(it) }
+    }
+
+    fun sendCode() {
+        val value = validPhone() ?: run {
+            error = "请输入 11 位手机号"
+            return
+        }
+        if (sending || countdown > 0) return
+        sending = true
+        error = null
+        hint = null
+        scope.launch {
+            when (val result = auth.sendKuroSms(value)) {
+                is KuroSmsResult.Sent -> {
+                    countdown = 60
+                    hint = "验证码已发送"
+                }
+                is KuroSmsResult.NeedCaptcha -> error = "库街区要求人机验证，请切到「网页登录」"
+                is KuroSmsResult.Failed -> error = result.message
+            }
+            sending = false
+        }
+    }
+
+    fun login() {
+        val number = validPhone() ?: run {
+            error = "请输入 11 位手机号"
+            return
+        }
+        val sms = code.filter(Char::isDigit)
+        if (sms.isEmpty() || sms.length != code.trim().length) {
+            error = "请输入短信验证码"
+            return
+        }
+        if (loggingIn) return
+        loggingIn = true
+        error = null
+        hint = null
+        scope.launch {
+            when (val result = auth.loginKuro(number, sms)) {
+                is KuroLoginResult.Success -> onLoggedIn(
+                    result.auth.cookies,
+                    result.auth.accountId,
+                    result.auth.displayName,
+                )
+                is KuroLoginResult.Failed -> error = result.message
+            }
+            loggingIn = false
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glass(RoundedCornerShape(24.dp))
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+        ) {
+            OutlinedTextField(
+                value = phone,
+                onValueChange = { phone = it.filter(Char::isDigit).take(11) },
+                singleLine = true,
+                placeholder = {
+                    Text("手机号", style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Ink.raised,
+                    unfocusedContainerColor = Ink.raised,
+                    focusedBorderColor = Ink.accent,
+                    unfocusedBorderColor = Ink.line,
+                    focusedTextColor = Ink.ink,
+                    unfocusedTextColor = Ink.ink,
+                    cursorColor = Ink.accent,
+                ),
+                textStyle = NumberTiny,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.filter(Char::isDigit) },
+                    singleLine = true,
+                    placeholder = {
+                        Text("短信验证码", style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Ink.raised,
+                        unfocusedContainerColor = Ink.raised,
+                        focusedBorderColor = Ink.accent,
+                        unfocusedBorderColor = Ink.line,
+                        focusedTextColor = Ink.ink,
+                        unfocusedTextColor = Ink.ink,
+                        cursorColor = Ink.accent,
+                    ),
+                    textStyle = NumberTiny,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    when {
+                        sending -> "发送中…"
+                        countdown > 0 -> "${countdown}s"
+                        else -> "获取验证码"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (sending || countdown > 0) Ink.muted else Ink.accent,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(enabled = !sending && countdown == 0) { sendCode() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+
+            hint?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
+            }
+            error?.let {
+                Spacer(Modifier.height(8.dp))
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 12.sp)
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text(
+                if (loggingIn) "正在登录…" else "登录",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink.onInk,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (loggingIn) Ink.muted else Ink.ink)
+                    .clickable(enabled = !loggingIn) { login() }
+                    .padding(vertical = 13.dp),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
+}
+
+/**
+ * 页面加载后先尝试自动点开头像 →「立即登录」，然后持续读 localStorage。
+ * 自动点不开时用户可以自己点头像，下面的「我已登录」也能手动收。
+ */
+private const val KURO_WEB_JS = """
+(function(){
+  if (window.__hxKuroTimer) clearInterval(window.__hxKuroTimer);
+  if (window.__hxKuroDialogTimer) clearInterval(window.__hxKuroDialogTimer);
+  function send(){
+    try {
+      var t = localStorage.getItem('auth_token') || '';
+      if (!t) return;
+      HxKuro.onAuth(JSON.stringify({
+        token: t,
+        auth: localStorage.getItem('auth') || '',
+        dc: localStorage.getItem('dc') || '',
+        distinct_id: localStorage.getItem('distinct_id') || ''
+      }));
+    } catch(e) {}
+  }
+  function openLogin(){
+    try {
+      var avatar = document.querySelector('.kr-avatar.cursor-pointer') ||
+                   document.querySelector('.main-avatar.pointer');
+      if (avatar && avatar.getBoundingClientRect().width > 0) {
+        avatar.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }
+      setTimeout(function(){
+        var btn = document.querySelector('.personal-popover.un-login .btn');
+        if (btn) btn.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      }, 500);
+    } catch(e) {}
+  }
+  function watchDialog(){
+    try {
+      var d = document.querySelector('.login-dialog');
+      var open = !!(d && (d.offsetWidth > 0 || d.offsetHeight > 0));
+      HxKuro.onDialog(open ? '1' : '0');
+    } catch(e) {}
+  }
+  send();
+  window.__hxKuroTimer = setInterval(send, 1500);
+  window.__hxKuroDialogTimer = setInterval(watchDialog, 800);
+  setTimeout(openLogin, 1200);
+  setTimeout(openLogin, 3500);
+})();
+"""
+
+/** 返回键先关网页登录弹窗。 */
+private const val KURO_CLOSE_JS = """
+(function(){
+  try {
+    var btn = document.querySelector('.login-dialog .close-btn') ||
+              document.querySelector('.login-dialog .el-dialog__close');
+    if (btn) btn.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+  } catch(e) {}
+})();
+"""
+
+private const val KURO_READ_JS = """
+(function(){
+  try {
+    var t = localStorage.getItem('auth_token') || '';
+    if (!t) return '';
+    return JSON.stringify({
+      token: t,
+      auth: localStorage.getItem('auth') || '',
+      dc: localStorage.getItem('dc') || '',
+      distinct_id: localStorage.getItem('distinct_id') || ''
+    });
+  } catch(e) { return ''; }
+})();
+"""

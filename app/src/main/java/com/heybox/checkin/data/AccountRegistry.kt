@@ -1,0 +1,210 @@
+package com.heybox.checkin.data
+
+import android.content.Context
+
+/**
+ * 一个签到账号的引用：平台 + 槽位。
+ *
+ * 小黑盒的账号仍由 [SessionStore] 按槽位管理（升级路径不动），
+ * 新平台的账号由 [PlatformStore] 管理；对外统一用这个引用指代。
+ */
+data class AccountRef(
+    val platform: Platform,
+    val slot: Int,
+) {
+    val id: String get() = "${platform.id}:$slot"
+
+    /** 进程内互斥与闹钟 requestCode 用的整数编码。 */
+    val lockCode: Int get() = platform.ordinal * 10 + slot
+
+    companion object {
+        fun heybox(slot: Int): AccountRef = AccountRef(Platform.HEYBOX, slot)
+
+        fun parse(raw: String?): AccountRef? {
+            if (raw.isNullOrBlank()) return null
+            val parts = raw.split(':')
+            if (parts.size != 2) return null
+            val platform = Platform.entries.firstOrNull { it.id == parts[0] } ?: return null
+            val slot = parts[1].toIntOrNull() ?: return null
+            if (slot !in 0 until MAX_ACCOUNTS_PER_PLATFORM) return null
+            return AccountRef(platform, slot)
+        }
+    }
+}
+
+/** 界面用的一份统一账号摘要。 */
+data class AccountEntry(
+    val ref: AccountRef,
+    /** 用户备注优先，其次平台昵称，最后「平台名 + 序号」。 */
+    val label: String,
+    val platform: Platform,
+    val slot: Int,
+    val expired: Boolean,
+    val paused: Boolean,
+    val hasCredentials: Boolean,
+)
+
+/**
+ * 账号总表：小黑盒账号 + 新平台账号合成一份列表。
+ *
+ * 界面、调度、看门狗都从这里取账号，避免各处再判断「这是哪个平台的槽位」。
+ */
+object AccountRegistry {
+
+    /** 所有账号，按平台顺序、槽位顺序排列。 */
+    fun all(context: Context): List<AccountEntry> {
+        val heybox = SessionStore(context).accounts().map { meta ->
+            val store = SessionStore(context, meta.slot)
+            AccountEntry(
+                ref = AccountRef.heybox(meta.slot),
+                label = meta.alias,
+                platform = Platform.HEYBOX,
+                slot = meta.slot,
+                expired = store.sessionExpired(),
+                paused = store.paused(),
+                hasCredentials = store.hasCredentials(),
+            )
+        }
+        val others = PlatformStore(context).accountSummaries().map { summary ->
+            AccountEntry(
+                ref = summary.ref,
+                label = summary.label,
+                platform = summary.ref.platform,
+                slot = summary.ref.slot,
+                expired = summary.expired,
+                paused = summary.paused,
+                hasCredentials = PlatformStore(context).hasCookies(summary.ref),
+            )
+        }
+        return heybox + others
+    }
+
+    /** 账号的稳定身份：小黑盒是 heyboxId，新平台是登录时记下的 accountId。 */
+    fun identity(context: Context, ref: AccountRef): String? = when (ref.platform) {
+        Platform.HEYBOX ->
+            SessionStore(context, ref.slot).accounts().firstOrNull { it.slot == ref.slot }?.heyboxId
+        else ->
+            PlatformStore(context).accounts().firstOrNull { it.ref == ref }?.accountId
+    }
+
+    /** 某个平台已经用掉的槽位数。 */
+    fun countFor(context: Context, platform: Platform): Int =
+        all(context).count { it.platform == platform }
+
+    /** 某平台下一个空槽位；满了返回 null。 */
+    fun freeSlot(context: Context, platform: Platform): Int? =
+        (0 until MAX_ACCOUNTS_PER_PLATFORM)
+            .firstOrNull { slot ->
+                all(context).none { it.platform == platform && it.slot == slot }
+            }
+
+    /** 账号总数上限。 */
+    fun atCapacity(context: Context): Boolean = all(context).size >= MAX_ACCOUNTS_TOTAL
+
+    /* ------------------------------------------------------------ 读写代理 */
+
+    /** 账号的历史；小黑盒读自己的槽位，新平台读 PlatformStore。 */
+    fun history(context: Context, ref: AccountRef): List<RunRecord> = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).history()
+        else -> PlatformStore(context).history(ref)
+    }
+
+    /** 当天那条记录。 */
+    fun todayRecord(context: Context, ref: AccountRef, now: Long = System.currentTimeMillis()): RunRecord? =
+        history(context, ref).firstOrNull { sameLocalDay(it.at, now) }
+
+    fun saveRun(context: Context, ref: AccountRef, record: RunRecord) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).saveRun(record)
+        else -> PlatformStore(context).saveRun(ref, record)
+    }
+
+    fun lastResult(context: Context, ref: AccountRef): String? = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).lastResult()
+        else -> PlatformStore(context).lastResult(ref)
+    }
+
+    fun setLastResult(context: Context, ref: AccountRef, value: String) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).setLastResult(value)
+        else -> PlatformStore(context).setLastResult(ref, value)
+    }
+
+    fun nextTrigger(context: Context, ref: AccountRef): Long = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).nextTrigger()
+        else -> PlatformStore(context).nextTrigger(ref)
+    }
+
+    fun setNextTrigger(context: Context, ref: AccountRef, ms: Long) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).setNextTrigger(ms)
+        else -> PlatformStore(context).setNextTrigger(ref, ms)
+    }
+
+    fun paused(context: Context, ref: AccountRef): Boolean = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).paused()
+        else -> PlatformStore(context).paused(ref)
+    }
+
+    fun setPaused(context: Context, ref: AccountRef, paused: Boolean) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).setPaused(paused)
+        else -> PlatformStore(context).setPaused(ref, paused)
+    }
+
+    fun expired(context: Context, ref: AccountRef): Boolean = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).sessionExpired()
+        else -> PlatformStore(context).expired(ref)
+    }
+
+    fun markExpired(context: Context, ref: AccountRef) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).markSessionExpired()
+        else -> PlatformStore(context).markExpired(ref)
+    }
+
+    fun clearExpired(context: Context, ref: AccountRef) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).clearSessionExpired()
+        else -> PlatformStore(context).clearExpired(ref)
+    }
+
+    fun hasCredentials(context: Context, ref: AccountRef): Boolean = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).hasCredentials()
+        else -> PlatformStore(context).hasCookies(ref)
+    }
+
+    fun ranToday(context: Context, ref: AccountRef, day: Int = todayKey()): Boolean = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).ranToday(day)
+        else -> PlatformStore(context).ranToday(ref, day)
+    }
+
+    fun markRanToday(context: Context, ref: AccountRef, day: Int = todayKey()) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).markRanToday(day)
+        else -> PlatformStore(context).markRanToday(ref, day)
+    }
+
+    /** 平台自己的选项；小黑盒用三个分享开关，不走这里。 */
+    fun options(context: Context, ref: AccountRef): PlatformOptions =
+        if (ref.platform == Platform.HEYBOX) PlatformOptions()
+        else PlatformStore(context).options(ref)
+
+    fun setOptions(context: Context, ref: AccountRef, options: PlatformOptions) {
+        if (ref.platform == Platform.HEYBOX) return
+        PlatformStore(context).setOptions(ref, options)
+    }
+
+    /** 平台凭据；小黑盒不在这里。 */
+    fun cookies(context: Context, ref: AccountRef): Map<String, String>? =
+        if (ref.platform == Platform.HEYBOX) null else PlatformStore(context).cookies(ref)
+
+    fun todayKey(): Int = todayKey(System.currentTimeMillis())
+
+    fun todayKey(now: Long): Int {
+        val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        return calendar.get(java.util.Calendar.YEAR) * 10000 +
+            (calendar.get(java.util.Calendar.MONTH) + 1) * 100 +
+            calendar.get(java.util.Calendar.DAY_OF_MONTH)
+    }
+
+    fun sameLocalDay(a: Long, b: Long): Boolean {
+        val ca = java.util.Calendar.getInstance().apply { timeInMillis = a }
+        val cb = java.util.Calendar.getInstance().apply { timeInMillis = b }
+        return ca.get(java.util.Calendar.YEAR) == cb.get(java.util.Calendar.YEAR) &&
+            ca.get(java.util.Calendar.DAY_OF_YEAR) == cb.get(java.util.Calendar.DAY_OF_YEAR)
+    }
+}

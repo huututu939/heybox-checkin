@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.glass
@@ -95,9 +96,9 @@ internal fun ReadyScreen(
     var trial by remember { mutableStateOf<Trial>(Trial.Idle) }
 
     val running by RunState.running.collectAsState()
-    val runningSlot by RunState.slot.collectAsState()
+    val runningAccount by RunState.account.collectAsState()
     val stage by RunState.stage.collectAsState()
-    val mine = running && runningSlot == store.slot
+    val mine = running && runningAccount == AccountRef.heybox(store.slot)
 
     fun settleTrial() {
         if (trial !is Trial.Running) return
@@ -117,7 +118,7 @@ internal fun ReadyScreen(
             RunLock.isBusy() -> trial = Trial.Done(false, "另一个账号正在执行，等这次跑完再试")
             else -> {
                 trial = Trial.Running
-                runCatching { CheckInService.start(context, slot = store.slot, force = true) }
+                runCatching { CheckInService.start(context, AccountRef.heybox(store.slot), force = true) }
                     .onFailure {
                         trial = Trial.Done(false, "无法启动执行服务：${describe(it)}")
                     }
@@ -148,7 +149,7 @@ internal fun ReadyScreen(
         var waited = 4_000L
         while (waited < 240_000L) {
             if (trial !is Trial.Running) return@LaunchedEffect
-            if (!RunState.isRunning(store.slot) && !RunLock.isBusy()) {
+            if (!RunState.isRunning(AccountRef.heybox(store.slot)) && !RunLock.isBusy()) {
                 settleTrial()
                 return@LaunchedEffect
             }

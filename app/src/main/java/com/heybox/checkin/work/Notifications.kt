@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.heybox.checkin.R
+import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.ui.MainActivity
 
@@ -62,7 +63,7 @@ object Notifications {
     /**
      * 执行结果通知。
      *
-     * @param slot 账号槽位：两个账号的结果各占一条通知，不能互相覆盖。
+     * @param ref 账号：每个账号的结果各占一条通知，不能互相覆盖。
      * @param accountLabel 账号备注名，放在标题后面，群里推送与通知一眼能分清是谁。
      * @param hint 失败时给用户的下一步（来自 [com.heybox.checkin.data.Failure.hint]）；
      * @param streak 连续没签上的天数，≥2 时换成会响的通道并直接把天数写进标题；
@@ -70,7 +71,7 @@ object Notifications {
      */
     fun result(
         context: Context,
-        slot: Int,
+        ref: AccountRef,
         accountLabel: String?,
         success: Boolean,
         text: String,
@@ -91,7 +92,7 @@ object Notifications {
         }
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.notify(
-            RESULT_ID + slot,
+            RESULT_ID + ref.lockCode,
             NotificationCompat.Builder(context, if (warn) WARN_CHANNEL_ID else CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_checkin)
                 .setContentTitle(if (accountLabel.isNullOrBlank()) title else "$title · $accountLabel")
@@ -102,35 +103,37 @@ object Notifications {
                     ),
                 )
                 .setAutoCancel(true)
-                .setContentIntent(if (session) loginIntent(context, slot) else openApp(context))
+                .setContentIntent(if (session) loginIntent(context, ref) else openApp(context))
                 .apply {
-                    if (session) addAction(0, "重新登录", loginIntent(context, slot))
-                    else if (!success) addAction(0, "立即重试", retryIntent(context, slot))
+                    if (session) addAction(0, "重新登录", loginIntent(context, ref))
+                    else if (!success) addAction(0, "立即重试", retryIntent(context, ref))
                 }
                 .build(),
         )
     }
 
-    /** 登录过期时直接落到登录页，少一步「打开 App → 找横幅」；槽位让重登只影响这个账号。 */
-    private fun loginIntent(context: Context, slot: Int): PendingIntent = PendingIntent.getActivity(
+    /** 登录过期时直接落到登录页，少一步「打开 App → 找横幅」；账号标识让重登只影响这个账号。 */
+    private fun loginIntent(context: Context, ref: AccountRef): PendingIntent = PendingIntent.getActivity(
         context,
-        LOGIN_REQUEST + slot * 10,
+        LOGIN_REQUEST + ref.lockCode,
         Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_OPEN_LOGIN, true)
-            .putExtra(Scheduler.EXTRA_SLOT, slot)
+            .putExtra(Scheduler.EXTRA_ACCOUNT, ref.id)
+            .putExtra(Scheduler.EXTRA_SLOT, ref.slot)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
     /** 失败通知上的「立即重试」：直接拉起这个账号的前台服务，跳过「今天已完成」的拦截。 */
-    private fun retryIntent(context: Context, slot: Int): PendingIntent {
+    private fun retryIntent(context: Context, ref: AccountRef): PendingIntent {
         val intent = Intent(context, CheckInService::class.java)
             .setAction(CheckInService.ACTION_RETRY)
             .putExtra(CheckInService.EXTRA_FORCE, true)
-            .putExtra(Scheduler.EXTRA_SLOT, slot)
+            .putExtra(Scheduler.EXTRA_ACCOUNT, ref.id)
+            .putExtra(Scheduler.EXTRA_SLOT, ref.slot)
         return PendingIntent.getForegroundService(
             context,
-            RETRY_REQUEST + slot * 10,
+            RETRY_REQUEST + ref.lockCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

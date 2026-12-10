@@ -51,6 +51,10 @@ import kotlinx.coroutines.launch
 
 private const val URL_DAILY = "https://github.com/Cansiny0320/heybox-daily"
 private const val URL_CORE = "https://github.com/XiaHouSheng/heybox-core"
+private const val URL_CHECKIN = "https://github.com/Sitoi/dailycheckin"
+private const val URL_GENSHIN = "https://github.com/seriaati/genshin.py"
+private const val URL_SKLAND = "https://github.com/GuGuMur/nonebot-plugin-skland-arksign"
+private const val URL_BROWSER_CHECKIN = "https://github.com/NameHitherto/browser-checkin"
 
 /**
  * 「关于」页：只放三件事——这是什么、参考了谁、别拿它干什么。
@@ -104,7 +108,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            "盒签 · 小黑盒每日自动签到",
+            "盒签 · 小黑盒 / B 站 / 贴吧 / 网易云 / 米游社 / 森空岛 / 库街区",
             style = MaterialTheme.typography.bodyMedium,
             color = Ink.muted,
         )
@@ -118,8 +122,8 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "协议层直调官方接口，不跑 Docker、不做无障碍点击；默认不经过任何第三方托管，" +
-                    "登录时仅加载官方设备指纹组件。开启群推送后，签到结果会发到你填的群机器人地址。",
+                "协议层直调各平台官方接口，不跑 Docker、不做无障碍点击；没有中转服务器，也不采集数据。" +
+                    "小黑盒登录时会加载官方设备指纹组件；开启群推送后，签到结果只发到你填的群机器人地址。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
             )
@@ -147,8 +151,48 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
             LinkLine("github.com/XiaHouSheng/heybox-core", URL_CORE)
             Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
-                "本项目的签到 / 分享流程、请求签名与设备指纹实现参考并移植自这两个项目。",
+                "dailycheckin",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Ink.ink,
+                fontWeight = FontWeight.SemiBold,
+            )
+            LinkLine("github.com/Sitoi/dailycheckin", URL_CHECKIN)
+            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "genshin.py",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Ink.ink,
+                fontWeight = FontWeight.SemiBold,
+            )
+            LinkLine("github.com/seriaati/genshin.py", URL_GENSHIN)
+            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "nonebot-plugin-skland-arksign",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Ink.ink,
+                fontWeight = FontWeight.SemiBold,
+            )
+            LinkLine("github.com/GuGuMur/nonebot-plugin-skland-arksign", URL_SKLAND)
+            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "browser-checkin",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Ink.ink,
+                fontWeight = FontWeight.SemiBold,
+            )
+            LinkLine("github.com/NameHitherto/browser-checkin", URL_BROWSER_CHECKIN)
+            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "小黑盒的签到 / 分享流程、请求签名与设备指纹实现移植自前两个项目；" +
+                    "贴吧与网易云音乐的登录态判定、签到流程参考 dailycheckin；" +
+                    "米游社的 DS 签名与 luna 签到接口参考 genshin.py；" +
+                    "森空岛的 cred / sign 流程与库街区的鸣潮活动签到分别参考后两个项目。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
             )
@@ -167,7 +211,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
 
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "免责声明") {
-            Disclaimer("本工具为非官方客户端，与小黑盒官方无任何关联或授权。")
+            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏官方均无任何关联或授权。")
             Disclaimer("仅供个人学习，请勿用于代签、售卖等商业行为。")
             Disclaimer("因使用本工具产生的账号风险或数据异常，由使用者自行承担。")
         }

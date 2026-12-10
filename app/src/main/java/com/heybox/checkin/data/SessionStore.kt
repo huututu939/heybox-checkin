@@ -573,6 +573,12 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     }.getOrNull()
 
     /** 已排定的下一次执行时间，只用于界面展示。 */
+    /** 旧版闹钟只清一次：v1.15 的 requestCode 和新版有重叠，每次启动都清会误伤新闹钟。 */
+    fun legacyAlarmsCleared(): Boolean = prefs.getBoolean(KEY_LEGACY_ALARMS, false)
+
+    fun markLegacyAlarmsCleared() =
+        prefs.edit().putBoolean(KEY_LEGACY_ALARMS, true).apply()
+
     fun nextTrigger(): Long = prefs.getLong(key(KEY_NEXT_TRIGGER), 0L)
 
     fun setNextTrigger(ms: Long) = prefs.edit().putLong(key(KEY_NEXT_TRIGGER), ms).apply()
@@ -675,6 +681,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_WECOM_WEBHOOK = "wecom_webhook"
         private const val KEY_WECOM_ENABLED = "wecom_enabled"
         internal const val KEY_NEXT_TRIGGER = "next_trigger"
+        internal const val KEY_LEGACY_ALARMS = "legacy_alarms_cleared_v2"
         private const val KEY_LAST_RUN_DAY = "last_run_day"
         private const val KEY_RETRY_DAY = "retry_day"
         private const val KEY_RETRY_COUNT = "retry_count"

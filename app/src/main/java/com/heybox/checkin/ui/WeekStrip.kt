@@ -26,6 +26,8 @@ data class WeekCell(
     val batteryDelta: Long?,
     /** 失败时的原因，只有 FAILED 那格会有。 */
     val error: String? = null,
+    /** 平台自己的结果摘要（B 站经验、贴吧吧数、网易云成长值）；小黑盒为空。 */
+    val summary: String? = null,
     /** 失败分类，见 [com.heybox.checkin.data.FailureKind]。 */
     val errorKind: String? = null,
     /** 签到成功但奖励未入账：服务端没记账，通常是账号被平台限制。 */
@@ -75,6 +77,7 @@ internal fun weekCells(history: List<RunRecord>, now: Long, days: Int = 7): List
             coin = record?.coin ?: 0L,
             batteryDelta = record?.batteryDelta,
             error = record?.error,
+            summary = record?.summary,
             errorKind = record?.errorKind,
             signUnpaid = record?.signUnpaid == true,
             year = day.get(Calendar.YEAR),

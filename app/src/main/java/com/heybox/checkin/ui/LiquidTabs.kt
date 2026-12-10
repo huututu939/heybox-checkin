@@ -245,20 +245,21 @@ internal fun LiquidBottomBar(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val pill = RoundedCornerShape(percent = 50)
-    val barWidth = TabWidth * 2 + BarInset * 2
+    val tabs = HomeTab.entries
+    val barWidth = TabWidth * tabs.size + BarInset * 2
     val tabWidthPx = with(density) { TabWidth.toPx() }
 
     val currentTab by rememberUpdatedState(tab)
     val onTabNow by rememberUpdatedState(onTab)
 
-    val drag = remember {
+    val drag = remember(tabs.size) {
         DampedTabDrag(
             scope = scope,
-            tabsCount = 2,
-            initialIndex = if (tab == HomeTab.Today) 0 else 1,
+            tabsCount = tabs.size,
+            initialIndex = tabs.indexOf(tab).coerceAtLeast(0),
             tabWidthPx = { tabWidthPx },
             onSettled = { index ->
-                val settled = if (index == 0) HomeTab.Today else HomeTab.Settings
+                val settled = tabs.getOrNull(index) ?: return@DampedTabDrag
                 if (settled != currentTab) onTabNow(settled)
             },
         )
@@ -267,7 +268,7 @@ internal fun LiquidBottomBar(
     // 点页签、代码切页时，选中块滑到新位置
     LaunchedEffect(tab) {
         drag.value.animateTo(
-            targetValue = if (tab == HomeTab.Today) 0f else 1f,
+            targetValue = tabs.indexOf(tab).coerceAtLeast(0).toFloat(),
             animationSpec = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
         )
     }
@@ -361,8 +362,9 @@ internal fun LiquidBottomBar(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TabItem("今天", tab == HomeTab.Today, TabIcon.Today, press) { onTabNow(HomeTab.Today) }
-                    TabItem("设置", tab == HomeTab.Settings, TabIcon.Settings, press) { onTabNow(HomeTab.Settings) }
+                    HomeTab.entries.forEach { item ->
+                        TabItem(item.label, tab == item, item.icon, press) { onTabNow(item) }
+                    }
                 }
             }
 
@@ -399,7 +401,7 @@ internal fun LiquidBottomBar(
     }
 }
 
-private enum class TabIcon { Today, Settings }
+internal enum class TabIcon { Today, Record, Settings }
 
 @Composable
 private fun TabItem(
@@ -446,6 +448,22 @@ private fun TabItem(
                         lineTo(w * 0.7f, w * 0.42f)
                     }
                     drawPath(path, color, style = stroke)
+                }
+
+                TabIcon.Record -> {
+                    // 三根高低不同的柱子 + 底线：一眼看成「记录 / 统计」
+                    listOf(
+                        0.24f to 0.46f,
+                        0.46f to 0.26f,
+                        0.68f to 0.58f,
+                    ).forEach { (x, top) ->
+                        drawRoundRect(
+                            color = color,
+                            topLeft = Offset(w * x, w * top),
+                            size = androidx.compose.ui.geometry.Size(w * 0.14f, w * (0.80f - top)),
+                            cornerRadius = CornerRadius(w * 0.05f),
+                        )
+                    }
                 }
 
                 TabIcon.Settings -> {

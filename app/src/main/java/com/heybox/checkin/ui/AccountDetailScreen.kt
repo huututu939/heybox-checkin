@@ -1,0 +1,907 @@
+package com.heybox.checkin.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.heybox.checkin.data.AccountEntry
+import com.heybox.checkin.data.Platform
+import com.heybox.checkin.data.PlatformOptions
+import com.heybox.checkin.data.RunRecord
+import com.heybox.checkin.ui.theme.Ink
+import com.heybox.checkin.ui.theme.NumberSmall
+import com.heybox.checkin.ui.theme.NumberStyle
+import com.heybox.checkin.ui.theme.NumberTiny
+import com.heybox.checkin.ui.theme.glass
+
+/**
+ * 账号详情页：点看板上的某张卡进来。
+ *
+ * 小黑盒这一页保留原来的内容：到账、余额、每日四件、最近七天。
+ * B 站与贴吧各有自己的任务开关——平台之间不共用一套任务清单。
+ */
+@Composable
+internal fun AccountDetailScreen(
+    entry: AccountEntry,
+    record: RunRecord?,
+    options: PlatformOptions,
+    cells: List<WeekCell>,
+    enabledShares: Set<String>,
+    running: Boolean,
+    busy: Boolean,
+    stage: String,
+    onBack: () -> Unit,
+    onToggleShare: (String) -> Unit,
+    onToggleOption: (String, Boolean) -> Unit,
+    onCoinChange: (Int) -> Unit,
+    onMaxForumsChange: (Int) -> Unit,
+    onRun: () -> Unit,
+    onRelogin: () -> Unit,
+    onTogglePause: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+) {
+    BackHandler { onBack() }
+    // 删除是清凭据 + 历史的不可逆操作，必须先确认
+    var askDelete by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
+                Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            }
+            Spacer(Modifier.weight(1f))
+            PlatformIcon(platform = entry.platform, iconSize = 30)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                entry.platform.label,
+                style = NumberTiny,
+                color = Ink.muted,
+                fontSize = 11.sp,
+            )
+            Spacer(Modifier.width(10.dp))
+            val relogin = entry.expired || !entry.hasCredentials
+            val resumeAction: () -> Unit = { onTogglePause(false) }
+            val action: (() -> Unit)? = when {
+                running -> null
+                relogin -> onRelogin
+                entry.paused -> resumeAction
+                busy -> null
+                else -> onRun
+            }
+            Text(
+                when {
+                    running -> "执行中"
+                    relogin -> "重登"
+                    entry.paused -> "继续"
+                    busy -> "稍候"
+                    else -> "执行"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = when {
+                    relogin || running -> Ink.onAccent
+                    busy -> Ink.muted
+                    else -> Ink.onInk
+                },
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        when {
+                            relogin || running -> Ink.accent
+                            entry.paused -> Ink.ink
+                            busy -> Ink.raised
+                            else -> Ink.ink
+                        },
+                    )
+                    .then(if (action == null) Modifier else Modifier.clickable(onClick = action))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Text(
+            entry.label,
+            style = MaterialTheme.typography.displayLarge,
+            color = Ink.ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        if (running) {
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MarkSpinner()
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stage.ifBlank { "正在执行…" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Ink.accent,
+                    fontSize = 13.sp,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp)),
+                color = Ink.accent,
+                trackColor = Ink.raised,
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        SummaryCard(entry = entry, record = record)
+
+        when (entry.platform) {
+            Platform.HEYBOX -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("每日四件") {
+                    HeyboxTaskRows(
+                        record = record,
+                        enabledShares = enabledShares,
+                        onToggleShare = onToggleShare,
+                    )
+                }
+            }
+            Platform.BILIBILI -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("今日任务") {
+                    BilibiliTaskRows(
+                        options = options,
+                        onToggle = { key, on -> onToggleOption(key, on) },
+                        onCoinChange = onCoinChange,
+                    )
+                }
+            }
+            Platform.TIEBA -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("签到设置") {
+                    TiebaTaskRows(
+                        options = options,
+                        onMaxForumsChange = onMaxForumsChange,
+                    )
+                }
+            }
+            Platform.NETEASE -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("今日任务") {
+                    NeteaseTaskRows(record = record)
+                }
+            }
+            Platform.MIHOYO -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("要签的游戏") {
+                    MihoyoTaskRows(
+                        options = options,
+                        record = record,
+                        onToggle = { key, on -> onToggleOption(key, on) },
+                    )
+                }
+            }
+            Platform.SKLAND -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("要签的游戏") {
+                    SklandTaskRows(
+                        options = options,
+                        record = record,
+                        onToggle = { key, on -> onToggleOption(key, on) },
+                    )
+                }
+            }
+            Platform.KURO -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("今日任务") {
+                    KuroTaskRows(record = record)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        DetailSection("最近七天") {
+            WeekRow(cells)
+        }
+
+        Spacer(Modifier.height(18.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glass(RoundedCornerShape(24.dp), raised = false)
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            DetailTaskRow(
+                label = "暂停此账号",
+                state = null,
+                note = if (entry.paused) "当前已暂停，不会自动执行" else null,
+                trailing = {
+                    Switch(
+                        checked = entry.paused,
+                        onCheckedChange = { onTogglePause(it) },
+                        colors = switchColors(),
+                        modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                    )
+                },
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clickable { askDelete = true },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("删除账号", style = MaterialTheme.typography.bodyMedium, color = Ink.error, fontSize = 14.sp)
+            }
+        }
+
+        Spacer(Modifier.height(30.dp))
+    }
+
+    if (askDelete) {
+        GlassDialog(onDismissRequest = { askDelete = false }) {
+            DialogTitle("删除这个账号？")
+            Spacer(Modifier.height(8.dp))
+            DialogBody("会清掉「${entry.label}」的登录凭据、历史记录和定时，无法恢复。")
+            DialogActions(
+                primary = "删除",
+                onPrimary = {
+                    askDelete = false
+                    onDelete()
+                },
+                onSecondary = { askDelete = false },
+                danger = true,
+            )
+        }
+    }
+}
+
+/** 详情页顶部那张卡：平台自己的口径，不要把小黑盒的 H 币套到别的平台。 */
+@Composable
+private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp))
+            .padding(18.dp),
+    ) {
+        when (entry.platform) {
+            Platform.HEYBOX -> {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        record?.let { "H币 +${it.coinDelta}" } ?: "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            record?.let { "余额 ${it.coin}" } ?: "余额 —",
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            record?.let { "经验 ${it.exp}" } ?: "经验 —",
+                            style = NumberTiny,
+                            color = Ink.muted,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+                if (record?.signUnpaid == true) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(5.dp).clip(CircleShape).background(Ink.accent))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            "签到奖励暂未入账",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ink.muted,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                }
+            }
+            Platform.BILIBILI -> {
+                val exp = record?.rewards?.get("exp")
+                val coin = record?.rewards?.get("coin")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (exp != null) "经验 +$exp" else "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (coin != null) "硬币 $coin" else "硬币 —",
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+            Platform.TIEBA -> {
+                val forums = record?.rewards?.get("forums")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (forums != null) "$forums" else "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("个吧", style = NumberSmall, color = Ink.muted, fontSize = 13.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            record?.summary?.lineSequence()?.firstOrNull() ?: "—",
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            Platform.NETEASE -> {
+                val point = record?.rewards?.get("point")
+                val yunbei = record?.rewards?.get("yunbei")
+                val yunbeiState = record?.taskStates?.get("yunbei")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        when {
+                            point != null -> "成长值 +$point"
+                            record?.signed == true -> "今天已签"
+                            else -> "—"
+                        },
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                yunbei != null -> "云贝 +$yunbei"
+                                yunbeiState == "failed" -> "云贝签到失败"
+                                yunbeiState == "finish" -> "云贝已领"
+                                record?.signed == true -> "云贝未签"
+                                else -> "云贝 —"
+                            },
+                            style = NumberSmall,
+                            color = if (yunbeiState == "failed") Ink.error else Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+            Platform.MIHOYO -> {
+                val signed = record?.rewards?.get("signed")
+                val roles = record?.rewards?.get("roles")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (signed != null) "$signed 个角色" else "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (record?.signed == true) "今日已签" else "今日未签",
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                        if (roles != null) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "绑定 $roles 个角色",
+                                style = NumberTiny,
+                                color = Ink.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            Platform.SKLAND -> {
+                val signed = record?.rewards?.get("signed")
+                val roles = record?.rewards?.get("roles")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (signed != null) "$signed 个角色" else "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (record?.signed == true) "今日已签" else "今日未签",
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                        if (roles != null) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "绑定 $roles 个角色",
+                                style = NumberTiny,
+                                color = Ink.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            Platform.KURO -> {
+                val goods = record?.rewards?.get("goods")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        when {
+                            goods != null -> "$goods 星声"
+                            record?.signed == true -> "今日已签"
+                            else -> "—"
+                        },
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (record?.signed == true) "鸣潮 已签到" else "鸣潮 未签到",
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 详情页的小节标题 + 内容槽。 */
+@Composable
+internal fun DetailSection(title: String, content: @Composable () -> Unit) {
+    Text(title, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+    Spacer(Modifier.height(10.dp))
+    content()
+}
+
+/** 小黑盒的每日四件：签到 + 三个分享开关。 */
+@Composable
+private fun HeyboxTaskRows(
+    record: RunRecord?,
+    enabledShares: Set<String>,
+    onToggleShare: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "签到",
+            state = when {
+                record == null -> "—"
+                record.signed -> "已完成"
+                else -> "待执行"
+            },
+            trailing = null,
+        )
+        ShareTaskRow("分享帖子", SHARE_POST, enabledShares, onToggleShare)
+        ShareTaskRow("分享游戏", SHARE_GAME, enabledShares, onToggleShare)
+        ShareTaskRow("分享游戏评价", SHARE_REVIEW, enabledShares, onToggleShare)
+    }
+}
+
+@Composable
+private fun ShareTaskRow(
+    label: String,
+    id: String,
+    enabledShares: Set<String>,
+    onToggleShare: (String) -> Unit,
+) {
+    DetailTaskRow(
+        label = label,
+        state = null,
+        trailing = {
+            Switch(
+                checked = id in enabledShares,
+                onCheckedChange = { onToggleShare(id) },
+                colors = switchColors(),
+                modifier = Modifier.size(width = 40.dp, height = 24.dp),
+            )
+        },
+    )
+}
+
+/** B 站的任务开关。分享和投币默认关：分享会发动态，投币花真硬币。 */
+@Composable
+private fun BilibiliTaskRows(
+    options: PlatformOptions,
+    onToggle: (String, Boolean) -> Unit,
+    onCoinChange: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "观看视频",
+            state = null,
+            trailing = {
+                Switch(
+                    checked = options.watch,
+                    onCheckedChange = { onToggle("watch", it) },
+                    colors = switchColors(),
+                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                )
+            },
+        )
+        DetailTaskRow(
+            label = "分享视频",
+            state = null,
+            note = "会发动态",
+            trailing = {
+                Switch(
+                    checked = options.share,
+                    onCheckedChange = { onToggle("share", it) },
+                    colors = switchColors(),
+                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                )
+            },
+        )
+        DetailTaskRow(
+            label = "投币",
+            state = null,
+            note = "消耗硬币",
+            trailing = {
+                CoinStepper(value = options.coin, onChange = onCoinChange)
+            },
+        )
+        DetailTaskRow(
+            label = "漫画签到",
+            state = null,
+            trailing = {
+                Switch(
+                    checked = options.manga,
+                    onCheckedChange = { onToggle("manga", it) },
+                    colors = switchColors(),
+                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                )
+            },
+        )
+        DetailTaskRow(
+            label = "大会员权益",
+            state = null,
+            trailing = {
+                Switch(
+                    checked = options.vip,
+                    onCheckedChange = { onToggle("vip", it) },
+                    colors = switchColors(),
+                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                )
+            },
+        )
+    }
+}
+
+/** 贴吧：一次签到多少个吧。 */
+@Composable
+private fun TiebaTaskRows(
+    options: PlatformOptions,
+    onMaxForumsChange: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "签到全部关注吧",
+            state = null,
+            note = "逐个签到，失败不影响其它",
+            trailing = null,
+        )
+        DetailTaskRow(
+            label = "单次上限",
+            state = null,
+            note = "关注的吧太多时只签前 N 个",
+            trailing = {
+                MaxForumsStepper(value = options.maxForums, onChange = onMaxForumsChange)
+            },
+        )
+    }
+}
+
+/** 网易云：成长值和云贝是两个入口，各记一行。 */
+@Composable
+private fun NeteaseTaskRows(record: RunRecord?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "每日签到",
+            state = when {
+                record == null -> "—"
+                record.signed -> "已完成"
+                else -> "待执行"
+            },
+            note = "每天 2 成长值",
+            trailing = null,
+        )
+        val yunbeiState = record?.taskStates?.get("yunbei")
+        DetailTaskRow(
+            label = "云贝签到",
+            state = when (yunbeiState) {
+                "finish" -> "已完成"
+                "failed" -> "失败"
+                else -> if (record?.signed == true) "待执行" else "—"
+            },
+            note = "每天领一次云贝",
+            trailing = null,
+        )
+    }
+}
+
+/** 米游社：三款游戏各自开关，签到会覆盖每个游戏下的所有绑定角色。 */
+@Composable
+private fun MihoyoTaskRows(
+    options: PlatformOptions,
+    record: RunRecord?,
+    onToggle: (String, Boolean) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        MihoyoGameRow("原神", "genshin", options, record, onToggle)
+        MihoyoGameRow("崩铁", "hkrpg", options, record, onToggle)
+        MihoyoGameRow("绝区零", "zzz", options, record, onToggle)
+    }
+}
+
+/** 森空岛：明日方舟和终末地各自开关。 */
+@Composable
+private fun SklandTaskRows(
+    options: PlatformOptions,
+    record: RunRecord?,
+    onToggle: (String, Boolean) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        MihoyoGameRow("明日方舟", "arknights", options, record, onToggle)
+        MihoyoGameRow("终末地", "endfield", options, record, onToggle)
+    }
+}
+
+@Composable
+private fun MihoyoGameRow(
+    label: String,
+    key: String,
+    options: PlatformOptions,
+    record: RunRecord?,
+    onToggle: (String, Boolean) -> Unit,
+) {
+    val enabled = key in options.games
+    val state = record?.taskStates?.get(key)
+    DetailTaskRow(
+        label = label,
+        state = when (state) {
+            "finish" -> "已完成"
+            "already" -> "今日已签"
+            "failed" -> "失败"
+            "none" -> "无角色"
+            else -> null
+        },
+        note = if (enabled) null else "已关闭",
+        trailing = {
+            Switch(
+                checked = enabled,
+                onCheckedChange = { onToggle(key, it) },
+                colors = switchColors(),
+                modifier = Modifier.size(width = 40.dp, height = 24.dp),
+            )
+        },
+    )
+}
+
+/** 库街区：每天一次鸣潮活动签到。 */
+@Composable
+private fun KuroTaskRows(record: RunRecord?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "鸣潮每日签到",
+            state = when {
+                record == null -> "—"
+                record.signed -> "已完成"
+                else -> "待执行"
+            },
+            note = "每天领一次星声",
+            trailing = null,
+        )
+    }
+}
+
+/** 详情页里的一行任务：左标题右开关。 */
+@Composable
+private fun DetailTaskRow(
+    label: String,
+    state: String?,
+    note: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = Ink.ink, fontSize = 14.sp)
+            if (note != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(note, style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
+            }
+        }
+        if (state != null) {
+            Text(state, style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
+            if (trailing != null) Spacer(Modifier.width(10.dp))
+        }
+        trailing?.invoke()
+    }
+}
+
+/** 投币数量：0 / 1 / 3 / 5 四档，和常用脚本一致。 */
+@Composable
+private fun CoinStepper(value: Int, onChange: (Int) -> Unit) {
+    val steps = listOf(0, 1, 3, 5)
+    val index = steps.indexOf(value).coerceAtLeast(0)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Ink.raised.copy(alpha = 0.7f))
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "−",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (index == 0) Ink.muted else Ink.ink,
+            fontSize = 15.sp,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(enabled = index > 0) { onChange(steps[index - 1]) }
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+        )
+        Text(
+            "$value",
+            style = NumberSmall,
+            color = Ink.ink,
+            fontSize = 13.sp,
+            modifier = Modifier.width(20.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Text(
+            "＋",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (index == steps.lastIndex) Ink.muted else Ink.ink,
+            fontSize = 15.sp,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(enabled = index < steps.lastIndex) { onChange(steps[index + 1]) }
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+        )
+    }
+}
+
+/** 单次签多少个吧。 */
+@Composable
+private fun MaxForumsStepper(value: Int, onChange: (Int) -> Unit) {
+    val steps = listOf(10, 30, 50, 100)
+    val index = steps.indexOf(value).coerceAtLeast(1)
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Ink.raised.copy(alpha = 0.7f))
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "−",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (index == 0) Ink.muted else Ink.ink,
+            fontSize = 15.sp,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(enabled = index > 0) { onChange(steps[index - 1]) }
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+        )
+        Text(
+            "$value",
+            style = NumberSmall,
+            color = Ink.ink,
+            fontSize = 13.sp,
+            modifier = Modifier.width(28.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        Text(
+            "＋",
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (index == steps.lastIndex) Ink.muted else Ink.ink,
+            fontSize = 15.sp,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(enabled = index < steps.lastIndex) { onChange(steps[index + 1]) }
+                .padding(horizontal = 9.dp, vertical = 3.dp),
+        )
+    }
+}

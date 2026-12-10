@@ -8,38 +8,44 @@ import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.heybox.checkin.data.PermissionState
-import com.heybox.checkin.core.HeyboxConfig
-import com.heybox.checkin.BuildConfig
-import com.heybox.checkin.data.AccountSummary
-import com.heybox.checkin.data.FailureKind
+import com.heybox.checkin.core.platform.PlatformRecordSync
+import com.heybox.checkin.data.BackupRestore
+import com.heybox.checkin.data.AccountEntry
+import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.AppLog
+import com.heybox.checkin.data.HistoryBackup
 import com.heybox.checkin.data.InboxFeed
 import com.heybox.checkin.data.InboxMessage
+import com.heybox.checkin.data.Platform
+import com.heybox.checkin.data.PlatformOptions
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SettingsExport
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.data.SessionStore
-import com.heybox.checkin.data.HistoryBackup
 import com.heybox.checkin.data.backupImportSummary
 import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.missStreak
-import com.kyant.backdrop.backdrops.layerBackdrop
 import com.heybox.checkin.ui.theme.LocalBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.heybox.checkin.work.CheckInService
@@ -54,13 +60,10 @@ import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
-
-
-internal enum class HomeTab { Today, Settings }
-
-internal data class Permissions(val notify: Boolean, val battery: Boolean, val exactAlarm: Boolean) {
-    val readyCount: Int get() = listOf(notify, battery, exactAlarm).count { it }
-}
+internal const val SHARE_POST = "1"
+internal const val SHARE_GAME = "19"
+internal const val SHARE_REVIEW = "31"
+internal val SHARE_IDS = listOf(SHARE_POST, SHARE_GAME, SHARE_REVIEW)
 
 /**
  * 自动签到的四个相关值总是成对出现（排程开关、下次触发、窗口起止），
@@ -75,79 +78,75 @@ internal data class AutoPlan(
     val paused: Boolean = false,
 )
 
-internal const val SHARE_POST = "1"
-internal const val SHARE_GAME = "19"
-internal const val SHARE_REVIEW = "31"
-internal val SHARE_IDS = listOf(SHARE_POST, SHARE_GAME, SHARE_REVIEW)
-internal val TAB_BOTTOM = 190.dp
+internal data class Permissions(val notify: Boolean, val battery: Boolean, val exactAlarm: Boolean) {
+    val readyCount: Int get() = listOf(notify, battery, exactAlarm).count { it }
+}
 
 /**
- * 首页拆成「今天 / 设置」两个页签：
- * 今天 = 状态 + 到账数字 + 下次时间 + 四个任务 + 七天记录，一屏放得下；
- * 设置 = 自动签到、值守、通知、显示、账号、数据与帮助。
+ * 首页：今天 / 记录 / 设置三个页签。
+ *
+ * 今天页是统一签到看板——所有平台的所有账号平铺在一屏；
+ * 点某张卡进该账号的详情，平台差异都在那一层里。
  */
 @Composable
 internal fun HomeScreen(
     context: Context,
     store: SessionStore,
-    config: HeyboxConfig,
-    accounts: List<AccountSummary>,
-    activeSlot: Int,
+    accounts: List<AccountEntry>,
     appearance: String,
     darkTheme: Boolean,
     resumeTick: Int,
-    previewExpired: Boolean = false,
     previewHistory: List<RunRecord>? = null,
     previewUpdate: UpdateInfo? = null,
     previewInbox: List<InboxMessage>? = null,
     onAppearanceChange: (String) -> Unit,
-    onSwitchAccount: (Int) -> Unit,
-    onAddAccount: () -> Unit,
-    onRenameAccount: (Int, String) -> Unit,
-    onReloginAccount: (Int) -> Unit,
-    onTogglePauseAccount: (Int, Boolean) -> Unit,
-    onLogout: () -> Unit,
+    onAccountsChanged: () -> Unit,
+    onAddPlatform: (Platform) -> Unit,
+    onLoggedInPlatform: (Platform, Map<String, String>, String, String?) -> Unit,
+    reloginRequest: AccountRef? = null,
+    onReloginRequestConsumed: () -> Unit = {},
+    onReloginAccount: (AccountRef) -> Unit,
+    onLogoutAccount: (AccountRef) -> Unit,
 ) {
-    var history by remember { mutableStateOf(previewHistory ?: recentHistory(store)) }
-    // 两个账号的今日收益并列：切换账号时不用再进账号页逐个数
-    var slotEarnings by remember { mutableStateOf<Map<Int, SlotEarning>>(emptyMap()) }
     var tab by remember { mutableStateOf(HomeTab.Today) }
+    var detailRef by remember { mutableStateOf<AccountRef?>(null) }
+    var showInbox by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
-    var showRecord by remember { mutableStateOf(false) }
-    var showAccounts by remember { mutableStateOf(false) }
     var showFaq by remember { mutableStateOf(false) }
     var showData by remember { mutableStateOf(false) }
+    var showAccounts by remember { mutableStateOf(false) }
+    var showPicker by remember { mutableStateOf(false) }
+    var loginPlatform by remember { mutableStateOf<Platform?>(null) }
+    // 重登时复用同一个账号槽位；null 表示这是「添加新账号」
+    var reloginRef by remember { mutableStateOf<AccountRef?>(null) }
     var startupHelp by remember { mutableStateOf(false) }
     var askHideRecent by remember { mutableStateOf(false) }
+    var foundBackup by remember { mutableStateOf<BackupRestore.Plan?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
     var plan by remember {
         mutableStateOf(
             AutoPlan(
                 scheduled = previewHistory != null || store.scheduledEnabled(),
-                nextAt = if (previewHistory != null) previewNextRun() else store.nextTrigger(),
+                nextAt = if (previewHistory != null) previewNextRun() else earliestNextTrigger(context, accounts),
                 startHour = store.windowStart(),
                 endHour = store.windowEnd(),
-                paused = store.paused(),
+                paused = false,
             ),
         )
     }
-    var expired by remember { mutableStateOf(store.sessionExpired() || previewExpired) }
+    var permissions by remember { mutableStateOf(readPermissions(context)) }
     var hideRecent by remember { mutableStateOf(store.hideFromRecents()) }
     var successNotify by remember { mutableStateOf(store.successNotify()) }
     var nightQuiet by remember { mutableStateOf(store.nightQuiet()) }
     var windowBias by remember { mutableStateOf(store.windowBias()) }
     var enabledShares by remember {
-        mutableStateOf(
-            if (previewHistory != null) setOf(SHARE_POST, SHARE_GAME, SHARE_REVIEW) else store.enabledShares(),
-        )
+        mutableStateOf(if (previewHistory != null) setOf(SHARE_POST, SHARE_GAME, SHARE_REVIEW) else store.enabledShares())
     }
-    var permissions by remember { mutableStateOf(readPermissions(context)) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var launching by remember { mutableStateOf(false) }
-    var sawRunning by remember { mutableStateOf(false) }
-    // 启动时自动查一次更新；失败就静默，别拿网络问题烦人
+    // 分享开关是按小黑盒账号（槽位）存的：详情页要读对应槽位，不能都读 0 号槽
+    var sharesRevision by remember { mutableStateOf(0) }
     var update by remember { mutableStateOf(previewUpdate) }
     var showPermissionHelp by remember { mutableStateOf(false) }
-    // 公告从 docs/inbox.json 拉取；预置数据只给 debug 走查用，release 走真实缓存。
     var inbox by remember {
         mutableStateOf(previewInbox ?: InboxFeed.decodeCache(store.inboxCache()))
     }
@@ -156,13 +155,49 @@ internal fun HomeScreen(
     }
     var inboxOpen by remember { mutableStateOf(previewInbox != null) }
     var inboxSyncing by remember { mutableStateOf(false) }
-    var inboxCheckedAt by remember {
-        mutableStateOf(if (previewInbox != null) System.currentTimeMillis() else store.inboxCheckedAt())
-    }
-    var inboxCheckOk by remember {
-        mutableStateOf(if (previewInbox != null) true else store.inboxCheckOk())
-    }
+    var inboxCheckedAt by remember { mutableStateOf(if (previewInbox != null) System.currentTimeMillis() else store.inboxCheckedAt()) }
+    var inboxCheckOk by remember { mutableStateOf(if (previewInbox != null) true else store.inboxCheckOk()) }
     val inboxScope = rememberCoroutineScope()
+
+    // 值守设备可能整天不锁屏：过了午夜没有重组，「今天」就还挂在昨天
+    var dayTick by remember { mutableStateOf(dayKey(System.currentTimeMillis())) }
+    // 一次执行结束后要让卡片状态重新算：RunState 落回 false 时 +1
+    var dataTick by remember { mutableStateOf(0) }
+    // B 站经验是异步结算的：回到 App 时补一次账，别让当天记录一直停在「经验 +0」。
+    // 半小时最多试一次，免得来回切 App 反复打接口。
+    var lastExpSync by remember { mutableStateOf(0L) }
+    // 「执行 N」点下到服务真正置位之间有一个空窗，双击会起两条串行循环
+    var startingAll by remember { mutableStateOf(false) }
+    LaunchedEffect(resumeTick) {
+        if (previewHistory != null) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        if (now - lastExpSync < 30 * 60_000L) return@LaunchedEffect
+        if (!PlatformRecordSync.pending(context)) return@LaunchedEffect
+        lastExpSync = now
+        PlatformRecordSync.refreshToday(context)
+        dataTick++
+    }
+    // 运行态：哪个账号在跑、跑到哪一步。放在 states 之前，卡片要用它。
+    val runningAny by RunState.running.collectAsState()
+    val runningRef by RunState.account.collectAsState()
+    val stage by RunState.stage.collectAsState()
+    val running = runningAny && runningRef != null
+
+    // 每个账号今天的状态；平台差异在 [accountState] 里消化
+    val states = remember(accounts, resumeTick, previewHistory, dataTick, runningRef, stage, dayTick) {
+        if (previewHistory != null) {
+            previewStates(accounts)
+        } else {
+            accounts.associate { entry ->
+                entry.ref to if (entry.ref == runningRef) {
+                    AccountCardState(AccountState.RUNNING, stage.ifBlank { "正在执行…" })
+                } else {
+                    accountState(context, entry)
+                }
+            }
+        }
+    }
+
     val refreshInbox: () -> Unit = {
         if (previewInbox == null && !inboxSyncing) {
             inboxSyncing = true
@@ -173,7 +208,6 @@ internal fun HomeScreen(
                     store.markInboxChecked(now, result.isSuccess)
                     inboxCheckedAt = now
                     inboxCheckOk = result.isSuccess
-                    // 拉取失败只更新同步状态，保留上次缓存；别让一次断网把公告清空。
                     result.getOrNull()?.let { fresh ->
                         inbox = fresh
                         store.setInboxCache(InboxFeed.encodeCache(fresh))
@@ -184,40 +218,31 @@ internal fun HomeScreen(
             }
         }
     }
-    // 首启发现设备上已有自动备份时，弹窗问一次要不要恢复
-    var foundBackup by remember { mutableStateOf<List<RunRecord>?>(null) }
+
     LaunchedEffect(Unit) {
         if (previewHistory != null || previewUpdate != null) return@LaunchedEffect
-        // 12 小时内查过就不再打 GitHub：未认证接口 60 次/小时/IP，开关几次 App 就会撞 403。
-        // 覆盖安装后 versionCode 变了，旧检查时间作废，立刻查一次。
         if (!UpdateCheck.shouldAutoCheck(
                 lastCheckedAt = store.updateCheckedAt(),
                 lastOk = store.updateCheckOk(),
                 checkedVersion = store.updateCheckedVersion(),
-                currentVersion = BuildConfig.VERSION_CODE,
+                currentVersion = com.heybox.checkin.BuildConfig.VERSION_CODE,
             )
         ) {
             return@LaunchedEffect
         }
         val result = UpdateCheck.latest()
-        store.markUpdateChecked(BuildConfig.VERSION_CODE, ok = result.isSuccess)
+        store.markUpdateChecked(com.heybox.checkin.BuildConfig.VERSION_CODE, ok = result.isSuccess)
         result.onSuccess { info ->
             val skipped = info.tag == store.skippedVersion()
-            if (!skipped && UpdateCheck.isNewer(info.tag, BuildConfig.VERSION_NAME)) update = info
+            if (!skipped && UpdateCheck.isNewer(info.tag, com.heybox.checkin.BuildConfig.VERSION_NAME)) update = info
         }
     }
-    // 公告冷启动和回前台各查一次；成功 30 分钟内不重复，失败 10 分钟后重试。
-    // 失败只改同步状态，缓存里的旧公告继续可读。
     LaunchedEffect(Unit) {
-        if (previewInbox != null) return@LaunchedEffect
-        // 冷启动强制查一次：用户打开 App 就应该看到新公告，不被上次的时间戳挡住。
-        refreshInbox()
+        if (previewInbox == null) refreshInbox()
     }
     LaunchedEffect(resumeTick) {
-        if (previewInbox != null) return@LaunchedEffect
-        if (InboxFeed.shouldCheck(store.inboxCheckedAt(), store.inboxCheckOk())) refreshInbox()
+        if (previewInbox == null && InboxFeed.shouldCheck(store.inboxCheckedAt(), store.inboxCheckOk())) refreshInbox()
     }
-    // App 一直开着时，打开收件箱也补一次检查，不用杀进程重进。
     LaunchedEffect(inboxOpen) {
         if (inboxOpen && previewInbox == null &&
             InboxFeed.shouldCheck(store.inboxCheckedAt(), store.inboxCheckOk())
@@ -225,45 +250,38 @@ internal fun HomeScreen(
             refreshInbox()
         }
     }
-    val runningAny by RunState.running.collectAsState()
-    val runningSlot by RunState.slot.collectAsState()
-    // 另一个账号在后台跑时，当前账号页面不显示「执行中」
-    val running = runningAny && runningSlot == activeSlot
-    val stage by RunState.stage.collectAsState()
-    val todayScroll = rememberScrollState()
 
-    /** 自动签到开关 / 窗口变更影响所有账号，逐个重排；返回当前账号的下次时间给界面用。 */
-    fun scheduleAll(): Long {
-        if (previewHistory != null) return plan.nextAt
-        var next = 0L
-        store.accountSlots().forEach { slot ->
-            val at = Scheduler.scheduleNext(context, slot)
-            if (slot == activeSlot) next = at
+    val runScope = rememberCoroutineScope()
+    LaunchedEffect(runningAny) {
+        if (!runningAny && previewHistory == null) {
+            dataTick++
+            // 执行可能把账号标成「登录已过期」：重读账号列表，卡片/详情才会出现「重登」
+            onAccountsChanged()
         }
-        return next
     }
+    val todayScroll = rememberScrollState()
     val settingsScroll = rememberScrollState()
 
-    // 首次进首页时，如果还有权限没开，提醒一次（之后不再打扰）
+    /** 自动签到开关 / 窗口变更影响所有账号，逐个重排。 */
+    fun scheduleAll(): Long {
+        if (previewHistory != null) return plan.nextAt
+        val list = AccountRegistry.all(context)
+        list.forEach { entry -> Scheduler.scheduleNext(context, entry.ref) }
+        // 界面上要显示所有账号里最早的一次，而不是 detailRef 对应账号的时间
+        return earliestNextTrigger(context, list)
+    }
+
     LaunchedEffect(Unit) {
         if (previewHistory == null && !store.permissionHelpSeen() && permissions.readyCount < 3) {
             showPermissionHelp = true
         }
     }
 
-    // 重装 / 清数据后，设备里的自动备份是唯一完整历史——问一次要不要恢复。
-    // 条件只看「问过没有」：本机已有 1 条失败记录也不能把提示锁死；
-    // 本机不比备份少（老用户升级、备份本就是本机写出的）就静默跳过，不打扰
+    // 重装 / 清数据后，设备里的自动备份是唯一完整历史——按账号问一次要不要恢复。
     LaunchedEffect(Unit) {
         if (previewHistory != null) return@LaunchedEffect
-        val heyboxId = config.session.heyboxId
-        if (store.backupHandled(heyboxId)) return@LaunchedEffect
-        val records = withContext(Dispatchers.IO) { HistoryBackup.findBackup(context, heyboxId) } ?: return@LaunchedEffect
-        if (store.history().size >= records.size) {
-            store.markBackupHandled(heyboxId)
-            return@LaunchedEffect
-        }
-        foundBackup = records
+        val plan = withContext(Dispatchers.IO) { BackupRestore.pending(context) } ?: return@LaunchedEffect
+        foundBackup = plan
     }
 
     update?.let { info ->
@@ -275,10 +293,6 @@ internal fun HomeScreen(
         )
     }
 
-    // 值守设备可能整天不锁屏：过了午夜没有重组，「今天」就还挂在昨天。
-    // 睡到下一个零点把自己叫醒一次。放在 showAbout/showRecord 的提前 return 之前——
-    // 不然进了记录页 ticker 就离开组合，记录页跨午夜还是昨天的格子
-    var dayTick by remember { mutableStateOf(dayKey(System.currentTimeMillis())) }
     LaunchedEffect(Unit) {
         if (previewHistory != null) return@LaunchedEffect
         while (true) {
@@ -294,25 +308,24 @@ internal fun HomeScreen(
         }
     }
 
-    val inboxUnread = inbox.count { it.id !in inboxReadIds }
-    // 收益摘要跟随账号、执行结束、回前台与跨天刷新；preview 只造和预览历史一致的数据
-    LaunchedEffect(resumeTick, dayTick, running, accounts, history) {
-        slotEarnings = if (previewHistory != null) {
-            accounts.associate { account ->
-                val current = account.slot == activeSlot
-                account.slot to SlotEarning(
-                    ranToday = current,
-                    executed = current,
-                    signed = current,
-                    coinDelta = if (current) 300L else 0L,
-                    unpaid = false,
-                    paused = account.paused,
-                )
-            }
+    // 通知栏点「重新登录」带过来的账号：进页面后直接开对应登录流程，
+    // 先收起其它二级页，否则它们排在 loginPlatform 之前 return，通知就到不了登录页
+    LaunchedEffect(reloginRequest) {
+        val ref = reloginRequest ?: return@LaunchedEffect
+        onReloginRequestConsumed()
+        inboxOpen = false
+        showPicker = false
+        showAccounts = false
+        detailRef = null
+        if (ref.platform == Platform.HEYBOX) {
+            onReloginAccount(ref)
         } else {
-            loadSlotEarnings(context, accounts, activeSlot, history, System.currentTimeMillis())
+            reloginRef = ref
+            loginPlatform = ref.platform
         }
     }
+
+    val inboxUnread = inbox.count { it.id !in inboxReadIds }
     val markInboxRead: (String) -> Unit = { id ->
         if (id !in inboxReadIds) {
             store.markInboxRead(id)
@@ -339,38 +352,167 @@ internal fun HomeScreen(
         )
         return
     }
+
+    if (showPicker) {
+        PlatformPickerScreen(
+            used = accounts.groupingBy { it.platform }.eachCount(),
+            onBack = { showPicker = false },
+            onPick = { platform ->
+                showPicker = false
+                reloginRef = null
+                if (platform == Platform.HEYBOX) {
+                    // 小黑盒只走手机号验证码登录：交给宿主切到原生登录页，
+                    // 千万别落到 PlatformLoginScreen 里变成网页登录
+                    onAddPlatform(platform)
+                } else {
+                    loginPlatform = platform
+                }
+            },
+        )
+        return
+    }
+
+    loginPlatform?.let { platform ->
+        PlatformLoginScreen(
+            platform = platform,
+            onBack = {
+                loginPlatform = null
+                reloginRef = null
+            },
+            onLoggedIn = { cookies, accountId, displayName ->
+                val target = reloginRef
+                if (target != null) {
+                    // 重登：写回原账号，别新开一个槽位
+                    val store = com.heybox.checkin.data.PlatformStore(context)
+                    // 重登可能换了账号：把元数据一起更新，别一直挂着旧昵称/旧 ID
+                    store.updateIdentity(target, accountId, displayName)
+                    store.saveCookies(target, cookies, displayName)
+                    store.clearExpired(target)
+                    if (!AccountRegistry.ranToday(context, target) && SessionStore(context).scheduledEnabled()) {
+                        Scheduler.scheduleNext(context, target)
+                    }
+                    onAccountsChanged()
+                } else {
+                    onLoggedInPlatform(platform, cookies, accountId, displayName)
+                }
+                loginPlatform = null
+                reloginRef = null
+            },
+        )
+        return
+    }
+
+    val detail = detailRef?.let { ref -> accounts.firstOrNull { it.ref == ref } }
+    if (detail != null) {
+        val history = if (previewHistory != null) previewHistory else AccountRegistry.history(context, detail.ref)
+        val record = history.firstOrNull { AccountRegistry.sameLocalDay(it.at, System.currentTimeMillis()) }
+        val cells = remember(history, dayTick) { weekCells(history, System.currentTimeMillis()) }
+        // 开关状态放在这里：只写存储不刷新状态的话，点完开关要等下一次重组才有反应
+        var detailOptions by remember(detail.ref, dataTick) {
+            mutableStateOf(AccountRegistry.options(context, detail.ref))
+        }
+        // 走查用：假数据里的 B 站账号固定显示「执行中」，方便看进度反馈
+        val previewRunning = previewHistory != null && detail.ref == AccountRef(Platform.BILIBILI, 0)
+        // 分享开关跟随当前打开的小黑盒账号，而不是固定的 0 号槽
+        val detailShares = remember(detail.ref, sharesRevision, enabledShares) {
+            when {
+                detail.platform != Platform.HEYBOX -> emptySet()
+                previewHistory != null -> enabledShares
+                else -> SessionStore(context, detail.slot).enabledShares()
+            }
+        }
+        AccountDetailScreen(
+            entry = detail,
+            record = record,
+            options = detailOptions,
+            cells = cells,
+            enabledShares = detailShares,
+            running = previewRunning || (running && runningRef == detail.ref),
+            busy = running,
+            stage = if (previewRunning) "正在观看视频…" else stage,
+            onBack = { detailRef = null },
+            onRun = {
+                runCatching { CheckInService.start(context, detail.ref, force = true) }
+                    .onFailure { error = "无法启动执行服务：${describe(it)}" }
+            },
+            onRelogin = {
+                if (detail.platform == Platform.HEYBOX) {
+                    onReloginAccount(detail.ref)
+                } else {
+                    reloginRef = detail.ref
+                    loginPlatform = detail.platform
+                }
+            },
+            onTogglePause = { paused ->
+                AccountRegistry.setPaused(context, detail.ref, paused)
+                if (paused) {
+                    Scheduler.cancel(context, detail.ref)
+                } else if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, detail.ref)) {
+                    Scheduler.scheduleNext(context, detail.ref)
+                }
+                onAccountsChanged()
+            },
+            onDelete = {
+                onLogoutAccount(detail.ref)
+                detailRef = null
+            },
+            onToggleShare = { id ->
+                val shareStore = SessionStore(context, detail.slot)
+                shareStore.setShareTaskEnabled(id, !shareStore.shareTaskEnabled(id))
+                sharesRevision++
+            },
+            onToggleOption = { key, on ->
+                val next = when (key) {
+                    "watch" -> detailOptions.copy(watch = on)
+                    "share" -> detailOptions.copy(share = on)
+                    "manga" -> detailOptions.copy(manga = on)
+                    "vip" -> detailOptions.copy(vip = on)
+                    "genshin", "hkrpg", "zzz", "arknights", "endfield" -> detailOptions.copy(
+                        games = if (on) detailOptions.games + key else detailOptions.games - key,
+                    )
+                    else -> detailOptions
+                }
+                detailOptions = next
+                AccountRegistry.setOptions(context, detail.ref, next)
+            },
+            onCoinChange = { value ->
+                detailOptions = detailOptions.copy(coin = value)
+                AccountRegistry.setOptions(context, detail.ref, detailOptions)
+            },
+            onMaxForumsChange = { value ->
+                detailOptions = detailOptions.copy(maxForums = value)
+                AccountRegistry.setOptions(context, detail.ref, detailOptions)
+            },
+        )
+        return
+    }
+
     if (showAccounts) {
         AccountScreen(
             accounts = accounts,
-            activeSlot = activeSlot,
             onBack = { showAccounts = false },
-            onSwitch = { slot ->
-                onSwitchAccount(slot)
+            onAdd = { reloginRef = null; showPicker = true },
+            onRelogin = { ref ->
                 showAccounts = false
-            },
-            onAdd = { onAddAccount() },
-            onRename = onRenameAccount,
-            onRelogin = { slot ->
-                onReloginAccount(slot)
-                showAccounts = false
-            },
-            onTogglePause = { slot, paused ->
-                onTogglePauseAccount(slot, paused)
-                // 当前账号的状态就在这一屏上，改完要立刻反映，不能等下一次 resume
-                if (slot == activeSlot) {
-                    plan = plan.copy(
-                        paused = paused,
-                        nextAt = when {
-                            paused -> 0L
-                            previewHistory != null -> plan.nextAt
-                            else -> store.nextTrigger()
-                        },
-                    )
+                if (ref.platform == Platform.HEYBOX) {
+                    onReloginAccount(ref)
+                } else {
+                    reloginRef = ref
+                    loginPlatform = ref.platform
                 }
             },
-            onLogout = {
-                onLogout()
+            onTogglePause = { ref, paused ->
+                AccountRegistry.setPaused(context, ref, paused)
+                if (paused) {
+                    Scheduler.cancel(context, ref)
+                } else if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, ref)) {
+                    Scheduler.scheduleNext(context, ref)
+                }
+                onAccountsChanged()
+            },
+            onLogout = { ref ->
                 showAccounts = false
+                onLogoutAccount(ref)
             },
         )
         return
@@ -389,11 +531,11 @@ internal fun HomeScreen(
             onBack = { showData = false },
             onImport = { cfg ->
                 SettingsExport.save(store, cfg)
+                hideRecent = store.hideFromRecents()
                 successNotify = cfg.successNotify
                 nightQuiet = cfg.nightQuiet
                 windowBias = cfg.windowBias
                 enabledShares = store.enabledShares()
-                hideRecent = cfg.hideFromRecents
                 onAppearanceChange(cfg.appearance)
                 plan = plan.copy(
                     scheduled = cfg.scheduled,
@@ -402,118 +544,54 @@ internal fun HomeScreen(
                     nextAt = if (cfg.scheduled) scheduleAll() else 0L,
                 )
             },
-            onHistoryChanged = { history = recentHistory(store) },
+            onHistoryChanged = { onAccountsChanged() },
         )
         return
     }
-    if (showRecord) {
-        RecordScreen(
-            history = history,
-            dayStamp = dayTick,
-            accountLabel = accounts.firstOrNull { it.slot == activeSlot }?.alias,
-            onBack = { showRecord = false },
-        )
-        return
-    }
-
-    val now = System.currentTimeMillis()
-    // 只有同一天的记录才能当「今天」用，否则跨天之后首页会挂着昨天的完成态和增量。
-    // 从 history 派生而不是单独存一份：导入备份后两条数据源会短暂不一致
-    val todayRecord = history.firstOrNull { isSameLocalDay(it.at, now) }
-    val ranToday = todayRecord != null
-    val shareDone = todayRecord?.let { run ->
-        enabledShares.all { run.taskStates[it] == "finish" }
-    } == true
-    val status = when {
-        running -> TodayStatus.RUNNING
-        error != null -> TodayStatus.INCOMPLETE
-        ranToday && todayRecord.signed == true && shareDone -> TodayStatus.DONE
-        ranToday && todayRecord.signed == true -> TodayStatus.SIGNED
-        ranToday && todayRecord.error != null -> TodayStatus.FAILED
-        else -> TodayStatus.PENDING
-    }
-    // 这两行每次重组都会执行，包上 remember；key 带当天日期（午夜 tick 会变），跨天后自然重算
-    val cells = remember(history, dayTick) { weekCells(history, now) }
-    // 连续没签上也属于「今天该知道的事」：闹钟被 ROM 清掉不会留下失败记录，
-    // 只靠记录页等用户自己翻是发现不了的
-    val missed = remember(history, dayTick) { missStreak(history, now) }
-    val lastFailure = history.firstOrNull { !it.signed && it.error != null }
-    val lastReason = lastFailure?.error
-    // 登录过期时横幅直接给「重新登录」，比让用户点进记录页自己判断有用
-    val needsRelogin = FailureKind.from(lastFailure?.errorKind) == FailureKind.SESSION
 
     LaunchedEffect(resumeTick) {
-        // 预览模式不碰真实状态：不重排闹钟、不覆盖假数据。
         if (previewHistory != null) return@LaunchedEffect
         permissions = readPermissions(context)
         val scheduledNow = store.scheduledEnabled()
-        val stored = store.nextTrigger()
-        val pausedNow = store.paused()
-        val nextAtNow = if (scheduledNow && !pausedNow) {
-            when {
-                // 正在执行的那次会自己排下一次，这里别抢。
-                RunLock.isBusy() || RunState.running.value -> stored
-                // 未来的时间不要重新抽签，但要重新落一次闹钟：
-                // force-stop / 系统清理会取消 AlarmManager 里的闹钟，只留下 prefs 里的时间。
-                stored > System.currentTimeMillis() -> if (Scheduler.rearm(context, stored)) stored else 0L
-                else -> Scheduler.scheduleNext(context)
+        val pausedNow = detailRef?.let { AccountRegistry.paused(context, it) } ?: false
+        if (scheduledNow && !(RunLock.isBusy() || RunState.running.value)) {
+            val now = System.currentTimeMillis()
+            // 逐个账号确认闹钟：被 ROM 清掉的重新落一次，时间已过的重新抽。
+            // 只按 0 号槽的 next_trigger 操作会把这个号的时间写到别的账号上。
+            accounts.forEach { entry ->
+                val ref = entry.ref
+                if (AccountRegistry.paused(context, ref) || !entry.hasCredentials) return@forEach
+                val at = AccountRegistry.nextTrigger(context, ref)
+                when {
+                    entry.expired -> Scheduler.scheduleNext(context, ref, skipToday = true)
+                    at <= 0L || at <= now -> Scheduler.scheduleNext(context, ref)
+                    else -> Scheduler.rearm(context, at, ref)
+                }
             }
-        } else {
-            0L
         }
-        plan = AutoPlan(scheduledNow, nextAtNow, store.windowStart(), store.windowEnd(), pausedNow)
-        expired = store.sessionExpired()
-        history = recentHistory(store)
+        plan = AutoPlan(
+            scheduled = scheduledNow,
+            nextAt = if (scheduledNow) earliestNextTrigger(context, accounts) else 0L,
+            startHour = store.windowStart(),
+            endHour = store.windowEnd(),
+            paused = pausedNow,
+        )
         Widgets.refresh(context)
     }
     LaunchedEffect(running) {
         if (previewHistory != null) return@LaunchedEffect
-        launching = false
-        if (running) {
-            sawRunning = true
-            return@LaunchedEffect
-        }
+        if (running) return@LaunchedEffect
         plan = plan.copy(
             scheduled = store.scheduledEnabled(),
-            nextAt = store.nextTrigger(),
+            nextAt = earliestNextTrigger(context, accounts),
             startHour = store.windowStart(),
             endHour = store.windowEnd(),
         )
-        expired = store.sessionExpired()
-        history = recentHistory(store)
-        // 只在「这次界面亲眼看到过一次执行结束」后回填错误，
-        // 避免冷启动时把昨天留下的失败文案又顶到横幅里。
-        if (sawRunning) {
-            val result = store.lastResult()
-            error = if (result != null && (result.startsWith("失败") || result.startsWith("登录已过期"))) {
-                result
-            } else {
-                null
-            }
-        }
         Widgets.refresh(context)
     }
-    // 服务启动到 RunState 置位之间有个很短的窗口，按钮先锁住，避免连点拉起两次。
-    LaunchedEffect(launching) {
-        if (launching) {
-            delay(2500)
-            if (!RunState.isRunning(activeSlot)) launching = false
-        }
-    }
 
-    val runNow: () -> Unit = {
-        if (RunLock.isBusy()) {
-            error = "已有一次任务在执行，本次忽略"
-        } else {
-            error = null
-            launching = true
-            runCatching { CheckInService.start(context, slot = activeSlot, force = true) }
-                .onFailure {
-                    launching = false
-                    error = "无法启动执行服务：${describe(it)}"
-                }
-        }
-    }
+    // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
+    BackHandler(enabled = tab != HomeTab.Today) { tab = HomeTab.Today }
 
     val pageBackdrop = rememberLayerBackdrop()
     // 底栏要同时折射「页面内容」和「背景光斑」：只取页面层的话，空白处是透明的，玻璃会发灰
@@ -523,119 +601,171 @@ internal fun HomeScreen(
     } else {
         pageBackdrop
     }
+
+    val pendingCount = accounts.count {
+        val kind = states[it.ref]?.kind
+        kind == AccountState.PENDING || kind == AccountState.FAILED
+    }
+    val nextText = when {
+        pendingCount > 0 -> "还有 $pendingCount 个待执行"
+        accounts.isEmpty() -> "还没有账号"
+        states.values.any { it.kind == AccountState.EXPIRED || it.kind == AccountState.NONE } ->
+            "有账号需要重新登录"
+        else -> "全部已完成"
+    }
+
+    // 「执行 N」和「一键执行」共用同一段串行循环，避免两份逻辑跑偏
+    val runAccounts: (List<AccountRef>) -> Unit = { targets ->
+        if (!startingAll && !RunLock.isBusy() && !RunState.running.value && targets.isNotEmpty()) {
+            startingAll = true
+            runScope.launch {
+                try {
+                    for (ref in targets) {
+                        while (RunLock.isBusy()) delay(400)
+                        runCatching { CheckInService.start(context, ref, force = true) }
+                            .onFailure { error = "无法启动执行服务：${describe(it)}" }
+                        // 等服务真正接住这次执行，再等它跑完
+                        delay(700)
+                        while (RunLock.isBusy()) delay(400)
+                        dataTick++
+                    }
+                } finally {
+                    startingAll = false
+                }
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .layerBackdrop(pageBackdrop),
         ) {
-        when (tab) {
-            HomeTab.Today -> TodayTab(
-                config = config,
-                accounts = accounts,
-                slotEarnings = slotEarnings,
-                activeSlot = activeSlot,
-                status = status,
-                running = running,
-                expired = expired,
-                plan = plan,
-                today = todayRecord,
-                cells = cells,
-                enabledShares = enabledShares,
-                error = error,
-                launching = launching,
-                stage = stage,
-                missed = missed,
-                lastReason = lastReason,
-                needsRelogin = needsRelogin,
-                inboxUnread = inboxUnread,
-                scroll = todayScroll,
-                onRelogin = { onReloginAccount(activeSlot) },
-                onSwitchAccount = onSwitchAccount,
-                onManageAccounts = { showAccounts = true },
-                onRun = runNow,
-                onShowRecord = { showRecord = true },
-                onToggleShare = { id ->
-                    val enabled = store.shareTaskEnabled(id)
-                    store.setShareTaskEnabled(id, !enabled)
-                    enabledShares = store.enabledShares()
-                },
-                onInbox = { inboxOpen = true },
-            )
-
-            HomeTab.Settings -> SettingsTab(
-                plan = plan,
-                accounts = accounts,
-                activeSlot = activeSlot,
-                permissions = permissions,
-                hideRecent = hideRecent,
-                appearance = appearance,
-                successNotify = successNotify,
-                nightQuiet = nightQuiet,
-                error = error,
-                scroll = settingsScroll,
-                onToggleScheduled = { enabled ->
-                    store.setScheduled(enabled)
-                    plan = plan.copy(
-                        scheduled = enabled,
-                        nextAt = if (enabled) {
-                            scheduleAll()
+            when (tab) {
+                HomeTab.Today -> DashboardTab(
+                    accounts = accounts,
+                    states = states,
+                    runningRef = runningRef,
+                    running = running || startingAll,
+                    dayStamp = dayTick,
+                    nextText = nextText,
+                    pendingCount = pendingCount,
+                    inboxUnread = inboxUnread,
+                    onOpenAccount = { detailRef = it },
+                    onAddPlatform = { reloginRef = null; showPicker = true },
+                    onRunAll = {
+                        // 只跑没完成的；已经完成的账号不打扰
+                        runAccounts(
+                            accounts.filter {
+                                val kind = states[it.ref]?.kind
+                                kind == AccountState.PENDING || kind == AccountState.FAILED
+                            }.map { it.ref },
+                        )
+                    },
+                    onRunAllForce = {
+                        // 一键执行：所有能跑的账号都重跑一遍（过期的先重登，暂停的跳过）
+                        runAccounts(
+                            accounts.filter { it.hasCredentials && !it.paused && !it.expired }
+                                .map { it.ref },
+                        )
+                    },
+                    onRelogin = { ref ->
+                        if (ref.platform == Platform.HEYBOX) {
+                            onReloginAccount(ref)
                         } else {
-                            Scheduler.cancelAll(context)
-                            0L
-                        },
-                    )
-                },
-                onWindow = { newStart, newEnd ->
-                    store.setWindow(newStart, newEnd)
-                    plan = plan.copy(
-                        startHour = newStart,
-                        endHour = newEnd,
-                        nextAt = if (plan.scheduled) scheduleAll() else plan.nextAt,
-                    )
-                },
-                windowBias = windowBias,
-                onWindowBias = { style ->
-                    store.setWindowBias(style)
-                    windowBias = style
-                    // 已排定的闹钟还按旧样式抽的时刻，换样式就重抽一次
-                    plan = plan.copy(
-                        nextAt = if (plan.scheduled) scheduleAll() else plan.nextAt,
-                    )
-                },
-                onToggleHideRecent = { enabled ->
-                    if (enabled) {
-                        askHideRecent = true
-                    } else {
-                        store.setHideFromRecents(false)
-                        hideRecent = false
-                    }
-                },
-                onSuccessNotify = { enabled ->
-                    store.setSuccessNotify(enabled)
-                    successNotify = enabled
-                },
-                onNightQuiet = { enabled ->
-                    store.setNightQuiet(enabled)
-                    nightQuiet = enabled
-                },
-                onFix = { target ->
-                    when (target) {
-                        "notify" -> openAppSettings(context)
-                        "battery" -> requestIgnoreBattery(context)
-                        "alarm" -> requestExactAlarm(context)
-                    }
-                },
-                onAutostart = { startupHelp = true },
-                onAppearanceChange = onAppearanceChange,
-                onFaq = { showFaq = true },
-                onAbout = { showAbout = true },
-                onManageAccounts = { showAccounts = true },
-                onData = { showData = true },
-                onLogout = onLogout,
-                store = store,
-            )
-        }
+                            reloginRef = ref
+                            loginPlatform = ref.platform
+                        }
+                    },
+                    onResume = { ref ->
+                        AccountRegistry.setPaused(context, ref, false)
+                        if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, ref)) {
+                            Scheduler.scheduleNext(context, ref)
+                        }
+                        onAccountsChanged()
+                    },
+                    onInbox = { inboxOpen = true },
+                )
+
+                HomeTab.Record -> RecordsTab(
+                    accounts = accounts,
+                    dayStamp = dayTick,
+                    refreshTick = dataTick,
+                    previewHistory = previewHistory,
+                    onOpenAccount = { detailRef = it },
+                )
+
+                HomeTab.Settings -> SettingsTab(
+                    plan = plan,
+                    accounts = accounts,
+                    permissions = permissions,
+                    hideRecent = hideRecent,
+                    appearance = appearance,
+                    successNotify = successNotify,
+                    nightQuiet = nightQuiet,
+                    windowBias = windowBias,
+                    error = error,
+                    scroll = settingsScroll,
+                    onToggleScheduled = { enabled ->
+                        store.setScheduled(enabled)
+                        plan = plan.copy(
+                            scheduled = enabled,
+                            nextAt = if (enabled) {
+                                scheduleAll()
+                            } else {
+                                Scheduler.cancelAll(context)
+                                0L
+                            },
+                        )
+                    },
+                    onWindow = { newStart, newEnd ->
+                        store.setWindow(newStart, newEnd)
+                        plan = plan.copy(
+                            startHour = newStart,
+                            endHour = newEnd,
+                            nextAt = if (plan.scheduled) scheduleAll() else plan.nextAt,
+                        )
+                    },
+                    onWindowBias = { style ->
+                        store.setWindowBias(style)
+                        windowBias = style
+                        plan = plan.copy(
+                            nextAt = if (plan.scheduled) scheduleAll() else plan.nextAt,
+                        )
+                    },
+                    onToggleHideRecent = { enabled ->
+                        if (enabled) {
+                            askHideRecent = true
+                        } else {
+                            store.setHideFromRecents(false)
+                            hideRecent = false
+                        }
+                    },
+                    onSuccessNotify = { enabled ->
+                        store.setSuccessNotify(enabled)
+                        successNotify = enabled
+                    },
+                    onNightQuiet = { enabled ->
+                        store.setNightQuiet(enabled)
+                        nightQuiet = enabled
+                    },
+                    onFix = { target ->
+                        when (target) {
+                            "notify" -> openAppSettings(context)
+                            "battery" -> requestIgnoreBattery(context)
+                            "alarm" -> requestExactAlarm(context)
+                        }
+                    },
+                    onAutostart = { startupHelp = true },
+                    onAppearanceChange = onAppearanceChange,
+                    onFaq = { showFaq = true },
+                    onAbout = { showAbout = true },
+                    onManageAccounts = { showAccounts = true },
+                    onData = { showData = true },
+                    store = store,
+                )
+            }
         }
 
         LiquidBottomBar(
@@ -647,120 +777,171 @@ internal fun HomeScreen(
         )
 
         if (showPermissionHelp) {
-        PermissionHelpDialog(
-            permissions = permissions,
-            onGoSettings = {
-                showPermissionHelp = false
-                store.markPermissionHelpSeen()
-                tab = HomeTab.Settings
-            },
-            onDismiss = {
-                showPermissionHelp = false
-                store.markPermissionHelpSeen()
+            PermissionHelpDialog(
+                permissions = permissions,
+                onGoSettings = {
+                    showPermissionHelp = false
+                    store.markPermissionHelpSeen()
+                    tab = HomeTab.Settings
+                },
+                onDismiss = {
+                    showPermissionHelp = false
+                    store.markPermissionHelpSeen()
+                },
+            )
+        }
+    }
+
+    if (askHideRecent) {
+        GlassDialog(onDismissRequest = { askHideRecent = false }) {
+            DialogTitle("先在最近任务里锁定盒签")
+            Spacer(Modifier.height(10.dp))
+            DialogBody(
+                "开启后，离开 App 时会结束任务，多任务里不再留下盒签卡片。\n\n" +
+                    "请先在最近任务里长按盒签卡片并锁定，再回来开启：没锁定时卡片直接消失，" +
+                    "系统可能顺手把进程一起回收，定时闹钟也会失效，只能重新打开 App 补排。\n\n" +
+                    "锁定后点下面的按钮。",
+            )
+            DialogActions(
+                primary = "已锁定，开启",
+                onPrimary = {
+                    store.setHideFromRecents(true)
+                    hideRecent = true
+                    askHideRecent = false
+                },
+                onSecondary = { askHideRecent = false },
+            )
+        }
+    }
+
+    if (startupHelp) {
+        StartupHelpDialog(
+            onDismiss = { startupHelp = false },
+            onOpenSettings = {
+                startupHelp = false
+                openStartupSettings(context)
             },
         )
     }
 
-    if (askHideRecent) {
-            GlassDialog(onDismissRequest = { askHideRecent = false }) {
-                DialogTitle("先在最近任务里锁定盒签")
-                Spacer(Modifier.height(10.dp))
-                DialogBody(
-                    "开启后，离开 App 时会结束任务，多任务里不再留下盒签卡片。\n\n" +
-                        "请先在最近任务里长按盒签卡片并锁定，再回来开启：没锁定时卡片直接消失，" +
-                        "系统可能顺手把进程一起回收，定时闹钟也会失效，只能重新打开 App 补排。\n\n" +
-                        "锁定后点下面的按钮。",
-                )
-                DialogActions(
-                    primary = "已锁定，开启",
-                    onPrimary = {
-                        store.setHideFromRecents(true)
-                        hideRecent = true
-                        askHideRecent = false
-                    },
-                    onSecondary = { askHideRecent = false },
-                )
-            }
-        }
-
-        if (startupHelp) {
-            StartupHelpDialog(
-                onDismiss = { startupHelp = false },
-                onOpenSettings = {
-                    startupHelp = false
-                    openStartupSettings(context)
+    foundBackup?.let { plan ->
+        GlassDialog(onDismissRequest = {
+            BackupRestore.markHandled(context, plan)
+            foundBackup = null
+        }) {
+            DialogTitle("发现签到备份")
+            Spacer(Modifier.height(10.dp))
+            DialogBody(
+                buildString {
+                    append("备份里有 ${plan.accountCount} 个账号、${plan.totalDays} 天本机还没有的记录：\n")
+                    plan.matches.forEach { append("· ${it.label} ${it.newDays} 天\n") }
+                    append("\n导入只补缺少的日期，同一天已有的记录不动。")
+                },
+            )
+            DialogActions(
+                primary = "导入",
+                onPrimary = {
+                    foundBackup = null
+                    runScope.launch {
+                        withContext(Dispatchers.IO) {
+                            BackupRestore.apply(context, plan, overwrite = false)
+                            BackupRestore.markHandled(context, plan)
+                        }
+                        onAccountsChanged()
+                    }
+                },
+                secondary = "不用",
+                onSecondary = {
+                    BackupRestore.markHandled(context, plan)
+                    foundBackup = null
                 },
             )
         }
-
-        foundBackup?.let { records ->
-            GlassDialog(onDismissRequest = {
-                store.markBackupHandled(config.session.heyboxId)
-                foundBackup = null
-            }) {
-                DialogTitle("发现签到备份")
-                Spacer(Modifier.height(10.dp))
-                DialogBody(
-                    remember(foundBackup) {
-                        backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet())
-                    },
-                )
-                DialogActions(
-                    primary = "导入",
-                    onPrimary = {
-                        store.mergeHistory(records)
-                        store.markBackupHandled(config.session.heyboxId)
-                        history = recentHistory(store)
-                        Widgets.refresh(context)
-                        foundBackup = null
-                    },
-                    secondary = "不用",
-                    onSecondary = {
-                        store.markBackupHandled(config.session.heyboxId)
-                        foundBackup = null
-                    },
-                )
-            }
-        }
     }
 }
-
-/* ------------------------------------------------------------------ 今天 */
-
-/** 历史为空时（旧版本只存了一份最近记录）退回用那一条补位，避免「最近七天」直接空着。 */
-private fun recentHistory(store: SessionStore): List<RunRecord> =
-    store.history().ifEmpty { listOfNotNull(store.loadRun()) }
 
 /**
- * 每个账号在今天留下的一条记录（只看同一天的）。
- * 当前账号用页面里已经读好的历史，另一个账号直接读它自己的槽位。
+ * 一个账号今天的状态，算成卡片上要显示的样子。
+ *
+ * 「今天跑没跑」从历史里查，不另外存一份状态：
+ * 导入备份后两处数据源会短暂不一致，从历史派生就永远一致。
  */
-private fun loadSlotEarnings(
-    context: Context,
-    accounts: List<AccountSummary>,
-    activeSlot: Int,
-    activeHistory: List<RunRecord>,
-    now: Long,
-): Map<Int, SlotEarning> = accounts.associate { account ->
-    val record = if (account.slot == activeSlot) {
-        activeHistory.firstOrNull { isSameLocalDay(it.at, now) }
-    } else {
-        SessionStore(context, account.slot).history().firstOrNull { isSameLocalDay(it.at, now) }
+/**
+ * 走查用：给假账号配好今天的状态，方便一眼看到完成 / 待执行 / 过期三种卡。
+ * 只写在 preview 分支里，真实运行时不会走到。
+ */
+private fun previewStates(accounts: List<AccountEntry>): Map<AccountRef, AccountCardState> =
+    accounts.associate { entry ->
+        entry.ref to when {
+            entry.expired -> AccountCardState(AccountState.EXPIRED, "登录已过期")
+            entry.ref == AccountRef(Platform.HEYBOX, 0) ->
+                AccountCardState(AccountState.DONE, "经验 +90 · H币 +300", "09:12")
+            entry.ref == AccountRef(Platform.BILIBILI, 0) ->
+                AccountCardState(AccountState.RUNNING, "正在观看视频…")
+            entry.ref == AccountRef(Platform.HEYBOX, 1) ->
+                AccountCardState(AccountState.PENDING, "今天还没执行")
+            entry.ref == AccountRef(Platform.TIEBA, 0) ->
+                AccountCardState(AccountState.DONE, "签到 12 个吧", "08:40")
+            entry.ref == AccountRef(Platform.NETEASE, 0) ->
+                AccountCardState(AccountState.DONE, "成长值 +2 · 云贝 +100", "08:26")
+            entry.ref == AccountRef(Platform.MIHOYO, 0) ->
+                AccountCardState(AccountState.DONE, "原神 / 崩铁 / 绝区零", "08:15")
+            entry.ref == AccountRef(Platform.SKLAND, 0) ->
+                AccountCardState(AccountState.DONE, "明日方舟 · 终末地", "08:05")
+            entry.ref == AccountRef(Platform.KURO, 0) ->
+                AccountCardState(AccountState.DONE, "鸣潮每日奖励", "07:58")
+            else -> AccountCardState(AccountState.NONE, "还没有登录")
+        }
     }
-    account.slot to SlotEarning(
-        ranToday = record != null,
-        executed = record?.executed == true,
-        signed = record?.signed == true,
-        coinDelta = record?.coinDelta ?: 0L,
-        unpaid = record?.signUnpaid == true,
-        paused = account.paused,
-    )
+
+/** 所有账号里最早的一个下次触发时间，用于看板/设置页展示。 */
+internal fun earliestNextTrigger(context: Context, accounts: List<AccountEntry>): Long =
+    accounts
+        // 暂停、过期、没凭据的账号不会执行，别把它们的旧时间算进「下次」
+        .filter { it.hasCredentials && !it.paused && !it.expired }
+        .map { AccountRegistry.nextTrigger(context, it.ref) }
+        .filter { it > 0L }
+        .minOrNull() ?: 0L
+
+internal fun accountState(context: Context, entry: AccountEntry): AccountCardState {
+    val ref = entry.ref
+    if (entry.paused) {
+        return AccountCardState(AccountState.PAUSED, "已暂停")
+    }
+    if (entry.expired) {
+        return AccountCardState(AccountState.EXPIRED, "登录已过期")
+    }
+    if (!entry.hasCredentials) {
+        return AccountCardState(AccountState.NONE, "还没有登录")
+    }
+    val record = AccountRegistry.todayRecord(context, ref)
+        ?: return AccountCardState(AccountState.PENDING, "今天还没执行")
+    val summary = record.summary
+    return when {
+        record.signed && record.error == null -> AccountCardState(
+            kind = AccountState.DONE,
+            subtitle = summary ?: "今天已完成",
+            time = formatTime(record.at),
+        )
+        record.error != null -> AccountCardState(
+            kind = AccountState.FAILED,
+            subtitle = record.error,
+            time = formatTime(record.at),
+        )
+        else -> AccountCardState(
+            kind = AccountState.DONE,
+            subtitle = summary ?: "今天已完成",
+            time = formatTime(record.at),
+        )
+    }
 }
 
+/* ------------------------------------------------------------------ 工具 */
+
 internal fun readPermissions(context: Context): Permissions = Permissions(
-    notify = PermissionState.notificationsAllowed(context),
-    battery = PermissionState.batteryAllowed(context),
-    exactAlarm = PermissionState.exactAlarmAllowed(context),
+    notify = com.heybox.checkin.data.PermissionState.notificationsAllowed(context),
+    battery = com.heybox.checkin.data.PermissionState.batteryAllowed(context),
+    exactAlarm = com.heybox.checkin.data.PermissionState.exactAlarmAllowed(context),
 )
 
 internal fun requestIgnoreBattery(context: Context) {
@@ -779,8 +960,7 @@ internal fun requestExactAlarm(context: Context) {
     if (manager.canScheduleExactAlarms()) return
     startActivityKept(
         context,
-        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 }
 

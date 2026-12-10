@@ -14,14 +14,16 @@ internal class RetryingTransport(
     private val sleep: (Long) -> Unit = { Thread.sleep(it) },
 ) : Transport {
 
-    override fun execute(request: PreparedRequest): String {
+    override fun execute(request: PreparedRequest): String = executeWithHeaders(request).body
+
+    override fun executeWithHeaders(request: PreparedRequest): TransportResponse {
         val attempts = if (retryable(request)) 3 else 1
         var last: Throwable? = null
         repeat(attempts) { index ->
             try {
-                return delegate.execute(request)
+                return delegate.executeWithHeaders(request)
             } catch (e: Throwable) {
-                val transient = e is IOException || (e is HeyboxHttpException && e.status in 500..599)
+                val transient = e is IOException || (e is HttpStatusException && e.status in 500..599)
                 if (!transient) throw e
                 last = e
                 if (index < attempts - 1) {
@@ -34,13 +36,22 @@ internal class RetryingTransport(
     }
 
     private fun retryable(request: PreparedRequest): Boolean {
+        // 有请求体的一律不重试：POST 可能重复上报/重复签到
         if (request.body != null) return false
-        if (!request.url.startsWith("https://api.xiaoheihe.cn/") &&
-            !request.url.startsWith("https://data.xiaoheihe.cn/")
-        ) {
-            return false
+        val url = request.url
+        return when {
+            // 小黑盒：除签到本身（GET 但有副作用）都可以短重试
+            url.startsWith("https://api.xiaoheihe.cn/") ||
+                url.startsWith("https://data.xiaoheihe.cn/") ->
+                !url.contains("/task/sign_v3/sign")
+            // 新平台只重试明确的读接口；贴吧的 POST 在上面已被排除
+            url.startsWith("https://api.bilibili.com/x/web-interface/nav") -> true
+            url.startsWith("https://api.bilibili.com/x/member/web/exp/log") -> true
+            url.startsWith("https://passport.bilibili.com/x/passport-login/web/qrcode/poll") -> true
+            // 网易云：只重试扫码轮询，签到与账号读写不重试
+            url.startsWith("https://music.163.com/api/login/qrcode/client/login") -> true
+            url.startsWith("https://tieba.baidu.com/") -> true
+            else -> false
         }
-        // 签到是 GET，但有副作用；重复提交可能触发风控，交给 TaskRunner 查状态。
-        return !request.url.contains("/task/sign_v3/sign")
     }
 }

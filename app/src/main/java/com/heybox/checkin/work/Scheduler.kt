@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.SessionStore
 import java.util.Calendar
@@ -16,15 +17,21 @@ import kotlin.random.Random
  * 默认窗口 08:00–20:00，可在 SessionStore 里改。每次跑完立刻按新随机时刻排下一次。
  *
  * 每个账号一套主闹钟 + 截止闹钟；PendingIntent 的相等性不看 extras，
- * 所以 requestCode 必须按槽位区分，否则第二个账号会把第一个的闹钟覆盖掉。
+ * 所以 requestCode 必须按账号区分，否则第二个账号会把第一个的闹钟覆盖掉。
+ *
+ * 账号身份是「平台 + 槽位」：小黑盒两个槽位照旧，B 站、贴吧各两个。
+ * requestCode 用 [AccountRef.lockCode]（小黑盒 0/1、B 站 10/11、贴吧 20/21），互不覆盖。
  */
 object Scheduler {
 
     const val ACTION_RUN = "com.heybox.checkin.RUN_DAILY"
     const val ACTION_DEADLINE = "com.heybox.checkin.DEADLINE_CHECK"
     const val EXTRA_SLOT = "slot"
-    private const val REQUEST_CODE = 1001
-    private const val REQUEST_CODE_DEADLINE = 1002
+    /** 新版闹钟带的是「平台:槽位」；旧闹钟只有 slot，落到小黑盒槽位 0。 */
+    const val EXTRA_ACCOUNT = "account"
+
+    private const val REQUEST_CODE = 1000
+    private const val REQUEST_CODE_DEADLINE = 2000
     private const val DAY_MS = 24L * 3600 * 1000
 
     /** 窗口结束后再等 10 分钟：给当天最后一个随机点留出执行时间，再判定为漏签。 */
@@ -82,47 +89,48 @@ object Scheduler {
     /**
      * 读取窗口，随机算下一次，落闹钟并记住时间用于界面展示。
      *
-     * @param slot 账号槽位；每个账号各自随机、各自记 next_trigger。
+     * @param ref 账号；每个账号各自随机、各自记 next_trigger。
      * @param skipToday 今天已经跑过（成功/无需再跑），必须排到明天，不能在今天再排一次。
      * @param catchUp 今天没跑且窗口已过时，是否立刻补一次。失败重试时要关掉，否则会每几分钟循环重试。
      */
     fun scheduleNext(
         context: Context,
-        slot: Int = SessionStore(context).currentSlot(),
+        ref: AccountRef = currentRef(context),
         skipToday: Boolean = false,
         catchUp: Boolean = true,
         now: Long = System.currentTimeMillis(),
     ): Long {
-        val store = SessionStore(context, slot)
-        val start = store.windowStart()
-        val end = store.windowEnd()
-        val bias = store.windowBias()
+        val start = SessionStore(context).windowStart()
+        val end = SessionStore(context).windowEnd()
+        val bias = SessionStore(context).windowBias()
 
-        // 账号被暂停：取消它的闹钟，不再排下一次。另一个账号的排程不受影响。
-        if (store.paused()) {
-            cancel(context, slot)
-            AppLog.info(context, "schedule", "账号槽位=$slot 已暂停，不排程")
+        // 账号被暂停：取消它的闹钟，不再排下一次。其它账号的排程不受影响。
+        if (com.heybox.checkin.data.AccountRegistry.paused(context, ref)) {
+            cancel(context, ref)
+            // 清掉旧的 next_trigger：暂停期间界面别再显示一个不会执行的「下次」
+            com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, 0L)
+            AppLog.info(context, "schedule", "账号=${ref.id} 已暂停，不排程")
             return 0L
         }
 
         var at = nextTriggerMillis(now, start, end, bias = bias)
         val sameDay = isSameLocalDay(at, now)
-        if (skipToday || store.ranToday()) {
+        if (skipToday || com.heybox.checkin.data.AccountRegistry.ranToday(context, ref)) {
             if (sameDay) at = nextTriggerMillis(todayWindowEnd(now, start, end), start, end, bias = bias)
         } else if (!sameDay && catchUp) {
             // 今天还没跑，但今天的随机窗口已经过完 → 补一次，1–3 分钟后执行
             at = now + 60_000L + Random.nextLong(0, 120_000L)
         }
 
-        val ok = schedule(context, at, slot)
+        val ok = schedule(context, at, ref)
         // 闹钟排不上（极少数 ROM 同时拒绝精确与兜底闹钟）时不要谎报「已排定」。
-        store.setNextTrigger(if (ok) at else 0L)
-        armDeadline(context, slot)
+        com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, if (ok) at else 0L)
+        armDeadline(context, ref)
         Watchdog.schedule(context)
         AppLog.info(
             context,
             "schedule",
-            "账号槽位=$slot 下次=${if (ok) at else 0} 跳过今天=$skipToday 窗口=$start-$end",
+            "账号=${ref.id} 下次=${if (ok) at else 0} 跳过今天=$skipToday 窗口=$start-$end",
         )
         return if (ok) at else 0L
     }
@@ -133,12 +141,12 @@ object Scheduler {
      */
     fun armDeadline(
         context: Context,
-        slot: Int = SessionStore(context).currentSlot(),
+        ref: AccountRef = currentRef(context),
         now: Long = System.currentTimeMillis(),
     ): Long {
-        val store = SessionStore(context, slot)
+        val store = SessionStore(context)
         val at = deadlineMillis(now, store.windowStart(), store.windowEnd())
-        return if (scheduleAt(context, at, deadlinePendingIntent(context, slot))) at else 0L
+        return if (scheduleAt(context, at, deadlinePendingIntent(context, ref))) at else 0L
     }
 
     /** 截止检查的时刻：今天的窗口结束 + 宽限；已经过点就顺延到明天。 */
@@ -156,8 +164,8 @@ object Scheduler {
     fun schedule(
         context: Context,
         atMillis: Long,
-        slot: Int = SessionStore(context).currentSlot(),
-    ): Boolean = scheduleAt(context, atMillis, pendingIntent(context, slot))
+        ref: AccountRef = currentRef(context),
+    ): Boolean = scheduleAt(context, atMillis, pendingIntent(context, ref))
 
     private fun scheduleAt(context: Context, atMillis: Long, pending: PendingIntent): Boolean {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -183,31 +191,56 @@ object Scheduler {
     fun rearm(
         context: Context,
         atMillis: Long,
-        slot: Int = SessionStore(context).currentSlot(),
+        ref: AccountRef = currentRef(context),
     ): Boolean {
-        val ok = schedule(context, atMillis, slot)
-        SessionStore(context, slot).setNextTrigger(if (ok) atMillis else 0L)
-        armDeadline(context, slot)
+        val ok = schedule(context, atMillis, ref)
+        com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, if (ok) atMillis else 0L)
+        armDeadline(context, ref)
         Watchdog.schedule(context)
         return ok
     }
 
-    /** 只取消这个账号的闹钟；另一个账号的排程不动。 */
-    fun cancel(
-        context: Context,
-        slot: Int = SessionStore(context).currentSlot(),
-    ) {
+    /**
+     * 清掉旧版（≤v1.15）留下的闹钟。
+     *
+     * 旧版主闹钟是 1001 + slot*10、截止是 1002 + slot*10；新版的 requestCode 和它们有重叠，
+     * 升级后旧闹钟可能按错误的账号触发，截止闹钟新版也不会再碰。只清一次。
+     */
+    fun cancelLegacy(context: Context) {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        manager.cancel(pendingIntent(context, slot))
-        manager.cancel(deadlinePendingIntent(context, slot))
-        SessionStore(context, slot).setNextTrigger(0)
+        listOf(1001, 1011, 1002, 1012).forEach { code ->
+            listOf(ACTION_RUN, ACTION_DEADLINE).forEach { action ->
+                val intent = Intent(context, CheckInReceiver::class.java).setAction(action)
+                val pi = PendingIntent.getBroadcast(
+                    context,
+                    code,
+                    intent,
+                    PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+                )
+                if (pi != null) {
+                    manager.cancel(pi)
+                    pi.cancel()
+                }
+            }
+        }
     }
 
-    /** 关闭自动签到或清除全部账号时，把所有槽位的闹钟都取消。 */
+    /** 只取消这个账号的闹钟；其它账号的排程不动。 */
+    fun cancel(
+        context: Context,
+        ref: AccountRef = currentRef(context),
+    ) {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        manager.cancel(pendingIntent(context, ref))
+        manager.cancel(deadlinePendingIntent(context, ref))
+        com.heybox.checkin.data.AccountRegistry.setNextTrigger(context, ref, 0L)
+    }
+
+    /** 关闭自动签到或清除全部账号时，把所有账号的闹钟都取消。 */
     fun cancelAll(context: Context) {
-        SessionStore(context).accountSlots().forEach { cancel(context, it) }
+        com.heybox.checkin.data.AccountRegistry.all(context).forEach { cancel(context, it.ref) }
         // 旧版升级上来的槽位 0 即使还没登记进 accounts，也把裸 requestCode 清掉
-        cancel(context, 0)
+        cancel(context, AccountRef.heybox(0))
         Watchdog.cancel(context)
     }
 
@@ -218,6 +251,11 @@ object Scheduler {
             ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
     }
 
+    /** 当前选中的账号；没有就退回小黑盒槽位 0。 */
+    fun currentRef(context: Context): AccountRef =
+        com.heybox.checkin.data.AccountRegistry.all(context).firstOrNull()?.ref
+            ?: AccountRef.heybox(SessionStore(context).currentSlot())
+
     private fun windowStartToday(now: Long, startHour: Int): Long =
         Calendar.getInstance().apply {
             timeInMillis = now
@@ -227,21 +265,23 @@ object Scheduler {
             set(Calendar.MILLISECOND, 0)
         }.timeInMillis
 
-    private fun pendingIntent(context: Context, slot: Int): PendingIntent = PendingIntent.getBroadcast(
+    private fun pendingIntent(context: Context, ref: AccountRef): PendingIntent = PendingIntent.getBroadcast(
         context,
-        REQUEST_CODE + slot * 10,
+        REQUEST_CODE + ref.lockCode,
         Intent(context, CheckInReceiver::class.java)
             .setAction(ACTION_RUN)
-            .putExtra(EXTRA_SLOT, slot),
+            .putExtra(EXTRA_ACCOUNT, ref.id)
+            .putExtra(EXTRA_SLOT, ref.slot),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
-    private fun deadlinePendingIntent(context: Context, slot: Int): PendingIntent = PendingIntent.getBroadcast(
+    private fun deadlinePendingIntent(context: Context, ref: AccountRef): PendingIntent = PendingIntent.getBroadcast(
         context,
-        REQUEST_CODE_DEADLINE + slot * 10,
+        REQUEST_CODE_DEADLINE + ref.lockCode,
         Intent(context, CheckInReceiver::class.java)
             .setAction(ACTION_DEADLINE)
-            .putExtra(EXTRA_SLOT, slot),
+            .putExtra(EXTRA_ACCOUNT, ref.id)
+            .putExtra(EXTRA_SLOT, ref.slot),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 }

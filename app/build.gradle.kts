@@ -15,8 +15,8 @@ android {
         applicationId = "com.heybox.checkin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 46
-        versionName = "1.16.0"
+        versionCode = 47
+        versionName = "2.0.0"
     }
 
     // 发布签名：keystore.properties 不进仓库，换机器时把 keystore 与属性文件一起带走，
@@ -89,6 +89,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("io.github.kyant0:backdrop:2.0.1")
     implementation("io.github.kyant0:shapes:1.2.1")
+    // 只用 core 里的 QR 编码部分给 B 站扫码登录画码；R8 会把没用到的类削掉
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
 }

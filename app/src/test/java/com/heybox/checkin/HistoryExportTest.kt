@@ -1,6 +1,7 @@
 package com.heybox.checkin
 
 import com.heybox.checkin.data.FailureKind
+import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.csvField
 import com.heybox.checkin.data.historyCsv
@@ -41,7 +42,26 @@ class HistoryExportTest {
     fun `CSV 带 BOM 和表头`() {
         val csv = historyCsv(emptyList())
         assertTrue(csv.startsWith("\uFEFF"))
-        assertTrue(csv.contains("日期时间,状态,经验增量"))
+        assertTrue(csv.contains("日期时间,平台,状态,经验增量"))
+    }
+
+    @Test
+    fun `B站记录带平台与摘要往返`() {
+        val record = RunRecord.fromPlatform(
+            at = at(2026, 12, 9),
+            platform = Platform.BILIBILI,
+            success = true,
+            summary = "经验 +15",
+            tasks = mapOf("watch" to "finish"),
+            rewards = mapOf("exp" to 15L),
+        )
+        val restored = recordsFromJson(historyJson(listOf(record)))!!
+        assertEquals("bilibili", restored[0].platform)
+        assertEquals("经验 +15", restored[0].summary)
+        assertEquals(15L, restored[0].rewards["exp"])
+        val line = historyCsv(listOf(record)).trim().lines()[1]
+        assertTrue(line.contains(",B站,"))
+        assertTrue(line.contains("经验 +15"))
     }
 
     @Test
@@ -195,5 +215,56 @@ class HistoryExportTest {
         assertTrue(merged.any { it.at == at(2026, 10, 2) })
         assertEquals(at(2026, 11, 21), merged.first().at)
         assertEquals(1, merged.count { it.at == at(2026, 11, 20) })
+    }
+
+    @Test
+    fun `全账号 CSV 多一列账号且按账号分组`() {
+        val heybox = com.heybox.checkin.data.AccountHistory(
+            key = "heybox:1",
+            platform = Platform.HEYBOX,
+            accountId = "1",
+            label = "夜航",
+            records = listOf(done(at(2026, 11, 24))),
+        )
+        val bili = com.heybox.checkin.data.AccountHistory(
+            key = "bilibili:2",
+            platform = Platform.BILIBILI,
+            accountId = "2",
+            label = "星野",
+            records = listOf(
+                RunRecord.fromPlatform(
+                    at = at(2026, 11, 25),
+                    platform = Platform.BILIBILI,
+                    success = true,
+                    summary = "经验 +15",
+                    tasks = emptyMap(),
+                    rewards = mapOf("exp" to 15L),
+                ),
+            ),
+        )
+        val csv = com.heybox.checkin.data.historyCsvByAccount(listOf(heybox, bili))
+        assertTrue(csv.contains("日期时间,平台,账号,状态"))
+        assertTrue(csv.contains("小黑盒,夜航"))
+        assertTrue(csv.contains("B站,星野"))
+    }
+
+    @Test
+    fun `全账号 JSON 按平台前缀分组，可被备份解析`() {
+        val account = com.heybox.checkin.data.AccountHistory(
+            key = "bilibili:2",
+            platform = Platform.BILIBILI,
+            accountId = "2",
+            label = "星野",
+            records = listOf(done(at(2026, 11, 25))),
+        )
+        val text = com.heybox.checkin.data.historyJsonByAccount(listOf(account))
+        val groups = com.heybox.checkin.data.HistoryBackup.parseGroups(text)
+        assertEquals(setOf("bilibili:2"), groups.keys)
+        assertEquals(1, groups.getValue("bilibili:2").size)
+    }
+
+    @Test
+    fun `账号 key 带平台前缀`() {
+        assertEquals("tieba:abc", com.heybox.checkin.data.accountKey(Platform.TIEBA, "abc"))
     }
 }

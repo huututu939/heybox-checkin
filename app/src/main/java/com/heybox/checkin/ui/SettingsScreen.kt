@@ -23,7 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.heybox.checkin.data.AccountSummary
+import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.ui.theme.Ink
 import androidx.compose.runtime.getValue
@@ -40,8 +40,7 @@ import androidx.compose.runtime.remember
 @Composable
 internal fun SettingsTab(
     plan: AutoPlan,
-    accounts: List<AccountSummary>,
-    activeSlot: Int,
+    accounts: List<AccountEntry>,
     permissions: Permissions,
     hideRecent: Boolean,
     appearance: String,
@@ -63,12 +62,9 @@ internal fun SettingsTab(
     onAbout: () -> Unit,
     onManageAccounts: () -> Unit,
     onData: () -> Unit,
-    onLogout: () -> Unit,
     store: SessionStore,
 ) {
     val context = LocalContext.current
-    // 退出会清掉登录态、历史和定时，先问一句，免得误触
-    var askLogout by remember { mutableStateOf(false) }
     var selfCheckOpen by remember { mutableStateOf(false) }
     var pushOpen by remember { mutableStateOf(false) }
     // 弹窗里改了任一渠道后 +1：设置页那行的「已开启 N 个」要跟着重算
@@ -94,6 +90,7 @@ internal fun SettingsTab(
                     Spacer(Modifier.height(3.dp))
                     Text(
                         when {
+                            accounts.isEmpty() -> "还没有账号，添加后才会排定时"
                             plan.scheduled && plan.nextAt > 0L -> "下次 ${formatTime(plan.nextAt)} · 每天重新随机"
                             plan.scheduled -> "已开启，但系统暂未允许排定 · 检查精确闹钟权限"
                             else -> "关闭中"
@@ -203,7 +200,7 @@ internal fun SettingsTab(
             ToggleRow(title = "最近任务隐藏", note = null, checked = hideRecent, onChange = onToggleHideRecent)
         }
 
-        GroupLabel("账号")
+        GroupLabel("账号与平台")
         Card {
             ChevronRow(
                 text = "账号与登录",
@@ -211,8 +208,6 @@ internal fun SettingsTab(
                 note = if (accounts.size > 1) "已登录 ${accounts.size} 个" else null,
                 onClick = onManageAccounts,
             )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("退出登录", RowGlyph.Exit, onClick = { askLogout = true })
         }
 
         GroupLabel("数据")
@@ -235,29 +230,6 @@ internal fun SettingsTab(
         error?.let {
             Spacer(Modifier.height(12.dp))
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-    }
-
-    if (askLogout) {
-        GlassDialog(onDismissRequest = { askLogout = false }) {
-            DialogTitle(if (accounts.size > 1) "退出这个账号？" else "退出登录？")
-            Spacer(Modifier.height(10.dp))
-            DialogBody(
-                if (accounts.size > 1) {
-                    "只会退出当前账号：它的登录态、签到历史和排程会一起清掉，另一个账号继续自动签到。"
-                } else {
-                    "会清掉当前账号的登录态、签到历史和排程，自动签到也会停下；重新登录后要再设一次。"
-                },
-            )
-            DialogActions(
-                primary = "退出",
-                onPrimary = {
-                    askLogout = false
-                    onLogout()
-                },
-                onSecondary = { askLogout = false },
-                danger = true,
-            )
         }
     }
 

@@ -115,3 +115,105 @@ internal fun shortTime(ms: Long, now: Long): String {
     val pattern = if (isSameDay(ms, now)) "HH:mm" else "M/d HH:mm"
     return SimpleDateFormat(pattern, Locale.CHINA).format(Date(ms))
 }
+
+
+/* ------------------------------------------------------------------ 多平台看板 */
+
+/** 看板口径下的一个账号快照：只带小组件要用的字段。 */
+internal data class WidgetAccount(
+    val refId: String,
+    val signed: Boolean,
+    val failed: Boolean,
+    val hasCredentials: Boolean,
+    val expired: Boolean,
+    val paused: Boolean,
+    val nextAt: Long,
+)
+
+/** 多平台小组件的展示数据。 */
+internal data class WidgetBoard(
+    val status: String,
+    val schedule: String,
+    val badge: String,
+    val delta: String,
+    val next: String,
+    val action: String,
+    val tone: WidgetTone,
+    /** 只有一个待执行账号时，按钮直接签它；多个时按钮打开 App。 */
+    val runRefId: String? = null,
+)
+
+/**
+ * 把所有平台的账号聚合成一块小组件。
+ *
+ * 不区分平台：只要还有账号没签，就看得出进度；登录过期优先提示。
+ */
+internal fun describeBoard(
+    accounts: List<WidgetAccount>,
+    scheduled: Boolean,
+    now: Long,
+): WidgetBoard {
+    val needsLogin = accounts.count { it.expired || !it.hasCredentials }
+    val paused = accounts.count { it.paused && it.hasCredentials && !it.expired }
+    val active = accounts.filter { it.hasCredentials && !it.expired && !it.paused }
+    val total = active.size
+    val done = active.count { it.signed }
+    val failed = active.count { it.failed && !it.signed }
+    val pendingCount = (total - done).coerceAtLeast(0)
+    val nextAt = active.map { it.nextAt }.filter { it > 0L }.minOrNull() ?: 0L
+    val pending = active.filter { !it.signed }
+    val runRefId = if (pending.size == 1) pending.first().refId else null
+
+    val status = when {
+        needsLogin > 0 -> "$needsLogin 个登录过期"
+        total == 0 && paused > 0 -> "账号已暂停"
+        total == 0 -> "还没有账号"
+        pendingCount == 0 -> "今天全部完成"
+        else -> "已完成 $done/$total"
+    }
+    val schedule = when {
+        needsLogin > 0 -> "重新登录后继续"
+        total == 0 && paused > 0 -> "$paused 个已暂停"
+        total == 0 -> "打开 App 添加平台"
+        !scheduled -> "定时未开启"
+        nextAt <= 0L -> "尚未排定"
+        else -> "下次 ${shortTime(nextAt, now)}"
+    }
+    val badge = when {
+        needsLogin > 0 -> "待登录"
+        total == 0 && paused > 0 -> "已暂停"
+        total == 0 -> "无账号"
+        pendingCount == 0 -> "已完成"
+        else -> "$done/$total"
+    }
+    val delta = when {
+        needsLogin > 0 -> "$needsLogin 个账号需要重新登录"
+        total == 0 && paused > 0 -> "$paused 个账号已暂停"
+        total == 0 -> "打开 App 添加平台"
+        pendingCount == 0 -> "今天的签到都完成了"
+        failed > 0 -> "$failed 个失败，点开看原因"
+        else -> "还有 $pendingCount 个待执行"
+    }
+    val action = when {
+        needsLogin > 0 -> "去登录"
+        total == 0 -> "打开盒签"
+        pendingCount == 0 -> "已全部完成"
+        runRefId != null -> "立即补签"
+        else -> "打开执行"
+    }
+    val tone = when {
+        needsLogin > 0 || failed > 0 -> WidgetTone.BAD
+        total > 0 && pendingCount == 0 -> WidgetTone.GOOD
+        else -> WidgetTone.NORMAL
+    }
+    return WidgetBoard(
+        status = status,
+        schedule = schedule,
+        badge = badge,
+        delta = delta,
+        next = schedule,
+        action = action,
+        tone = tone,
+        runRefId = runRefId,
+    )
+}

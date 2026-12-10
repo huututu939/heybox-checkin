@@ -170,6 +170,8 @@ object AppLog {
     private val SECRET_NUMERIC_KEYS = listOf(
         "userid", "user_id", "heybox_id", "x_heybox_id", "imei", "device_id",
         "phone", "phone_num", "mobile",
+        // 其他平台的账号 id：日志会被用户发出来，别带真实 id
+        "mid", "uid", "open_uid",
     )
 
     /**

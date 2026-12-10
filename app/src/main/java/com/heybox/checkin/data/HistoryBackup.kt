@@ -38,18 +38,35 @@ object HistoryBackup {
         // 历史数据损坏待恢复时也别写：现在的 1 条会把长备份压掉
         if (store.historyCorrupted()) return
         val heyboxId = store.accounts().firstOrNull { it.slot == slot }?.heyboxId ?: return
+        writeGroup(context, accountKey(Platform.HEYBOX, heyboxId), history, slot == 0)
+    }
 
-        val groups = readGroups(context)
-        val legacy = groups[LEGACY]
-        val mine = groups[heyboxId].orEmpty()
-        // 旧文件只归槽位 0；第二个账号不能把别人升级前的历史抢走
-        val base = if (slot == 0 && legacy != null) mergeByDay(legacy, mine) else mine
-        // 按天合并：本机记录更新，备份里本机没有的旧日子保留
-        val next = groups.toMutableMap()
-        // 旧 schema 1 的记录只能由槽位 0 认领；第二个账号先跑时不能把它删掉
-        if (slot == 0) next.remove(LEGACY)
-        next[heyboxId] = mergeByDay(base, history)
-        writeText(context, groupsJson(next))
+    /** B 站 / 贴吧的每日备份：key 用「平台:账号 id」，换机后按同一个 id 认领。 */
+    fun writeAccount(context: Context, platform: Platform, accountId: String, history: List<RunRecord>) {
+        if (history.isEmpty() || accountId.isBlank()) return
+        writeGroup(context, accountKey(platform, accountId), history, claimLegacy = false)
+    }
+
+    private fun writeGroup(
+        context: Context,
+        key: String,
+        history: List<RunRecord>,
+        claimLegacy: Boolean,
+    ) {
+        val groups = readGroups(context).toMutableMap()
+        val legacy = if (claimLegacy) groups.remove(LEGACY).orEmpty() else emptyList()
+        // v2 早期格式用裸 heyboxId 当 key：迁移到带平台前缀的新 key，别留两份
+        val bareId = key.substringAfter(':', "")
+        val oldBare = if (key.startsWith("heybox:") && bareId.isNotEmpty()) {
+            groups.remove(bareId).orEmpty()
+        } else {
+            emptyList()
+        }
+        val mine = groups[key].orEmpty()
+        var base = mergeByDay(oldBare, mine)
+        if (claimLegacy) base = mergeByDay(base, legacy)
+        groups[key] = mergeByDay(base, history)
+        writeText(context, groupsJson(groups))
     }
 
     /**
@@ -58,7 +75,7 @@ object HistoryBackup {
      */
     fun findBackup(context: Context, heyboxId: String): List<RunRecord>? {
         val groups = readGroups(context)
-        val exact = groups[heyboxId]
+        val exact = groups[accountKey(Platform.HEYBOX, heyboxId)] ?: groups[heyboxId]
         val legacy = groups[LEGACY]
         val records = when {
             exact != null -> exact
@@ -126,16 +143,17 @@ object HistoryBackup {
 
     /* ------------------------------------------------------------ 读写 */
 
-    private fun readGroups(context: Context): Map<String, List<RunRecord>> {
-        val text = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                readFromMediaStore(context)
-            } else {
-                readFromFile(context)
-            }
-        }.getOrNull() ?: return emptyMap()
-        return parseGroups(text)
-    }
+    private fun readGroups(context: Context): Map<String, List<RunRecord>> =
+        parseGroups(readRaw(context).orEmpty())
+
+    /** 备份文件原文；恢复提示与导入都从这里读。 */
+    internal fun readRaw(context: Context): String? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            readFromMediaStore(context)
+        } else {
+            readFromFile(context)
+        }
+    }.getOrNull()
 
     private fun writeText(context: Context, text: String) {
         runCatching {

@@ -27,12 +27,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.heybox.checkin.data.RunRecord
+import com.heybox.checkin.data.AccountHistory
+import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.BackupRestore
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.SettingsExport
-import com.heybox.checkin.data.backupImportSummary
-import com.heybox.checkin.data.dayKey
-import com.heybox.checkin.data.recordsFromJson
+import com.heybox.checkin.data.accountKey
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +56,7 @@ internal fun DataScreen(
     val scope = rememberCoroutineScope()
     var exportText by remember { mutableStateOf<String?>(null) }
     var importOpen by remember { mutableStateOf(false) }
-    var pendingImport by remember { mutableStateOf<List<RunRecord>?>(null) }
+    var pendingImport by remember { mutableStateOf<BackupRestore.Plan?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
 
     val accountTail = remember { store.load()?.session?.heyboxId?.takeLast(4) }
@@ -64,18 +64,20 @@ internal fun DataScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         // 读文件 + 解析放 IO 线程：一年备份上百 KB，主线程读会让界面顿一下
         scope.launch {
-            val text = withContext(Dispatchers.IO) {
-                runCatching {
+            val plan = withContext(Dispatchers.IO) {
+                val text = runCatching {
                     context.contentResolver.openInputStream(uri)?.use { stream ->
                         stream.readBytes().toString(Charsets.UTF_8)
                     }
                 }.getOrNull()
+                text?.let { BackupRestore.planFromText(context, it) }
             }
-            val records = text?.let { recordsFromJson(it) }
-            if (records.isNullOrEmpty()) {
+            if (plan == null) {
                 importMessage = "没有读到盒签备份。选「导出备份」生成的 JSON 文件。"
+            } else if (plan.isEmpty) {
+                importMessage = "备份里没有可恢复的记录：账号可能还没登录，或本机已经是最新。"
             } else {
-                pendingImport = records
+                pendingImport = plan
             }
         }
     }
@@ -96,7 +98,7 @@ internal fun DataScreen(
         Text("数据与备份", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
         Spacer(Modifier.height(3.dp))
         Text(
-            "签到记录可以导出成 CSV 或 JSON；换机器时用这两份文件带走历史与设置。",
+            "所有账号的签到记录都可以导出成 CSV 或 JSON；换机器时用这两份文件带走历史与设置。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
             fontSize = 11.5.sp,
@@ -105,11 +107,11 @@ internal fun DataScreen(
         Spacer(Modifier.height(18.dp))
         Card {
             ChevronRow("导出签到记录", RowGlyph.Table, onClick = {
-                shareHistoryCsv(context, store.history(), accountTail)
+                shareHistoryCsvByAccount(context, exportAccounts(context), accountTail)
             })
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("导出备份", RowGlyph.Export, onClick = {
-                shareHistoryJson(context, store.history(), accountTail)
+                shareHistoryJsonByAccount(context, exportAccounts(context), accountTail)
             })
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("导入备份", RowGlyph.Import, onClick = {
@@ -145,7 +147,7 @@ internal fun DataScreen(
         GlassDialog(onDismissRequest = { exportText = null }) {
             DialogTitle("导出配置")
             Spacer(Modifier.height(8.dp))
-            DialogBody("复制这段文字，换台机器后在「导入配置」里粘贴。只含定时、外观、通知这些偏好，不含账号和密钥；分享开关只对当前账号生效。")
+            DialogBody("复制这段文字，换台机器后在「导入配置」里粘贴。只含定时、外观、通知这些偏好，不含账号和密钥；分享开关只对小黑盒账号生效。")
             Spacer(Modifier.height(10.dp))
             SelectionContainer {
                 Text(text, style = NumberTiny, color = Ink.ink, fontSize = 11.sp, lineHeight = 17.sp)
@@ -198,21 +200,36 @@ internal fun DataScreen(
         }
     }
 
-    pendingImport?.let { records ->
+    pendingImport?.let { plan ->
         GlassDialog(onDismissRequest = { pendingImport = null }) {
             DialogTitle("导入备份")
             Spacer(Modifier.height(8.dp))
             DialogBody(
-                remember(pendingImport) {
-                    backupImportSummary(records, store.history().map { dayKey(it.at) }.toSet())
+                buildString {
+                    append("备份里有 ${plan.accountCount} 个账号、${plan.totalDays} 天本机还没有的记录：\n")
+                    plan.matches.forEach { append("· ${it.label} ${it.newDays} 天\n") }
+                    if (plan.skippedDays > 0) {
+                        append("\n另有 ${plan.skippedDays} 天属于未登录的账号，登录后再导入。")
+                    }
+                    append("\n\n同一天已有记录会被备份里的版本覆盖。")
                 },
             )
             DialogActions(
                 primary = "导入",
                 onPrimary = {
-                    store.mergeHistory(records)
                     pendingImport = null
-                    onHistoryChanged()
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            BackupRestore.apply(context, plan, overwrite = true)
+                        }
+                        onHistoryChanged()
+                        importMessage = buildString {
+                            append("已恢复 ${plan.accountCount} 个账号、${plan.totalDays} 天记录。")
+                            if (plan.skippedDays > 0) {
+                                append("\n另有 ${plan.skippedDays} 天属于未登录的账号，先登录再导入。")
+                            }
+                        }
+                    }
                 },
                 secondary = "取消",
                 onSecondary = { pendingImport = null },
@@ -233,3 +250,19 @@ internal fun DataScreen(
         }
     }
 }
+
+
+/** 导出用：把所有账号的历史按账号分组，空历史的账号跳过。 */
+private fun exportAccounts(context: android.content.Context): List<AccountHistory> =
+    AccountRegistry.all(context).mapNotNull { entry ->
+        val records = AccountRegistry.history(context, entry.ref)
+        if (records.isEmpty()) return@mapNotNull null
+        val accountId = AccountRegistry.identity(context, entry.ref) ?: "slot${entry.slot}"
+        AccountHistory(
+            key = accountKey(entry.platform, accountId),
+            platform = entry.platform,
+            accountId = accountId,
+            label = entry.label,
+            records = records,
+        )
+    }

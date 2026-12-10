@@ -3,6 +3,7 @@ package com.heybox.checkin.ui
 import android.Manifest
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -34,11 +35,14 @@ import androidx.core.view.WindowCompat
 import com.heybox.checkin.core.DeviceInfo
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.core.SessionInfo
-import com.heybox.checkin.data.AccountSummary
+import com.heybox.checkin.data.AccountEntry
+import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.InboxLevel
 import com.heybox.checkin.data.InboxMessage
 import com.heybox.checkin.data.MAX_ACCOUNTS
+import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.NoteItem
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
@@ -185,6 +189,123 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
+ * 走查用的假账号：每个平台各一个，外加一个备用小黑盒账号。
+ * 纯界面数据，不写任何会话。
+ */
+private fun previewAccountEntries(): List<AccountEntry> = listOf(
+    AccountEntry(
+        ref = AccountRef(Platform.HEYBOX, 0),
+        label = "夜航",
+        platform = Platform.HEYBOX,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
+        ref = AccountRef(Platform.BILIBILI, 0),
+        label = "星野",
+        platform = Platform.BILIBILI,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
+        ref = AccountRef(Platform.TIEBA, 0),
+        label = "阿岚",
+        platform = Platform.TIEBA,
+        slot = 0,
+        expired = true,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
+        ref = AccountRef(Platform.NETEASE, 0),
+        label = "听风的耳朵",
+        platform = Platform.NETEASE,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
+        ref = AccountRef(Platform.MIHOYO, 0),
+        label = "旅行者",
+        platform = Platform.MIHOYO,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
+        ref = AccountRef(Platform.SKLAND, 0),
+        label = "罗德岛干员",
+        platform = Platform.SKLAND,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
+        ref = AccountRef(Platform.KURO, 0),
+        label = "漂泊者",
+        platform = Platform.KURO,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
+        ref = AccountRef(Platform.HEYBOX, 1),
+        label = "备用号",
+        platform = Platform.HEYBOX,
+        slot = 1,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+)
+
+/**
+ * 登记一个新平台的账号：占一个空槽位，存下凭据，排上今天的闹钟。
+ *
+ * 平台满了就什么都不做——登录页会看到「2/2」，不该在这里才被拒绝。
+ */
+private fun registerPlatformAccount(
+    context: Context,
+    platform: Platform,
+    cookies: Map<String, String>,
+    accountId: String,
+    displayName: String?,
+): AccountRef? {
+    val store = com.heybox.checkin.data.PlatformStore(context)
+    val slot = AccountRegistry.freeSlot(context, platform) ?: return null
+    val ref = store.upsert(
+        platform = platform,
+        slot = slot,
+        accountId = accountId,
+        displayName = displayName,
+    ) ?: return null
+    store.saveCookies(ref, cookies, displayName)
+    if (!AccountRegistry.ranToday(context, ref)) {
+        Scheduler.scheduleNext(context, ref)
+    }
+    return ref
+}
+
+/**
+ * 第一个账号是 B 站/贴吧时没有就绪页，这里补上默认值：
+ * 打开每天自动签到并排一次，别让新装的用户默认什么都不跑。
+ */
+private fun enableFirstRunDefaults(context: Context, store: SessionStore, ref: AccountRef) {
+    if (store.onboardingDone()) return
+    store.setScheduled(true)
+    if (!AccountRegistry.ranToday(context, ref)) Scheduler.scheduleNext(context, ref)
+    store.markOnboardingDone()
+}
+
+/**
  * 设计走查用的假数据：最近 95 天绝大多数完成，偶尔跳过，几个月各有一两天失败。
  *
  * @param missed 为 true 时最近三天都失败，用来看「连续没签上」提示条。
@@ -254,11 +375,6 @@ private fun previewUpdateInfo() = UpdateInfo(
     ),
 )
 
-/** 走查账号切换用：两个假账号，ID 明显不是真的，不写任何会话。 */
-private fun previewAccountSummaries(): List<AccountSummary> = listOf(
-    AccountSummary(slot = 0, heyboxId = "100000001", alias = "账号 1", expired = false, current = true),
-    AccountSummary(slot = 1, heyboxId = "100000002", alias = "小号", expired = true, current = false),
-)
 
 /** 走查收件箱用的假公告；只存在于 debug 包，release 不会展示。 */
 private fun previewInboxMessages(): List<InboxMessage> {
@@ -292,40 +408,51 @@ private fun App(
     onAppearanceChange: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    // 当前账号槽位；账号切换后 accountStore 与 config 一起重建，页面状态跟着换。
-    var activeSlot by remember { mutableIntStateOf(store.currentSlot()) }
-    val accountStore = remember(activeSlot) { SessionStore(context, activeSlot) }
-    var config by remember(activeSlot) { mutableStateOf(SessionStore(context, activeSlot).load()) }
-    // 设计走查用：`--ez preview_accounts true` 在首页展示两个假账号，不写任何会话。
-    val previewAccounts = remember {
+    // 所有平台的账号合成一份列表；小黑盒的槽位仍然走 SessionStore
+    // 设计走查用：`--es preview_platform bilibili` / `tieba` 直接打开平台登录页
+    val previewPlatform = remember {
         val activity = context as? ComponentActivity
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_accounts", false) == true
+        val raw = activity?.intent?.getStringExtra("preview_platform")
+        if (!debuggable || raw == null) null
+        else Platform.entries.firstOrNull { it.id == raw && it != Platform.HEYBOX }
     }
-    var accounts by remember(previewAccounts) {
-        mutableStateOf(if (previewAccounts) previewAccountSummaries() else store.accountSummaries())
-    }
+    var accounts by remember { mutableStateOf(AccountRegistry.all(context)) }
+    // 通知栏「重新登录」：清完凭据后把账号交给首页直接开登录页
+    var reloginRequest by remember { mutableStateOf<AccountRef?>(null) }
     var adding by remember { mutableStateOf(false) }
     var addSlot by remember { mutableIntStateOf(0) }
+    var addPlatform by remember { mutableStateOf<Platform?>(previewPlatform) }
     // 通知上的「重新登录」：清掉失效凭据落到登录页，定时与外观保留；只影响通知指定的账号
     val openLogin = remember(resumeTick) {
         (context as? ComponentActivity)?.intent?.getBooleanExtra(MainActivity.EXTRA_OPEN_LOGIN, false) == true
     }
-    val openLoginSlot = remember(resumeTick) {
-        (context as? ComponentActivity)?.intent?.getIntExtra(Scheduler.EXTRA_SLOT, -1) ?: -1
+    val openLoginRef = remember(resumeTick) {
+        AccountRef.parse(
+            (context as? ComponentActivity)?.intent?.getStringExtra(Scheduler.EXTRA_ACCOUNT),
+        )
     }
     LaunchedEffect(openLogin) {
         if (openLogin) {
-            val slot = if (openLoginSlot in 0 until MAX_ACCOUNTS) openLoginSlot else activeSlot
-            val slotStore = SessionStore(context, slot)
-            slotStore.clearCredentials()
-            slotStore.clearSessionExpired()
-            if (slot != activeSlot) {
-                store.setCurrentSlot(slot)
-                activeSlot = slot
-                accounts = store.accountSummaries()
-            } else {
-                config = null
+            val ref = openLoginRef
+            if (ref != null) {
+                // 旧通知可能已经过时：账号如果已经重登好，别再把它清掉
+                val stillExpired = if (ref.platform == Platform.HEYBOX) {
+                    SessionStore(context, ref.slot).sessionExpired()
+                } else {
+                    com.heybox.checkin.data.PlatformStore(context).expired(ref)
+                }
+                if (stillExpired) {
+                    if (ref.platform == Platform.HEYBOX) {
+                        val slotStore = SessionStore(context, ref.slot)
+                        slotStore.clearCredentials()
+                        slotStore.clearSessionExpired()
+                    } else {
+                        com.heybox.checkin.data.PlatformStore(context).clearCredentials(ref)
+                    }
+                    reloginRequest = ref
+                    accounts = AccountRegistry.all(context)
+                }
             }
             (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_OPEN_LOGIN)
         }
@@ -359,7 +486,6 @@ private fun App(
     }
     // 就绪页本身是否在显示；previewReady 额外负责绕过首启说明与登录页
     var readyActive by remember { mutableStateOf(previewReady) }
-    var showReady by remember { mutableStateOf(false) }
     var noticeAccepted by remember { mutableStateOf(store.acceptedNotice() >= NOTICE_VERSION) }
     // 通知权限等用户读完首启说明再问：原来在 onCreate 里就弹，系统弹窗会把说明页盖住，
     // 5 秒的阅读时间在弹窗后面悄悄走掉了。
@@ -375,7 +501,7 @@ private fun App(
     }
     val previewConfig = remember {
         HeyboxConfig(
-            session = SessionInfo(heyboxId = "100000000", pkey = "", deviceId = ""),
+            session = SessionInfo(heyboxId = "100000001", pkey = "", deviceId = ""),
             device = DeviceInfo(model = "JER-AN10", osVersion = "12"),
         )
     }
@@ -398,6 +524,16 @@ private fun App(
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         debuggable && activity?.intent?.getBooleanExtra("preview_inbox", false) == true
     }
+    // 设计走查用：造几个不同平台的假账号，只看界面不写任何会话
+    val previewAccounts = remember {
+        val activity = context as? ComponentActivity
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        debuggable && activity?.intent?.getBooleanExtra("preview_accounts", false) == true
+    }
+    if (previewAccounts) {
+        accounts = previewAccountEntries()
+    }
+
     // 假公告只造一次：每次重组都新建列表会让弹窗里的展开状态反复重置
     val previewInboxData = remember(previewInbox) {
         if (previewInbox) previewInboxMessages() else null
@@ -408,57 +544,101 @@ private fun App(
             .fillMaxSize()
             .statusBarsPadding(),
     ) {
-        if (previewWelcome || (!noticeAccepted && !previewHome && !previewLogin && !previewCode && !previewExpired && !previewReady)) {
+        if (previewWelcome || (!noticeAccepted && !previewHome && !previewLogin && !previewCode && !previewExpired && !previewReady && previewPlatform == null)) {
             WelcomeScreen(
                 onAccept = {
                     if (!previewWelcome) store.acceptNotice(NOTICE_VERSION)
                     noticeAccepted = true
                 },
             )
-        } else if ((config == null && !previewHome && !previewReady) || previewLogin || adding) {
-            // 添加账号时登录到空槽位；首次登录 / 重登落到当前槽位
-            val loginSlot = if (adding) addSlot else activeSlot
-            // store 必须随槽位稳定重建：LoginFlow 里的 store 会决定凭据写到哪个账号
-            val loginStore = remember(loginSlot) { SessionStore(context, loginSlot) }
-            LoginScreen(
-                context = context,
-                store = loginStore,
-                adding = adding,
-                onCancel = if (adding) ({ adding = false }) else null,
-                onLoggedIn = { newConfig ->
-                    // 只有「这台机器第一次登录」才走就绪检查；老用户重新登录不重复拦一次
-                    val firstAccount = accounts.isEmpty()
-                    val target = store.upsertAccount(loginSlot, newConfig.session.heyboxId)
-                    if (target != null) {
-                        store.setCurrentSlot(target)
-                        if (target != activeSlot) {
-                            activeSlot = target
+        } else if (previewLogin || adding || addPlatform != null) {
+            // 加账号的顺序：先选平台，再进那个平台的登录方式
+            if (previewLogin) {
+                val loginSlot = addSlot
+                val loginStore = remember(loginSlot) { SessionStore(context, loginSlot) }
+                LoginScreen(
+                    context = context,
+                    store = loginStore,
+                    adding = false,
+                    onCancel = null,
+                    onLoggedIn = { },
+                    previewCode = previewCode,
+                )
+            } else if (addPlatform == null) {
+                PlatformPickerScreen(
+                    used = accounts.groupingBy { it.platform }.eachCount(),
+                    onBack = {
+                        adding = false
+                        accounts = AccountRegistry.all(context)
+                    },
+                    onPick = { platform ->
+                        if (platform == Platform.HEYBOX) {
+                            // 小黑盒还是手机号验证码登录，占一个空槽位
+                            addSlot = AccountRegistry.freeSlot(context, platform) ?: 0
+                        }
+                        addPlatform = platform
+                    },
+                )
+            } else if (addPlatform == Platform.HEYBOX) {
+                val loginSlot = addSlot
+                // store 必须随槽位稳定重建：LoginFlow 里的 store 会决定凭据写到哪个账号
+                val loginStore = remember(loginSlot) { SessionStore(context, loginSlot) }
+                LoginScreen(
+                    context = context,
+                    store = loginStore,
+                    adding = true,
+                    onCancel = { addPlatform = null },
+                    onLoggedIn = { newConfig ->
+                        // 只有「这台机器第一次登录」才走就绪检查；老用户重新登录不重复拦一次
+                        val firstAccount = accounts.isEmpty()
+                        val target = store.upsertAccount(loginSlot, newConfig.session.heyboxId)
+                        if (target != null) {
+                            if (target != loginSlot) {
+                                // 这个号已经在另一个槽位：把刚写进登录槽的凭据搬过去，别留孤儿
+                                SessionStore(context, target).save(newConfig)
+                                SessionStore(context, loginSlot).clearCredentials()
+                            }
+                            store.setCurrentSlot(target)
+                            accounts = AccountRegistry.all(context)
+                            adding = false
+                            addPlatform = null
+                            // 重新登录补当天：过期当天 09:00 的闹钟已被排到次日，21:00 才重登的话
+                            // 当天没有闹钟、截止检查也过了（当时还是过期态）——不补就静默丢一天。
+                            // 窗口内重抽今天的点；窗口已过（catchUp）1–3 分钟后立刻补跑
+                            if (!SessionStore(context, target).ranToday()) {
+                                Scheduler.scheduleNext(context, AccountRef.heybox(target))
+                            }
+                            if (firstAccount && !store.onboardingDone()) {
+                                readyActive = true
+                            }
                         } else {
-                            config = newConfig
+                            // 槽位在登录途中被别的账号占了：刚写进去的凭据不能留着覆盖它
+                            SessionStore(context, loginSlot).clearCredentials()
+                            adding = false
+                            addPlatform = null
                         }
-                        accounts = store.accountSummaries()
-                        adding = false
-                        // 重新登录补当天：过期当天 09:00 的闹钟已被排到次日，21:00 才重登的话
-                        // 当天没有闹钟、截止检查也过了（当时还是过期态）——不补就静默丢一天。
-                        // 窗口内重抽今天的点；窗口已过（catchUp）1–3 分钟后立刻补跑
-                        if (!SessionStore(context, target).ranToday()) Scheduler.scheduleNext(context, target)
-                        if (!previewAccounts && firstAccount && !store.onboardingDone()) {
-                            showReady = true
-                            readyActive = true
-                        }
-                    } else {
-                        // 槽位在登录途中被别的账号占了：刚写进去的凭据不能留着覆盖它
-                        SessionStore(context, loginSlot).clearCredentials()
-                        adding = false
-                    }
-                },
-                previewCode = previewCode,
-            )
+                    },
+                    previewCode = previewCode,
+                )
+            } else {
+                val platform = addPlatform ?: Platform.BILIBILI
+                PlatformLoginScreen(
+                    platform = platform,
+                    onBack = { addPlatform = null },
+                    onLoggedIn = { cookies, accountId, displayName ->
+                        val wasEmpty = accounts.isEmpty()
+                        val ref = registerPlatformAccount(context, platform, cookies, accountId, displayName)
+                        if (wasEmpty && ref != null) enableFirstRunDefaults(context, store, ref)
+                        addPlatform = null
+                        accounts = AccountRegistry.all(context)
+                    },
+                )
+            }
         } else if (readyActive) {
             // 第一个账号刚登录：把权限、自启动和一次真实签到走完再进首页
             ReadyScreen(
                 context = context,
-                store = accountStore,
+                store = store,
                 resumeTick = resumeTick,
                 preview = previewReady,
                 onDone = { autoSign ->
@@ -473,105 +653,70 @@ private fun App(
                         store.markPermissionHelpSeen()
                     }
                     readyActive = false
-                    showReady = false
+                    accounts = AccountRegistry.all(context)
                 },
             )
         } else {
-            key(activeSlot) {
-                HomeScreen(
+            HomeScreen(
                 context = context,
-                store = accountStore,
-                config = config ?: previewConfig,
+                store = store,
                 accounts = accounts,
-                activeSlot = activeSlot,
-                previewHistory = if (previewHome) previewHistory else null,
-                previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
-                previewInbox = previewInboxData,
                 appearance = appearance,
                 darkTheme = darkTheme,
                 resumeTick = resumeTick,
-                previewExpired = previewExpired,
+                previewHistory = if (previewHome) previewHistory else null,
+                previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
+                previewInbox = previewInboxData,
                 onAppearanceChange = onAppearanceChange,
-                onSwitchAccount = { slot ->
-                    if (slot != activeSlot) {
-                        if (previewAccounts) {
-                            activeSlot = slot
-                            accounts = accounts.map { it.copy(current = it.slot == slot) }
-                        } else {
-                            store.setCurrentSlot(slot)
-                            activeSlot = slot
-                            accounts = store.accountSummaries()
-                            Widgets.refresh(context)
-                        }
-                    }
+                onAccountsChanged = {
+                    accounts = AccountRegistry.all(context)
+                    Widgets.refresh(context)
                 },
-                onAddAccount = {
-                    if (!previewAccounts) {
-                        val used = store.accountSlots().toSet()
-                        val free = (0 until MAX_ACCOUNTS).firstOrNull { it !in used }
+                onAddPlatform = { platform ->
+                    // 加新账号：小黑盒也要挑一个空槽位，默认 0 会覆盖已有账号的凭据
+                    if (platform == Platform.HEYBOX) {
+                        val free = AccountRegistry.freeSlot(context, platform)
                         if (free != null) {
                             addSlot = free
-                            adding = true
+                            addPlatform = platform
                         }
-                    }
-                },
-                onRenameAccount = { slot, alias ->
-                    if (!previewAccounts) {
-                        store.setAccountAlias(slot, alias)
-                        accounts = store.accountSummaries()
-                    }
-                },
-                onReloginAccount = { slot ->
-                    // 只清这个账号的凭据，保留定时、备注与另一个账号
-                    val slotStore = SessionStore(context, slot)
-                    slotStore.clearCredentials()
-                    slotStore.clearSessionExpired()
-                    if (slot != activeSlot) {
-                        store.setCurrentSlot(slot)
-                        activeSlot = slot
-                        accounts = store.accountSummaries()
                     } else {
-                        config = null
+                        addPlatform = platform
                     }
                 },
-                onTogglePauseAccount = { slot, paused ->
-                    if (previewAccounts) {
-                        accounts = accounts.map { if (it.slot == slot) it.copy(paused = paused) else it }
+                onLoggedInPlatform = { platform, cookies, accountId, displayName ->
+                    val wasEmpty = accounts.isEmpty()
+                    val ref = registerPlatformAccount(context, platform, cookies, accountId, displayName)
+                    if (wasEmpty && ref != null) enableFirstRunDefaults(context, store, ref)
+                    accounts = AccountRegistry.all(context)
+                    Widgets.refresh(context)
+                },
+                reloginRequest = reloginRequest,
+                onReloginRequestConsumed = { reloginRequest = null },
+                onReloginAccount = { ref ->
+                    // 只清这个账号的凭据，保留定时、备注与其它账号；然后直接进登录页。
+                    // 平台账号的重登在 HomeScreen 内部处理，这里只接小黑盒。
+                    if (ref.platform == Platform.HEYBOX) {
+                        val slotStore = SessionStore(context, ref.slot)
+                        slotStore.clearCredentials()
+                        slotStore.clearSessionExpired()
+                        addSlot = ref.slot
+                        addPlatform = Platform.HEYBOX
+                    }
+                    accounts = AccountRegistry.all(context)
+                },
+                onLogoutAccount = { ref ->
+                    if (ref.platform == Platform.HEYBOX) {
+                        Scheduler.cancel(context, ref)
+                        store.removeAccount(ref.slot)
                     } else {
-                        val slotStore = SessionStore(context, slot)
-                        slotStore.setPaused(paused)
-                        if (paused) {
-                            // 立刻撤掉这个账号的闹钟，不让它等到点再空跑一次
-                            Scheduler.cancel(context, slot)
-                        } else if (store.scheduledEnabled() && slotStore.hasCredentials()) {
-                            Scheduler.scheduleNext(context, slot)
-                        }
-                        accounts = store.accountSummaries()
-                        Widgets.refresh(context)
+                        Scheduler.cancel(context, ref)
+                        com.heybox.checkin.data.PlatformStore(context).remove(ref)
                     }
+                    accounts = AccountRegistry.all(context)
+                    Widgets.refresh(context)
                 },
-                onLogout = {
-                    if (previewAccounts) {
-                        accounts = accounts.filterNot { it.slot == activeSlot }
-                        config = null
-                    } else {
-                        Scheduler.cancel(context, activeSlot)
-                        store.removeAccount(activeSlot)
-                        accounts = store.accountSummaries()
-                        val remaining = store.accountSlots()
-                        if (remaining.isEmpty()) {
-                            config = null
-                            store.setCurrentSlot(0)
-                        } else {
-                            val next = remaining.first()
-                            store.setCurrentSlot(next)
-                            activeSlot = next
-                        }
-                        Widgets.refresh(context)
-                    }
-                },
-                )
-            }
+            )
         }
     }
 }

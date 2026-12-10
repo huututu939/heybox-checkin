@@ -8,17 +8,19 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 import com.heybox.checkin.R
-import com.heybox.checkin.data.RunRecord
+import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.SessionStore
-import com.heybox.checkin.data.signStreak
 import com.heybox.checkin.ui.MainActivity
 import com.heybox.checkin.work.CheckInService
 import com.heybox.checkin.work.Scheduler
-import org.json.JSONObject
 
 /**
  * 桌面小组件。用 RemoteViews 而不是 Glance：不引新依赖，系统桌面直接托管绘制，
  * 也顺带把进程重要性往上抬一档（有 widget 的包被回收得更晚）。
+ *
+ * 多平台后不再跟随某一账号：所有账号聚合成「已完成 N/M」。按钮在只有一个待执行账号时
+ * 直接签它，多个账号时打开 App 的看板由用户一键执行。
  */
 object Widgets {
 
@@ -28,23 +30,38 @@ object Widgets {
             Widget4x1Provider::class.java to R.layout.widget_4x1,
             Widget2x2Provider::class.java to R.layout.widget_2x2,
         )
-        // 先查有哪些组件实例挂在桌面上：一个都没有就不用读历史——
-        // 否则每次 resume 都白解析一遍最多 365 条 JSON
+        // 先查有哪些组件实例挂在桌面上：一个都没有就不用读账号与历史
         val pending = targets.mapNotNull { (provider, layout) ->
             val ids = manager.getAppWidgetIds(ComponentName(context, provider))
             if (ids.isEmpty()) null else layout to ids
         }
         if (pending.isEmpty()) return
-        // 历史只读一次：每个组件实例各解析一遍是纯浪费
-        val history = SessionStore(context).history()
+        val data = read(context)
         for ((layout, ids) in pending) {
-            val views = build(context, layout, history)
+            val views = build(context, layout, data)
             for (id in ids) manager.updateAppWidget(id, views)
         }
     }
 
-    fun build(context: Context, layout: Int, history: List<RunRecord> = SessionStore(context).history()): RemoteViews {
-        val data = read(context, history)
+    /** 所有账号的今日状态 + 最早的下次时间；不区分平台。 */
+    internal fun read(context: Context): WidgetBoard {
+        val now = System.currentTimeMillis()
+        val accounts = AccountRegistry.all(context).map { entry ->
+            val record = AccountRegistry.todayRecord(context, entry.ref, now)
+            WidgetAccount(
+                refId = entry.ref.id,
+                signed = record?.signed == true && record.error == null,
+                failed = record != null && record.error != null,
+                hasCredentials = entry.hasCredentials,
+                expired = entry.expired,
+                paused = entry.paused,
+                nextAt = AccountRegistry.nextTrigger(context, entry.ref),
+            )
+        }
+        return describeBoard(accounts, SessionStore(context).scheduledEnabled(), now)
+    }
+
+    internal fun build(context: Context, layout: Int, data: WidgetBoard): RemoteViews {
         val views = RemoteViews(context.packageName, layout)
         if (layout == R.layout.widget_4x1) {
             views.setTextViewText(R.id.widget_status, data.status)
@@ -60,13 +77,12 @@ object Widgets {
             views.setTextViewText(R.id.widget_delta, data.delta)
             views.setTextViewText(R.id.widget_next, data.next)
         }
-        if (data.loginRequired) {
-            // 登录态没了，按钮不能再拉起签到服务：改成「去登录」，点开 App。
-            views.setTextViewText(R.id.widget_action, "去登录")
-            views.setOnClickPendingIntent(R.id.widget_action, openIntent(context))
-        } else {
-            views.setOnClickPendingIntent(R.id.widget_action, runIntent(context))
-        }
+        views.setTextViewText(R.id.widget_action, data.action)
+        val runRef = data.runRefId?.let { AccountRef.parse(it) }
+        views.setOnClickPendingIntent(
+            R.id.widget_action,
+            if (runRef != null) runIntent(context, runRef) else openIntent(context),
+        )
         views.setOnClickPendingIntent(R.id.widget_open, openIntent(context))
         return views
     }
@@ -77,35 +93,19 @@ object Widgets {
         WidgetTone.NORMAL -> 0
     }
 
-    private fun read(context: Context, history: List<RunRecord>): WidgetData {
-        // 小组件跟随当前账号：切换账号后 refresh 一次就换成另一个号的数据
-        val store = SessionStore(context)
-        val record = runCatching { store.runRecordJson()?.let(::JSONObject) }.getOrNull()
-        return describeWidget(
-            record = record,
-            scheduled = store.scheduledEnabled(),
-            nextAt = store.nextTrigger(),
-            now = System.currentTimeMillis(),
-            loginRequired = !store.hasCredentials() || store.sessionExpired(),
-            enabledShares = store.enabledShares(),
-            streak = signStreak(history),
-        )
-    }
-
     private fun openIntent(context: Context): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         return PendingIntent.getActivity(context, 1, intent, flags())
     }
 
-    /** 组件上的按钮直接拉起前台服务，走「立即重试」同一条路径，带 force 标记。 */
-    private fun runIntent(context: Context): PendingIntent {
-        val slot = SessionStore(context).currentSlot()
+    /** 只有一个待执行账号时，组件上的按钮直接拉起它的签到。 */
+    private fun runIntent(context: Context, ref: AccountRef): PendingIntent {
         val intent = Intent(context, CheckInService::class.java)
             .setAction(CheckInService.ACTION_RETRY)
             .putExtra(CheckInService.EXTRA_FORCE, true)
-            .putExtra(Scheduler.EXTRA_SLOT, slot)
-        return PendingIntent.getForegroundService(context, 2 + slot * 10, intent, flags())
+            .putExtra(Scheduler.EXTRA_ACCOUNT, ref.id)
+        return PendingIntent.getForegroundService(context, 2 + ref.lockCode, intent, flags())
     }
 
     private fun flags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -114,7 +114,7 @@ object Widgets {
 class Widget4x1Provider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         if (ids.isEmpty()) return
-        val views = Widgets.build(context, R.layout.widget_4x1)
+        val views = Widgets.build(context, R.layout.widget_4x1, Widgets.read(context))
         for (id in ids) manager.updateAppWidget(id, views)
     }
 }
@@ -122,7 +122,7 @@ class Widget4x1Provider : AppWidgetProvider() {
 class Widget2x2Provider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         if (ids.isEmpty()) return
-        val views = Widgets.build(context, R.layout.widget_2x2)
+        val views = Widgets.build(context, R.layout.widget_2x2, Widgets.read(context))
         for (id in ids) manager.updateAppWidget(id, views)
     }
 }

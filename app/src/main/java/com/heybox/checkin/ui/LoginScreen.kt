@@ -1,6 +1,7 @@
 package com.heybox.checkin.ui
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,9 @@ fun LoginScreen(
     onCancel: (() -> Unit)? = null,
     previewCode: Boolean = false,
 ) {
+    // 添加账号时可以返回取消；首次登录没有上一步，交给系统退出
+    BackHandler(enabled = onCancel != null) { onCancel?.invoke() }
+
     val scope = rememberCoroutineScope()
     // store 决定凭据写到哪个账号槽位：添加第二个账号时必须跟着目标槽位重建
     val flow = remember(store) { LoginFlow(context, store) }
@@ -148,7 +152,7 @@ fun LoginScreen(
         Spacer(Modifier.height(8.dp))
         Text(
             if (adding) {
-                "再登录一个小黑盒账号。两个账号都会每天自动签到，当前账号不受影响。"
+                "再登录一个小黑盒账号。两个账号的签到互不影响。"
             } else {
                 "小黑盒每日签到，交给这台备用机。\n设好一次，之后只在通知里看结果。"
             },

@@ -4,9 +4,9 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
-import com.heybox.checkin.data.RunRecord
-import com.heybox.checkin.data.historyCsv
-import com.heybox.checkin.data.historyJson
+import com.heybox.checkin.data.AccountHistory
+import com.heybox.checkin.data.historyCsvByAccount
+import com.heybox.checkin.data.historyJsonByAccount
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -17,53 +17,62 @@ import java.util.Locale
  *
  * 用分享而不是直接写公共目录：免存储权限，也能发到微信/邮件/网盘，用户自己决定去哪。
  * CSV 是人看的版本，JSON 是换机恢复用的备份，两个入口共用同一条分享链路。
+ * 多平台后两份文件都覆盖全部账号：CSV 多一列「账号」，JSON 按账号分组。
  */
-internal fun shareHistoryCsv(context: Context, history: List<RunRecord>, accountTail: String? = null) {
+internal fun shareHistoryCsvByAccount(
+    context: Context,
+    accounts: List<AccountHistory>,
+    accountTail: String? = null,
+) {
     shareHistoryFile(
         context = context,
-        history = history,
+        accounts = accounts,
         accountTail = accountTail,
         filePrefix = "盒签记录",
         extension = "csv",
         mime = "text/csv",
         chooserTitle = "导出签到记录",
         subject = "盒签签到记录",
-        render = ::historyCsv,
+        render = ::historyCsvByAccount,
     )
 }
 
 /** JSON 备份走同一套分享：收进微信/网盘，或者直接发到电脑上。 */
-internal fun shareHistoryJson(context: Context, history: List<RunRecord>, accountTail: String? = null) {
+internal fun shareHistoryJsonByAccount(
+    context: Context,
+    accounts: List<AccountHistory>,
+    accountTail: String? = null,
+) {
     shareHistoryFile(
         context = context,
-        history = history,
+        accounts = accounts,
         accountTail = accountTail,
         filePrefix = "盒签备份",
         extension = "json",
         mime = "application/json",
         chooserTitle = "导出备份",
         subject = "盒签签到记录备份",
-        render = ::historyJson,
+        render = ::historyJsonByAccount,
     )
 }
 
 private fun shareHistoryFile(
     context: Context,
-    history: List<RunRecord>,
+    accounts: List<AccountHistory>,
     accountTail: String?,
     filePrefix: String,
     extension: String,
     mime: String,
     chooserTitle: String,
     subject: String,
-    render: (List<RunRecord>) -> String,
+    render: (List<AccountHistory>) -> String,
 ) {
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-    // 两个账号同一天导出时不互相覆盖
+    // 多次导出不互相覆盖
     val suffix = accountTail?.takeLast(4)?.takeIf { it.isNotEmpty() }?.let { "-$it" }.orEmpty()
     val name = "$filePrefix$suffix-${SimpleDateFormat("yyyyMMdd", Locale.CHINA).format(Date())}.$extension"
     val file = File(dir, name)
-    file.writeText(render(history), Charsets.UTF_8)
+    file.writeText(render(accounts), Charsets.UTF_8)
 
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     // 部分精简 ROM / 模拟器没有注册目标 MIME，退回 text/plain 至少还能发到短信、邮件或网盘

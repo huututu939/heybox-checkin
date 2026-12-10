@@ -1,0 +1,77 @@
+package com.heybox.checkin.core.platform
+
+import com.heybox.checkin.data.FailureKind
+
+/**
+ * 新平台的统一结果。字段刻意保持「平台自己说什么」，
+ * 界面按平台标签渲染，不去猜小黑盒那套 H 币/电池的含义。
+ */
+data class PlatformRunResult(
+    val success: Boolean,
+    /** 一行摘要，通知和历史都用它。 */
+    val summary: String,
+    /** 任务 id → 状态（waiting / executed / finish），与小黑盒同一套词汇。 */
+    val tasks: Map<String, String> = emptyMap(),
+    /** 平台自己的收益，key 由平台定义：exp / coin / forums。 */
+    val rewards: Map<String, Long> = emptyMap(),
+    val error: String? = null,
+    val errorKind: FailureKind? = null,
+    /** 凭据失效：界面给「重登」而不是「重试」。 */
+    val sessionExpired: Boolean = false,
+) {
+    companion object {
+        fun failure(
+            message: String,
+            kind: FailureKind = FailureKind.OTHER,
+            sessionExpired: Boolean = false,
+        ): PlatformRunResult = PlatformRunResult(
+            success = false,
+            summary = message,
+            error = message,
+            errorKind = kind,
+            sessionExpired = sessionExpired,
+        )
+    }
+}
+
+/**
+ * 平台的登录方式。新平台的登录流程差别很大（扫码、网页、粘 Cookie），
+ * 用枚举把差异交给界面，登录成功后统一产出 [PlatformAuth]。
+ */
+enum class LoginMethod {
+    /** 扫码登录。 */
+    QR,
+
+    /** 内置网页登录，登录后从 Cookie 里取凭据。 */
+    WEBVIEW,
+
+    /** 用户手动粘贴 Cookie。 */
+    COOKIE,
+}
+
+/**
+ * 平台的一次登录结果：凭据 + 展示名。
+ *
+ * 凭据本身是明文 Cookie Map，只在内存里传，落盘前由 PlatformStore 加密。
+ */
+data class PlatformAuth(
+    val cookies: Map<String, String>,
+    val accountId: String,
+    val displayName: String? = null,
+)
+
+/** 扫码登录的过程状态。 */
+sealed interface QrState {
+    data object Waiting : QrState
+    data object Scanned : QrState
+    data class Success(val auth: PlatformAuth) : QrState
+    data object Expired : QrState
+    data class Failed(val message: String) : QrState
+
+    /**
+     * 平台风控拒绝这次扫码（网易云的 8821）。
+     *
+     * 和 [Failed] 分开：换一张二维码也没用，必须换登录方式，界面不要自动重试。
+     */
+    data class Blocked(val message: String) : QrState
+}

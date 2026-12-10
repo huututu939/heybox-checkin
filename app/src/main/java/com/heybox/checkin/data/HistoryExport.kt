@@ -15,6 +15,7 @@ fun historyCsv(history: List<RunRecord>): String {
     val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
     val header = listOf(
         "日期时间",
+        "平台",
         "状态",
         "经验增量",
         "H币增量",
@@ -25,10 +26,12 @@ fun historyCsv(history: List<RunRecord>): String {
         "等级内经验",
         "失败原因",
         "任务状态",
+        "摘要",
     )
     val rows = history.sortedBy { it.at }.map { record ->
         listOf(
             time.format(Date(record.at)),
+            Platform.fromId(record.platform).label,
             stateText(record),
             record.expDelta?.toString().orEmpty(),
             record.coinDelta.toString(),
@@ -39,6 +42,7 @@ fun historyCsv(history: List<RunRecord>): String {
             record.exp.takeIf { it > 0 }?.toString().orEmpty(),
             record.error.orEmpty(),
             record.taskStates.entries.joinToString(" ") { "${it.key}:${it.value}" },
+            record.summary.orEmpty(),
         )
     }
     return buildString {
@@ -52,18 +56,93 @@ fun historyCsv(history: List<RunRecord>): String {
     }
 }
 
+/* ------------------------------------------------------------------ 多账号导出 */
+
+/** 一个账号的一组记录：导出/备份时用来区分同平台的两个号。 */
+internal data class AccountHistory(
+    val key: String,
+    val platform: Platform,
+    val accountId: String,
+    val label: String,
+    val records: List<RunRecord>,
+)
+
+/** 账号在备份里的稳定标识；换机后靠它认领记录。 */
+internal fun accountKey(platform: Platform, accountId: String): String = "${platform.id}:$accountId"
+
+/**
+ * 全账号 CSV：在「平台」后面加一列「账号」，两个 B 站号也不会混在一起。
+ * 同一天一条记录，按账号分组、组内按时间正序。
+ */
+internal fun historyCsvByAccount(accounts: List<AccountHistory>): String {
+    val time = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA)
+    val header = listOf(
+        "日期时间",
+        "平台",
+        "账号",
+        "状态",
+        "经验增量",
+        "H币增量",
+        "签到未入账",
+        "电池增量",
+        "H币余额",
+        "等级",
+        "等级内经验",
+        "失败原因",
+        "任务状态",
+        "摘要",
+    )
+    return buildString {
+        append('\uFEFF')
+        append(header.joinToString(",") { csvField(it) })
+        append('\n')
+        accounts.forEach { account ->
+            account.records.sortedBy { it.at }.forEach { record ->
+                val row = listOf(
+                    time.format(Date(record.at)),
+                    account.platform.label,
+                    account.label,
+                    stateText(record),
+                    record.expDelta?.toString().orEmpty(),
+                    record.coinDelta.toString(),
+                    if (record.signUnpaid) "是" else "",
+                    record.batteryDelta?.toString().orEmpty(),
+                    record.coin.toString(),
+                    record.level?.toString().orEmpty(),
+                    record.exp.takeIf { it > 0 }?.toString().orEmpty(),
+                    record.error.orEmpty(),
+                    record.taskStates.entries.joinToString(" ") { "${it.key}:${it.value}" },
+                    record.summary.orEmpty(),
+                )
+                append(row.joinToString(",") { csvField(it) })
+                append('\n')
+            }
+        }
+    }
+}
+
+/** 全账号 JSON：复用自动备份的 schema 2 分组格式，导入时按账号认领。 */
+internal fun historyJsonByAccount(accounts: List<AccountHistory>): String =
+    HistoryBackup.groupsJson(accounts.associate { it.key to it.records })
+
 private fun stateText(record: RunRecord): String = when {
     !record.executed -> "其它入口"
     record.signed -> "完成"
     else -> "失败"
 }
 
-internal fun csvField(value: String): String =
-    if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
-        "\"" + value.replace("\"", "\"\"") + "\""
-    } else {
-        value
-    }
+internal fun csvField(value: String): String {
+    val quoted =
+        if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+            "\"" + value.replace("\"", "\"\"") + "\""
+        } else {
+            value
+        }
+    // Excel 公式注入：文本以 = + - @ 开头时前置单引号；纯数字（如 -5）保持原样
+    val risky = value.isNotEmpty() && value[0] in charArrayOf('=', '+', '-', '@') &&
+        value.toDoubleOrNull() == null
+    return if (risky) "'$quoted" else quoted
+}
 
 /* ------------------------------------------------------------------ JSON 备份 */
 
@@ -90,6 +169,14 @@ internal fun RunRecord.toJsonObject(): org.json.JSONObject {
         maxExp?.let { put("max_exp", it) }
         put("signed", signed)
         put("tasks", tasks)
+        // 旧的小黑盒记录不写平台字段，文件格式保持最小变化；新平台必须写。
+        if (platform != Platform.HEYBOX.id) put("platform", platform)
+        summary?.let { put("summary", it) }
+        if (rewards.isNotEmpty()) {
+            val obj = org.json.JSONObject()
+            rewards.forEach { (name, value) -> obj.put(name, value) }
+            put("rewards", obj)
+        }
     }
 }
 
@@ -118,6 +205,19 @@ internal fun runRecordFromJson(json: org.json.JSONObject, rejectFuture: Boolean 
             if (state in TASK_STATES && key.length <= TASK_ID_MAX) put(key, state)
         }
     }
+    val rewards = json.optJSONObject("rewards")?.let { obj ->
+        buildMap {
+            obj.keys().forEach { name ->
+                if (name.length <= TASK_ID_MAX) {
+                    put(name, obj.optLong(name).coerceIn(-TASK_DELTA_LIMIT, TASK_DELTA_LIMIT))
+                }
+            }
+        }
+    } ?: emptyMap()
+    val platformId = json.optString("platform")
+        .takeIf { it.isNotBlank() }
+        ?.let { raw -> Platform.entries.firstOrNull { it.id == raw }?.id }
+        ?: Platform.HEYBOX.id
     return RunRecord(
         at = at,
         executed = json.optBoolean("executed"),
@@ -134,6 +234,9 @@ internal fun runRecordFromJson(json: org.json.JSONObject, rejectFuture: Boolean 
         taskStates = states,
         error = json.optString("error").takeIf { it.isNotEmpty() }?.take(ERROR_MAX),
         errorKind = json.optString("error_kind").takeIf { it.isNotEmpty() }?.take(ERROR_MAX),
+        platform = platformId,
+        summary = json.optString("summary").takeIf { it.isNotEmpty() }?.take(ERROR_MAX),
+        rewards = rewards,
     )
 }
 

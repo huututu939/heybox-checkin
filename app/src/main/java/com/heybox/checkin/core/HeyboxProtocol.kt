@@ -134,12 +134,31 @@ object HeyboxCrypto {
     private fun ByteArray.toHexLower(): String = joinToString("") { "%02x".format(it) }
 }
 
+/**
+ * 带响应头的响应。
+ *
+ * 扫码登录的凭据在 `Set-Cookie` 里，普通接口只关心 body。
+ */
+data class TransportResponse(
+    val body: String,
+    val headers: Map<String, List<String>> = emptyMap(),
+) {
+    /** 所有 Set-Cookie 行，多个 Cookie 可能分在多行里。 */
+    fun setCookies(): List<String> = headers["set-cookie"].orEmpty()
+}
+
 interface Transport {
     fun execute(request: PreparedRequest): String
+
+    /** 需要读响应头的接口重写它；默认只有 body。 */
+    fun executeWithHeaders(request: PreparedRequest): TransportResponse =
+        TransportResponse(execute(request))
 }
 
 object HttpTransport : Transport {
-    override fun execute(request: PreparedRequest): String {
+    override fun execute(request: PreparedRequest): String = executeWithHeaders(request).body
+
+    override fun executeWithHeaders(request: PreparedRequest): TransportResponse {
         val conn = URL(request.url).openConnection() as HttpURLConnection
         conn.requestMethod = if (request.body == null) "GET" else "POST"
         conn.instanceFollowRedirects = false
@@ -152,14 +171,33 @@ object HttpTransport : Transport {
         }
         val code = conn.responseCode
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+        val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+        val text = decodeResponseBody(bytes)
+        // 头名统一小写，调用方不用猜服务端怎么写
+        val headers = conn.headerFields
+            .filterKeys { it != null }
+            .map { (name, values) -> name.lowercase() to values.orEmpty() }
+            .toMap()
         conn.disconnect()
         if (code !in 200..299) throw HeyboxHttpException(code, text.take(200))
-        return text
+        return TransportResponse(text, headers)
     }
 }
 
-class HeyboxHttpException(val status: Int, val body: String) : Exception("HTTP $status: $body")
+/** 服务端可能无视请求头直接回 gzip；统一在这里解，调用方只看文本。 */
+internal fun decodeResponseBody(bytes: ByteArray): String {
+    if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
+        runCatching {
+            java.util.zip.GZIPInputStream(bytes.inputStream())
+                .use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull()?.let { return it }
+    }
+    return bytes.toString(Charsets.UTF_8)
+}
+
+class HeyboxHttpException(override val status: Int, val body: String) :
+    Exception("HTTP $status: $body"),
+    HttpStatusException
 
 /** 接口返回 status 不是 ok；captcha 单独标记，便于 UI 给出明确提示。 */
 class HeyboxApiException(

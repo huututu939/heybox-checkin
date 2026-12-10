@@ -8,18 +8,20 @@ import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.os.PowerManager
 import com.heybox.checkin.core.HeyboxClient
-import com.heybox.checkin.core.RetryingTransport
 import com.heybox.checkin.core.LoggingTransport
+import com.heybox.checkin.core.RetryingTransport
 import com.heybox.checkin.core.SessionExpiredException
 import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.core.TaskRunner
-import com.heybox.checkin.device.OfficialDeviceIdentity
-import com.heybox.checkin.device.ShaderProvider
-import com.heybox.checkin.widget.Widgets
+import com.heybox.checkin.core.platform.PlatformRunResult
+import com.heybox.checkin.core.platform.Platforms
+import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.Failure
 import com.heybox.checkin.data.FailureKind
-import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.HistoryBackup
+import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PushMessage
 import com.heybox.checkin.data.PushWebhooks
 import com.heybox.checkin.data.RunRecord
@@ -28,6 +30,9 @@ import com.heybox.checkin.data.classifyFailure
 import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.missStreak
 import com.heybox.checkin.data.resultMessage
+import com.heybox.checkin.device.OfficialDeviceIdentity
+import com.heybox.checkin.device.ShaderProvider
+import com.heybox.checkin.widget.Widgets
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +50,8 @@ import kotlin.random.Random
 /**
  * 前台服务承载真正的签到流程：整个流程要几十秒到两分钟（要轮询结算），
  * 放在 BroadcastReceiver 的 goAsync 里会被系统掐断，所以用 dataSync 前台服务。
+ *
+ * 小黑盒走原来的签名协议；B 站、贴吧走平台通道，凭据在 PlatformStore 里。
  */
 class CheckInService : Service() {
 
@@ -58,27 +65,47 @@ class CheckInService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val slot = intent?.getIntExtra(Scheduler.EXTRA_SLOT, 0) ?: 0
-        val accountLabel = SessionStore(this, slot).accountAlias(slot)
+        val ref = readRef(intent)
+        val accountLabel = accountLabel(ref)
         // 同一实例重复收到 start 时，不要用「准备中」覆盖正在跑的那次进度。
         startForeground(SERVICE_ID, Notifications.serviceNotification(this, accountLabel, RunState.stage.value.ifEmpty { "准备中…" }))
         val force = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
-        // 两个账号串行：另一个账号正在跑时，把这个账号推迟 2–5 分钟再来，
+        // 多个账号串行：另一个账号正在跑时，把这个账号推迟 2–5 分钟再来，
         // 既不打断别人，也不像直接 return 那样把今天的任务静默丢掉。
-        if (job?.isActive == true || !RunLock.tryAcquire(slot)) {
-            defer(slot)
+        if (job?.isActive == true || !RunLock.tryAcquire(ref)) {
+            defer(ref)
             return START_NOT_STICKY
         }
         // 触发时刻就是本次任务的归属时刻：23:58 排的任务跨到 00:02 结束，
         // 记录、已跑标记、增量合并都要算回 23:58 那一天，不能全按结束时的时间算
-        job = scope.launch { runDaily(slot, force, System.currentTimeMillis()) }
+        job = scope.launch { runDaily(ref, force, System.currentTimeMillis()) }
         return START_NOT_STICKY
     }
 
+    /** 从 Intent 里读账号：新版带「平台:槽位」，旧闹钟只有槽位，落到小黑盒。 */
+    private fun readRef(intent: Intent?): AccountRef {
+        val raw = intent?.getStringExtra(Scheduler.EXTRA_ACCOUNT)
+        AccountRef.parse(raw)?.let { return it }
+        val slot = intent?.getIntExtra(Scheduler.EXTRA_SLOT, 0) ?: 0
+        return AccountRef.heybox(slot)
+    }
+
+    /** 账号在通知里显示的名字。 */
+    private fun accountLabel(ref: AccountRef): String {
+        if (ref.platform == Platform.HEYBOX) {
+            return SessionStore(this, ref.slot).accountAlias(ref.slot)
+        }
+        return com.heybox.checkin.data.PlatformStore(this)
+            .accountSummaries()
+            .firstOrNull { it.ref == ref }
+            ?.label
+            ?: ref.platform.label
+    }
+
     /** 另一个账号占用执行锁：把本账号的闹钟往后挪，等那边跑完再试。 */
-    private fun defer(slot: Int) {
+    private fun defer(ref: AccountRef) {
         val at = System.currentTimeMillis() + Random.nextLong(120_000L, 300_000L)
-        if (Scheduler.schedule(this, at, slot)) SessionStore(this, slot).setNextTrigger(at)
+        if (Scheduler.schedule(this, at, ref)) AccountRegistry.setNextTrigger(this, ref, at)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -89,59 +116,155 @@ class CheckInService : Service() {
         super.onDestroy()
     }
 
-    private fun todayRun(store: SessionStore, runDay: Long): RunRecord? =
-        store.loadRun()?.takeIf { Scheduler.isSameLocalDay(it.at, runDay) }
+    private fun todayRun(ref: AccountRef, runDay: Long): RunRecord? =
+        AccountRegistry.history(this, ref).firstOrNull { Scheduler.isSameLocalDay(it.at, runDay) }
 
     /** 本次有真正执行：同一天多次执行时把增量累加。 */
-    private fun mergeRun(store: SessionStore, fresh: RunRecord, runDay: Long): RunRecord =
-        todayRun(store, runDay)?.withAnotherRun(fresh.copy(at = runDay)) ?: fresh.copy(at = runDay)
+    private fun mergeRun(ref: AccountRef, fresh: RunRecord, runDay: Long): RunRecord =
+        todayRun(ref, runDay)?.withAnotherRun(fresh.copy(at = runDay)) ?: fresh.copy(at = runDay)
 
     /**
      * 失败也记一笔，记录页才能说清哪天为什么没签上。
      * 今天已经成功过就不再写入：别把一次手动重试的失败盖在成功记录上。
      */
-    private fun recordFailure(store: SessionStore, message: String, kind: FailureKind, runDay: Long) {
-        val today = todayRun(store, runDay)
+    private fun recordFailure(ref: AccountRef, message: String, kind: FailureKind, runDay: Long) {
+        val today = todayRun(ref, runDay)
         if (today?.signed == true) return
-        val failure = RunRecord.failure(runDay, message, kind)
-        store.saveRun(today?.let { failure.withBalanceOf(it) } ?: failure)
+        val failure = RunRecord.failure(runDay, message, kind).copy(platform = ref.platform.id)
+        AccountRegistry.saveRun(this, ref, today?.let { failure.withBalanceOf(it) } ?: failure)
     }
 
     /** 本次只是发现「今天已完成」：余额按最新刷新，增量沿用今天已记录的那次。 */
-    private fun mergeBalance(store: SessionStore, fresh: RunRecord, runDay: Long): RunRecord =
-        todayRun(store, runDay)?.withBalanceOnly(fresh.copy(at = runDay)) ?: fresh.copy(at = runDay)
+    private fun mergeBalance(ref: AccountRef, fresh: RunRecord, runDay: Long): RunRecord =
+        todayRun(ref, runDay)?.withBalanceOnly(fresh.copy(at = runDay)) ?: fresh.copy(at = runDay)
 
-    private suspend fun runDaily(slot: Int, force: Boolean, runDay: Long) {
-        val store = SessionStore(this, slot)
+    private suspend fun runDaily(ref: AccountRef, force: Boolean, runDay: Long) {
         // 前台服务只保证进程不被回收，不保证 CPU 不休眠。屏幕熄灭后协程里的
         // 轮询可能停住，网络也会被挂起——这正是「有些手机偶尔签不上」的常见成因。
         acquireWakeLock()
-        store.setLastStage("准备中")
-        RunState.start(slot, "检查今日状态…")
-        val label = store.accountAlias(slot)
-        AppLog.info(this, "run", "开始执行 账号=$label slot=$slot 手动=$force 归属日=${dayKey(runDay)}")
+        AccountRegistry.setLastResult(this, ref, "")
+        RunState.start(ref, "检查今日状态…")
+        val label = accountLabel(ref)
+        AppLog.info(this, "run", "开始执行 账号=$label 平台=${ref.platform.id} 手动=$force 归属日=${dayKey(runDay)}")
         try {
-            execute(store, slot, force, runDay)
+            if (ref.platform == Platform.HEYBOX) {
+                executeHeybox(ref, force, runDay)
+            } else {
+                executePlatform(ref, force, runDay)
+            }
         } catch (e: CancellationException) {
             AppLog.warn(this, "run", "执行被取消 账号=$label")
             throw e
         } catch (e: Exception) {
             AppLog.error(this, "run", "执行失败 账号=$label", e)
-            throw e
+            // 不能把异常抛给线程：服务会直接崩掉，既不写失败记录也不排下一次。
+            // 统一转成一次失败结果，走正常的通知/重排/重试预算。
+            val failure = classifyFailure(e)
+            if (ref.platform == Platform.HEYBOX) {
+                if (failure.kind == FailureKind.SESSION) SessionStore(this, ref.slot).markSessionExpired()
+            } else if (failure.kind == FailureKind.SESSION) {
+                AccountRegistry.markExpired(this, ref)
+            }
+            AccountRegistry.setLastResult(this, ref, "失败：${failure.message}")
+            recordFailure(ref, failure.message, failure.kind, runDay)
+            val retry = !force && failure.kind != FailureKind.CAPTCHA && failure.kind != FailureKind.SESSION
+            finish(ref, false, failure.message, retry = retry, failure = failure, runDay = runDay)
         } finally {
             RunLock.release()
-            RunState.finish(slot)
+            RunState.finish(ref)
             releaseWakeLock()
         }
     }
 
-    private suspend fun execute(store: SessionStore, slot: Int, force: Boolean, runDay: Long) {
+    /* ------------------------------------------------------------------ 新平台 */
+
+    private suspend fun executePlatform(ref: AccountRef, force: Boolean, runDay: Long) {
+        val cookies = AccountRegistry.cookies(this, ref)
+        if (cookies.isNullOrEmpty()) {
+            finish(
+                ref,
+                false,
+                "还没有登录${ref.platform.label}账号，打开 App 登录一次再开启定时",
+                runDay = runDay,
+            )
+            return
+        }
+        AccountRegistry.setLastResult(this, ref, "")
+        if (!awaitNetwork(if (force) 5_000L else 15_000L)) {
+            throw IOException("当前没有网络，稍后重试")
+        }
+        val label = accountLabel(ref)
+        val options = AccountRegistry.options(this, ref)
+        val result = Platforms.runDaily(
+            context = this,
+            platform = ref.platform,
+            cookies = cookies,
+            options = options,
+            onStage = { stage ->
+                AccountRegistry.setLastResult(this, ref, stage)
+                RunState.stage(ref, stage)
+                Notifications.updateService(this, label, stage)
+                AppLog.info(this, "stage", "阶段=$stage 账号=$label")
+            },
+        )
+        applyPlatformResult(ref, result, force, runDay, label)
+    }
+
+    private suspend fun applyPlatformResult(
+        ref: AccountRef,
+        result: PlatformRunResult,
+        force: Boolean,
+        runDay: Long,
+        label: String,
+    ) {
+        if (result.success) {
+            AccountRegistry.setLastResult(this, ref, result.summary)
+            AccountRegistry.markRanToday(this, ref, dayKey(runDay))
+            AccountRegistry.clearExpired(this, ref)
+            val record = RunRecord.fromPlatform(
+                at = runDay,
+                platform = ref.platform,
+                success = true,
+                summary = result.summary,
+                tasks = result.tasks,
+                rewards = result.rewards,
+            )
+            AccountRegistry.saveRun(this, ref, mergeRun(ref, record, runDay))
+            finish(ref, true, result.summary, runDay = runDay)
+            return
+        }
+        if (result.sessionExpired) {
+            AccountRegistry.markExpired(this, ref)
+            AccountRegistry.setLastResult(this, ref, "登录已过期：${result.summary}")
+            recordFailure(ref, result.summary, result.errorKind ?: FailureKind.SESSION, runDay)
+            finish(
+                ref,
+                false,
+                result.summary,
+                retry = false,
+                failure = Failure(result.errorKind ?: FailureKind.SESSION, result.summary, "重新登录后就能继续签到"),
+                runDay = runDay,
+            )
+            return
+        }
+        val kind = result.errorKind ?: FailureKind.OTHER
+        AccountRegistry.setLastResult(this, ref, "失败：${result.summary}")
+        recordFailure(ref, result.summary, kind, runDay)
+        val retry = !force && kind != FailureKind.CAPTCHA
+        finish(ref, false, result.summary, retry = retry, runDay = runDay)
+    }
+
+    /* ------------------------------------------------------------------ 小黑盒 */
+
+    private suspend fun executeHeybox(ref: AccountRef, force: Boolean, runDay: Long) {
+        val slot = ref.slot
+        val store = SessionStore(this, slot)
         // 官方 App 在同一台手机上登录时，用它的真实 device_id 和数美原生令牌。
         // 只读 device_id / x_xhh_tokenid 两列，pkey 不碰；拿不到就继续用盒签自己的。
         OfficialDeviceIdentity(this).read()?.let { store.saveOfficialIdentity(it.deviceId, it.token) }
         val config = store.load()
         if (config == null) {
-            finish(store, slot, false, "还没有登录小黑盒账号，打开 App 登录一次再开启定时", runDay = runDay)
+            finish(ref, false, "还没有登录小黑盒账号，打开 App 登录一次再开启定时", runDay = runDay)
             return
         }
         // 闹钟把设备叫醒时网络可能还没恢复，先等一小会儿再发请求；
@@ -171,7 +294,7 @@ class CheckInService : Service() {
             onStage = { stage ->
                 val text = stageText(stage)
                 store.setLastStage(text)
-                RunState.stage(slot, text)
+                RunState.stage(ref, text)
                 Notifications.updateService(this, label, text)
                 AppLog.info(this, "stage", "阶段=$text 账号=$label")
             },
@@ -194,8 +317,8 @@ class CheckInService : Service() {
                     expDelta = inspection.sign?.exp,
                     coinDelta = inspection.sign?.totalCoin ?: 0L,
                 )
-                store.saveRun(mergeBalance(store, fresh, runDay))
-                finish(store, slot, true, "今天已完成，跳过", runDay = runDay)
+                store.saveRun(mergeBalance(ref, fresh, runDay))
+                finish(ref, true, "今天已完成，跳过", runDay = runDay)
                 return
             }
             val report = runner.runDaily(inspection)
@@ -212,8 +335,8 @@ class CheckInService : Service() {
             store.setLastResult(text)
             store.markRanToday(dayKey(runDay))
             store.clearSessionExpired()
-            store.saveRun(mergeRun(store, RunRecord.from(report.snapshot, true, report), runDay))
-            finish(store, slot, true, text, runDay = runDay)
+            store.saveRun(mergeRun(ref, RunRecord.from(report.snapshot, true, report), runDay))
+            finish(ref, true, text, runDay = runDay)
         } catch (e: CancellationException) {
             // 服务被系统回收 / 主动停止：把取消继续往上抛，不要报成签到失败。
             throw e
@@ -221,16 +344,18 @@ class CheckInService : Service() {
             val failure = classifyFailure(e)
             store.markSessionExpired()
             store.setLastResult("登录已过期：${failure.message}")
-            recordFailure(store, failure.message, failure.kind, runDay)
-            finish(store, slot, false, failure.message, retry = false, failure = failure, runDay = runDay)
+            recordFailure(ref, failure.message, failure.kind, runDay)
+            finish(ref, false, failure.message, retry = false, failure = failure, runDay = runDay)
         } catch (e: Exception) {
             val failure = classifyFailure(e)
             store.setLastResult("失败：${failure.message}")
-            recordFailure(store, failure.message, failure.kind, runDay)
+            recordFailure(ref, failure.message, failure.kind, runDay)
+            // 401 / 设备令牌失效也算登录过期：标记出来，别再 10 分钟一次空跑
+            if (failure.kind == FailureKind.SESSION) store.markSessionExpired()
             // 手动点「立即重试」时不再自动重试，避免连点造成的循环；
-            // 人机验证重试多少次都过不去，也直接省掉这次重试预算。
-            val retry = !force && failure.kind != FailureKind.CAPTCHA
-            finish(store, slot, false, failure.message, retry = retry, failure = failure, runDay = runDay)
+            // 人机验证重试多少次都过不去，登录过期重试也没意义，都省掉预算。
+            val retry = !force && failure.kind != FailureKind.CAPTCHA && failure.kind != FailureKind.SESSION
+            finish(ref, false, failure.message, retry = retry, failure = failure, runDay = runDay)
         }
     }
 
@@ -240,24 +365,31 @@ class CheckInService : Service() {
      * @param runDay 本次任务的归属日：跨午夜完成的任务要拿它判断「今天」还该不该跳过。
      */
     private suspend fun finish(
-        store: SessionStore,
-        slot: Int,
+        ref: AccountRef,
         success: Boolean,
         text: String,
         retry: Boolean = false,
         failure: Failure? = null,
         runDay: Long,
     ) {
-        val label = store.accountAlias(slot)
+        // 执行期间账号被删掉：别再往这个槽位写记录、排闹钟，否则会污染同槽位的新账号
+        if (AccountRegistry.all(this).none { it.ref == ref }) {
+            AppLog.warn(this, "run", "账号已删除，丢弃本次结果 账号=${ref.id}")
+            RunState.finish(ref)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        val label = accountLabel(ref)
         // 必须在 recordFailure 之后算，否则今天这次还没落库，连续天数会少一天
-        val streak = if (success) 0 else missStreak(store.history())
+        val streak = if (success) 0 else missStreak(AccountRegistry.history(this, ref))
         // 成功通知可关、夜间静音只压成功：失败与连续漏签始终要能叫到人
         val postResult = !success ||
-            (store.successNotify() && !SessionStore.inQuietHours(System.currentTimeMillis()))
+            (SessionStore(this).successNotify() && !SessionStore.inQuietHours(System.currentTimeMillis()))
         if (postResult) {
             Notifications.result(
                 this,
-                slot = slot,
+                ref = ref,
                 accountLabel = label,
                 success = success,
                 text = text,
@@ -271,34 +403,67 @@ class CheckInService : Service() {
         val skipToday = Scheduler.isSameLocalDay(runDay, System.currentTimeMillis())
         when {
             success -> {
-                store.resetRetry()
-                Scheduler.scheduleNext(this, slot, skipToday = skipToday)
+                if (ref.platform == Platform.HEYBOX) {
+                    SessionStore(this, ref.slot).resetRetry()
+                } else {
+                    com.heybox.checkin.data.PlatformStore(this).resetRetry(ref)
+                }
+                Scheduler.scheduleNext(this, ref, skipToday = skipToday)
             }
-            retry && store.takeRetry() -> {
+            retry && takeRetry(ref) -> {
                 val at = System.currentTimeMillis() + Random.nextLong(600_000L, 1_500_000L)
-                val ok = Scheduler.schedule(this, at, slot)
-                store.setNextTrigger(if (ok) at else 0L)
+                val ok = Scheduler.schedule(this, at, ref)
+                AccountRegistry.setNextTrigger(this, ref, if (ok) at else 0L)
             }
-            else -> Scheduler.scheduleNext(this, slot, skipToday = skipToday)
+            else -> Scheduler.scheduleNext(this, ref, skipToday = skipToday)
         }
         stopForeground(STOP_FOREGROUND_REMOVE)
         Widgets.refresh(this)
-        store.setLastStage(if (success) "完成" else "失败")
+        if (ref.platform == Platform.HEYBOX) {
+            SessionStore(this, ref.slot).setLastStage(if (success) "完成" else "失败")
+        } else {
+            AccountRegistry.setLastResult(this, ref, if (success) "完成" else "失败")
+        }
         AppLog.info(
             this,
             "result",
             "账号=$label 结果=${if (success) "成功" else "失败"} 说明=$text 连续漏签=$streak " +
-                "下次排定=${store.nextTrigger()}",
+                "下次排定=${AccountRegistry.nextTrigger(this, ref)}",
         )
-        // 历史刚落库，顺手把自动备份刷一遍；失败也不能影响签到流程本身
-        HistoryBackup.write(this, slot, store.history())
+        // 每个账号的历史都写进自动备份：备份按「平台:账号 id」分组，换机后能各认各的
+        if (ref.platform == Platform.HEYBOX) {
+            HistoryBackup.write(this, ref.slot, AccountRegistry.history(this, ref))
+        } else {
+            val accountId = com.heybox.checkin.data.PlatformStore(this).accounts()
+                .firstOrNull { it.ref == ref }?.accountId
+            if (accountId != null) {
+                HistoryBackup.writeAccount(this, ref.platform, accountId, AccountRegistry.history(this, ref))
+            }
+        }
         // 推送放最后：闹钟、小组件、备份都已经落定，墙外网络卡满 10 秒也拖不到它们。
         // finally 里 stopSelf：服务若在这一步被系统回收，也不能留着一个不走的服务
         try {
-            pushAll(store, resultMessage(success, text, failure?.hint, streak, label))
+            pushAll(resultMessage(success, text, failure?.hint, streak, label))
         } finally {
             stopSelf()
         }
+    }
+
+    /** 当天重试预算；小黑盒用自己那份，新平台借同一套逻辑。 */
+    private fun takeRetry(ref: AccountRef): Boolean {
+        if (ref.platform == Platform.HEYBOX) return SessionStore(this, ref.slot).takeRetry()
+        val day = dayKey(System.currentTimeMillis())
+        val used = retryCount(ref, day)
+        if (used >= SessionStore.MAX_RETRIES) return false
+        setRetryCount(ref, day, used + 1)
+        return true
+    }
+
+    private fun retryCount(ref: AccountRef, day: Int): Int =
+        com.heybox.checkin.data.PlatformStore(this).retryCount(ref, day)
+
+    private fun setRetryCount(ref: AccountRef, day: Int, count: Int) {
+        com.heybox.checkin.data.PlatformStore(this).setRetryCount(ref, day, count)
     }
 
     /**
@@ -307,7 +472,8 @@ class CheckInService : Service() {
      * 独立于本地通知开关（成功通知/夜间静音只影响手机通知）。每个渠道各自 runCatching，
      * 任何一家失败都只当没发，绝不影响签到、排程与备份；并行是为了三家串行时最坏会多等 30 秒。
      */
-    private suspend fun pushAll(store: SessionStore, message: PushMessage) {
+    private suspend fun pushAll(message: PushMessage) {
+        val store = SessionStore(this)
         coroutineScope {
             PushWebhooks.all.mapNotNull { channel ->
                 if (!store.pushEnabled(channel.kind)) return@mapNotNull null
@@ -389,11 +555,16 @@ class CheckInService : Service() {
         private const val SERVICE_ID = 10
         private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
 
-        fun start(context: Context, slot: Int = SessionStore(context).currentSlot(), force: Boolean = false) {
+        fun start(context: Context, ref: AccountRef, force: Boolean = false) {
             val intent = Intent(context, CheckInService::class.java)
-                .putExtra(Scheduler.EXTRA_SLOT, slot)
+                .putExtra(Scheduler.EXTRA_ACCOUNT, ref.id)
+                .putExtra(Scheduler.EXTRA_SLOT, ref.slot)
             if (force) intent.putExtra(EXTRA_FORCE, true)
             context.startForegroundService(intent)
         }
+
+        /** 跑当前选中的账号；界面上的「立即执行一次」走这里。 */
+        fun startCurrent(context: Context, force: Boolean = false) =
+            start(context, Scheduler.currentRef(context), force)
     }
 }

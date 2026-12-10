@@ -18,9 +18,11 @@ keystore.properties
 *.keystore
 
 # 本机工具与截图
-tools/*.png
-tools/*.html
+tools/
 *.log
+
+# 设计原型：只留在本机，仓库对外只放代码
+原型/
 
 # 开发侧笔记：仓库对外只放代码与使用者需要的内容
 PLAN.md

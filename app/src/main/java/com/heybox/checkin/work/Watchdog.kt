@@ -6,7 +6,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.FailureKind
+import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
 import java.util.Calendar
@@ -23,7 +26,7 @@ import java.util.Calendar
  * 3. 当晚补签：常规重试都用完、窗口也过了，但失败原因是网络/服务端/核对，且现在有网，
  *    再给一次机会。一天一次，避免把失败打成高频请求。
  *
- * 两个账号共用一个周期 Job，内部逐槽位判断；一个账号在跑不影响另一个账号的补签判断
+ * 所有账号共用一个周期 Job，内部逐账号判断；一个账号在跑不影响另一个账号的补签判断
  * （服务会把自己的那次推迟，不会静默丢掉）。
  */
 object Watchdog {
@@ -99,25 +102,25 @@ object Watchdog {
     /** 截止闹钟用：能补就当场拉起该账号的服务。 */
     fun catchUp(
         context: Context,
-        slot: Int = SessionStore(context).currentSlot(),
+        ref: AccountRef = Scheduler.currentRef(context),
         now: Long = System.currentTimeMillis(),
-    ): Boolean = when (decide(context, slot, now)) {
-        Decision.CATCH_UP -> start(context, slot)
+    ): Boolean = when (decide(context, ref, now)) {
+        Decision.CATCH_UP -> start(context, ref)
         // 预算先扣再起服务：起服务失败也不该在下一个 4 小时窗口再打一次
-        Decision.LATE_RETRY -> if (SessionStore(context, slot).takeLateRetry()) start(context, slot) else false
+        Decision.LATE_RETRY -> if (takeLateRetry(context, ref)) start(context, ref) else false
         Decision.NONE -> false
     }
 
     /** 周期任务用：不直接起服务，把下一次排到 1 分钟后，由闹钟去拉起。 */
     fun repairAlarm(context: Context, now: Long = System.currentTimeMillis()) {
-        SessionStore(context).accountSlots().forEach { slot ->
-            when (decide(context, slot, now)) {
-                Decision.CATCH_UP -> Scheduler.scheduleNext(context, slot, now = now)
+        AccountRegistry.all(context).forEach { entry ->
+            val ref = entry.ref
+            when (decide(context, ref, now)) {
+                Decision.CATCH_UP -> Scheduler.scheduleNext(context, ref, now = now)
                 Decision.LATE_RETRY -> {
-                    val store = SessionStore(context, slot)
-                    if (!store.takeLateRetry()) return@forEach
+                    if (!takeLateRetry(context, ref)) return@forEach
                     // rearm 会把截止闹钟与看门狗一起补挂，幂等
-                    Scheduler.rearm(context, now + 60_000L, slot)
+                    Scheduler.rearm(context, now + 60_000L, ref)
                 }
                 Decision.NONE -> Unit
             }
@@ -127,61 +130,72 @@ object Watchdog {
     /** 看门狗该做什么：正常补签 / 当晚补签 / 什么都不做。 */
     private enum class Decision { NONE, CATCH_UP, LATE_RETRY }
 
-    private fun decide(context: Context, slot: Int, now: Long): Decision {
+    private fun decide(context: Context, ref: AccountRef, now: Long): Decision {
         // 这个账号自己正在跑：跑完会自己排下一次；此刻再补只会白扣预算。
         // 另一个账号在跑时照常判断，交给服务去推迟。
-        if (RunLock.isBusy(slot)) return Decision.NONE
+        if (RunLock.isBusy(ref)) return Decision.NONE
         return when {
-            shouldRun(context, slot, now) -> Decision.CATCH_UP
-            shouldLateRetry(context, slot, now) -> Decision.LATE_RETRY
+            shouldRun(context, ref, now) -> Decision.CATCH_UP
+            shouldLateRetry(context, ref, now) -> Decision.LATE_RETRY
             else -> Decision.NONE
         }
     }
 
-    private fun start(context: Context, slot: Int): Boolean = runCatching {
-        CheckInService.start(context, slot)
+    private fun start(context: Context, ref: AccountRef): Boolean = runCatching {
+        CheckInService.start(context, ref)
         true
     }.getOrElse {
         Notifications.result(
             context,
-            slot = slot,
-            accountLabel = SessionStore(context, slot).accountAlias(slot),
+            ref = ref,
+            accountLabel = null,
             success = false,
             text = "系统拒绝后台启动，补签没跑成；打开 App 手动执行一次",
         )
         false
     }
 
-    private fun shouldRun(context: Context, slot: Int, now: Long): Boolean {
-        val store = SessionStore(context, slot)
-        if (!store.scheduledEnabled() || !store.hasCredentials()) return false
+    private fun shouldRun(context: Context, ref: AccountRef, now: Long): Boolean {
+        val store = SessionStore(context)
+        if (!store.scheduledEnabled() || !AccountRegistry.hasCredentials(context, ref)) return false
         // 账号被暂停：不补签，避免「暂停了还在后台跑」
-        if (store.paused()) return false
+        if (AccountRegistry.paused(context, ref)) return false
         // 登录过期时补签也是空跑：等用户重新登录（首页会重排）
-        if (store.sessionExpired()) return false
-        val record = store.loadRun()?.takeIf { Scheduler.isSameLocalDay(it.at, now) }
+        if (AccountRegistry.expired(context, ref)) return false
+        val record = AccountRegistry.todayRecord(context, ref, now)
         return shouldCatchUp(
             now = now,
-            nextTrigger = store.nextTrigger(),
-            ranToday = store.ranToday(),
+            nextTrigger = AccountRegistry.nextTrigger(context, ref),
+            ranToday = AccountRegistry.ranToday(context, ref),
             hasRecordToday = record != null,
             windowStartHour = store.windowStart(),
         )
     }
 
-    private fun shouldLateRetry(context: Context, slot: Int, now: Long): Boolean {
-        val store = SessionStore(context, slot)
-        if (!store.scheduledEnabled() || !store.hasCredentials()) return false
-        if (store.paused()) return false
-        if (store.sessionExpired()) return false
-        val next = store.nextTrigger()
+    private fun shouldLateRetry(context: Context, ref: AccountRef, now: Long): Boolean {
+        val store = SessionStore(context)
+        if (!store.scheduledEnabled() || !AccountRegistry.hasCredentials(context, ref)) return false
+        if (AccountRegistry.paused(context, ref)) return false
+        if (AccountRegistry.expired(context, ref)) return false
+        val next = AccountRegistry.nextTrigger(context, ref)
         return shouldLateRetry(
             now = now,
-            record = store.loadRun(),
+            record = AccountRegistry.history(context, ref).firstOrNull(),
             windowEnd = Scheduler.todayWindowEnd(now, store.windowStart(), store.windowEnd()),
             hasNetwork = hasNetwork(context),
             pendingRetry = next > now && Scheduler.isSameLocalDay(next, now),
         )
+    }
+
+    /** 当晚补签的预算，一天一次；小黑盒用自己的那份，新平台用 PlatformStore 的。 */
+    private fun takeLateRetry(context: Context, ref: AccountRef): Boolean {
+        if (ref.platform == Platform.HEYBOX) return SessionStore(context, ref.slot).takeLateRetry()
+        val store = com.heybox.checkin.data.PlatformStore(context)
+        val day = AccountRegistry.todayKey()
+        val used = store.lateRetryCount(ref, day)
+        if (used >= 1) return false
+        store.setLateRetryCount(ref, day, used + 1)
+        return true
     }
 
     private fun hasNetwork(context: Context): Boolean {
