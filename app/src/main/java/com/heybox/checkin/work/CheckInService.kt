@@ -263,6 +263,11 @@ class CheckInService : Service() {
         runDay: Long,
         label: String,
     ) {
+        // 平台刷新过凭据就落盘：森空岛的 cred 只活两小时，不写回下次还得再刷一次
+        result.refreshedCookies?.let { fresh ->
+            com.heybox.checkin.data.PlatformStore(this).saveCookies(ref, fresh)
+            AppLog.info(this, "run", "凭据已刷新 账号=$label 键=${fresh.keys.sorted().joinToString(",")}")
+        }
         if (result.success) {
             AccountRegistry.setLastResult(this, ref, result.summary)
             AccountRegistry.markRanToday(this, ref, dayKey(runDay))

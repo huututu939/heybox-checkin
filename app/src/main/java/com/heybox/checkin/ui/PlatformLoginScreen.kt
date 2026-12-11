@@ -302,7 +302,11 @@ private fun SklandWebLoginPane(
     LaunchedEffect(payload) {
         val raw = payload ?: return@LaunchedEffect
         if (finished) return@LaunchedEffect
-        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return@LaunchedEffect
+        // OAuth token 是异步抓的，晚于 cred 到达；等一小会儿让带 token 的那次覆盖上来，
+        // 少等这一下，后续签到就得每天重登一次。
+        kotlinx.coroutines.delay(1_200L)
+        val latest = payload ?: raw
+        val json = runCatching { JSONObject(latest) }.getOrNull() ?: return@LaunchedEffect
         val credRaw = json.optString("cred").trim()
         val tokenRaw = json.optString("token").trim()
         if (credRaw.isBlank() || tokenRaw.isBlank()) return@LaunchedEffect
@@ -314,10 +318,13 @@ private fun SklandWebLoginPane(
             ?: tokenRaw
         val uid = credJson?.optString("userId").orEmpty()
             .ifBlank { tokenJson?.optString("userId").orEmpty() }
+        val oauth = json.optString("oauth_token").trim()
         val cookies = buildMap {
             put("cred", cred)
             put("token", token)
             if (uid.isNotBlank()) put("user_id", uid)
+            // 抓不到就别硬塞空串：没有它就退回「过期要重登」，但不会更糟
+            if (oauth.isNotBlank()) put("oauth_token", oauth)
         }
         finished = true
         onLoggedIn(
@@ -334,10 +341,16 @@ private fun SklandWebLoginPane(
 
     fun readNow() {
         val view = web ?: return
+        // 走 WEB_JS 而不是只读 localStorage：那条路径会顺手抓 OAuth token，
+        // 只读的话拿到的 cred 两小时后就作废了。
         view.evaluateJavascript(SKLAND_READ_JS) { raw ->
             val text = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
-            if (text.isNullOrBlank()) hint = "还没读到登录态，先在网页里完成登录"
-            else handler.post { payload = text }
+            if (text.isNullOrBlank()) {
+                hint = "还没读到登录态，先在网页里完成登录"
+            } else {
+                view.evaluateJavascript(SKLAND_WEB_JS, null)
+                hint = "正在读取凭据…"
+            }
         }
     }
 
@@ -447,11 +460,33 @@ private const val SKLAND_WEB_JS = """
   try {
     window.open = function(u){ if (u) location.href = u; return null; };
   } catch(e) {}
+  var oauth = '';
+  var lastOauthTry = 0;
+  // 森空岛的 cred 只活两小时，光存它第二天签到就会被判「登录过期」。
+  // 这接口返回的 content 是长期 OAuth token，存下来就能让签到自己换新 cred。
+  function fetchOauth(){
+    if (oauth) return;
+    if (Date.now() - lastOauthTry < 3000) return;
+    lastOauthTry = Date.now();
+    try {
+      fetch('https://web-api.skland.com/account/info/hg', {
+        credentials: 'include',
+        headers: {'Accept': 'application/json'}
+      }).then(function(r){ return r.json(); }).then(function(d){
+        var c = d && d.data && d.data.content;
+        if (c) oauth = c;
+      }).catch(function(){});
+    } catch(e) {}
+  }
   function send(){
     try {
       var cred = localStorage.getItem('SK_OAUTH_CRED_KEY') || '';
       var token = localStorage.getItem('SK_TOKEN_CACHE_KEY') || '';
-      if (cred && token) HxSkland.onAuth(JSON.stringify({cred: cred, token: token}));
+      if (!cred || !token) return;
+      fetchOauth();
+      var payload = {cred: cred, token: token};
+      if (oauth) payload.oauth_token = oauth;
+      HxSkland.onAuth(JSON.stringify(payload));
     } catch(e) {}
   }
   function openLogin(){

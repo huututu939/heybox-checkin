@@ -18,6 +18,13 @@ data class PlatformRunResult(
     val errorKind: FailureKind? = null,
     /** 凭据失效：界面给「重登」而不是「重试」。 */
     val sessionExpired: Boolean = false,
+    /**
+     * 执行过程中刷新过的凭据，调用方要写回存储。
+     *
+     * 森空岛的 cred 只活约两小时，靠长期 OAuth token 换新的；写成「结果的一部分」
+     * 而不是让客户端自己去碰存储，是因为客户端不该知道账号槽位。
+     */
+    val refreshedCookies: Map<String, String>? = null,
 ) {
     companion object {
         fun failure(

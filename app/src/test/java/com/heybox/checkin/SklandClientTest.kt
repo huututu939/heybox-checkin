@@ -190,4 +190,93 @@ class SklandClientTest {
         assertTrue(!result.success)
         assertEquals("没有找到绑定角色，先在森空岛绑定游戏账号", result.summary)
     }
+
+    /* ------------------------------------------------ cred 过期自动刷新 */
+
+    @Test
+    fun `凭据过期时用 oauth 换一张新的再签一次`() {
+        // 旧 cred 已经被服务端判过期（真机日志里的 401 + code 10000）
+        var bindingCalls = 0
+        val fake = Fake { request ->
+            when {
+                request.url.endsWith("player/binding") -> {
+                    bindingCalls++
+                    if (bindingCalls == 1) {
+                        throw com.heybox.checkin.core.HeyboxHttpException(
+                            401,
+                            """{"code":10000,"message":"请求异常"}""",
+                        )
+                    } else {
+                        json(arknightsBinding)
+                    }
+                }
+                request.url.endsWith("oauth2/v2/grant") ->
+                    json("""{"status":0,"data":{"code":"grant-2"}}""")
+                request.url.endsWith("generate_cred_by_code") ->
+                    json("""{"code":0,"data":{"cred":"cred-2","token":"sign-2","userId":"user-1"}}""")
+                request.url.endsWith("game/attendance") ->
+                    json("""{"code":0,"data":{"awards":[{"resource":{"name":"龙门币"},"count":3000}]}}""")
+                request.url.contains("game/attendance?") -> json("""{"code":0,"data":{"records":[]}}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("cred" to "stale", "token" to "stale-sign", "oauth_token" to "oauth-1"),
+            PlatformOptions(games = setOf("arknights")),
+        ) {}
+
+        assertTrue("刷新后应该签到成功，实际：${result.summary}", result.success)
+        // 第二次读角色用的是新 cred
+        assertEquals("cred-2", result.refreshedCookies?.get("cred"))
+        assertEquals("sign-2", result.refreshedCookies?.get("token"))
+        // oauth token 要留着，下次还能再换
+        assertEquals("oauth-1", result.refreshedCookies?.get("oauth_token"))
+        assertTrue(fake.requests.any { it.url.endsWith("generate_cred_by_code") })
+    }
+
+    @Test
+    fun `刷新过的新凭据会带回来让调用方落盘`() {
+        val fake = Fake { request ->
+            when {
+                request.url.endsWith("player/binding") -> json(arknightsBinding)
+                request.url.contains("game/attendance?") -> json("""{"code":0,"data":{"records":[]}}""")
+                request.url.endsWith("game/attendance") ->
+                    json("""{"code":0,"data":{"awards":[{"resource":{"name":"龙门币"},"count":3000}]}}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("cred" to "c", "token" to "t", "oauth_token" to "o"),
+            PlatformOptions(games = setOf("arknights")),
+        ) {}
+
+        // 没触发刷新时不带多余凭据，避免每次签到都白写一次存储
+        assertEquals(null, result.refreshedCookies)
+    }
+
+    @Test
+    fun `没有 oauth token 时过期只能重登`() {
+        val fake = Fake { request ->
+            if (request.url.endsWith("player/binding")) {
+                throw com.heybox.checkin.core.HeyboxHttpException(
+                    401,
+                    """{"code":10000,"message":"请求异常"}""",
+                )
+            } else {
+                json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("cred" to "stale", "token" to "stale-sign"),
+            PlatformOptions(games = setOf("arknights")),
+        ) {}
+
+        assertTrue(result.sessionExpired)
+        assertEquals("登录已过期，请重新扫码", result.summary)
+        // 没有 oauth 就不该去瞎试换证接口
+        assertTrue(fake.requests.none { it.url.endsWith("generate_cred_by_code") })
+    }
 }

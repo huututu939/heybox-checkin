@@ -146,6 +146,42 @@ internal class SklandClient(
         val oauth = tokenJson.optJSONObject("data")?.optString("token").orEmpty()
         if (oauth.isBlank()) return QrState.Failed("森空岛没有返回 OAuth Token")
 
+        val exchanged = exchangeCred(oauth)
+            ?: return QrState.Failed("获取森空岛凭据失败")
+
+        val cookies = mapOf(
+            "cred" to exchanged.cred,
+            "token" to exchanged.signToken,
+            "oauth_token" to oauth,
+        )
+        val firstRole = runCatching { fetchBindings(exchanged.cred, exchanged.signToken).firstOrNull() }
+            .getOrNull()
+        val userId = exchanged.userId?.takeIf { it.isNotBlank() }
+            ?: firstRole?.uid?.takeIf { it.isNotBlank() }
+            ?: md5(exchanged.cred).take(16)
+        return QrState.Success(
+            PlatformAuth(
+                cookies = cookies,
+                accountId = userId,
+                displayName = firstRole?.nickname,
+            ),
+        )
+    }
+
+    /** 一次换证的结果：cred 与其配套的签名 token。 */
+    private data class SklandCred(
+        val cred: String,
+        val signToken: String,
+        val userId: String?,
+    )
+
+    /**
+     * OAuth token → 授权码 → cred + 签名 token。
+     *
+     * 扫码登录和「cred 过期后刷新」走的是同一条链路：森空岛的 cred 只活约两小时，
+     * 而 OAuth token 是长期的，所以过期时拿它重新换一张就行，不必让用户重扫。
+     */
+    private fun exchangeCred(oauth: String): SklandCred? {
         val grantJson = httpJson(
             http.postJson(
                 GRANT,
@@ -157,11 +193,9 @@ internal class SklandClient(
                 headers = hypergryphHeaders(),
             ),
         )
-        if (grantJson.optInt("status", -1) != 0) {
-            return QrState.Failed(grantJson.optString("msg").ifBlank { "获取森空岛授权码失败" })
-        }
+        if (grantJson.optInt("status", -1) != 0) return null
         val grantCode = grantJson.optJSONObject("data")?.optString("code").orEmpty()
-        if (grantCode.isBlank()) return QrState.Failed("森空岛没有返回授权码")
+        if (grantCode.isBlank()) return null
 
         val credJson = httpJson(
             http.postJson(
@@ -173,34 +207,45 @@ internal class SklandClient(
                 headers = credHeaders(),
             ),
         )
-        if (credJson.optInt("code", -1) != 0) {
-            return QrState.Failed(credJson.optString("message").ifBlank { "获取森空岛凭据失败" })
-        }
-        val data = credJson.optJSONObject("data") ?: return QrState.Failed("森空岛凭据不完整")
+        if (credJson.optInt("code", -1) != 0) return null
+        val data = credJson.optJSONObject("data") ?: return null
         val cred = data.optString("cred")
         val signToken = data.optString("token")
-        if (cred.isBlank() || signToken.isBlank()) return QrState.Failed("森空岛凭据不完整")
-
-        val cookies = mapOf(
-            "cred" to cred,
-            "token" to signToken,
-            "oauth_token" to oauth,
-        )
-        val firstRole = runCatching { fetchBindings(cred, signToken).firstOrNull() }.getOrNull()
-        val userId = data.optString("userId").takeIf { it.isNotBlank() }
-            ?: firstRole?.uid?.takeIf { it.isNotBlank() }
-            ?: md5(cred).take(16)
-        return QrState.Success(
-            PlatformAuth(
-                cookies = cookies,
-                accountId = userId,
-                displayName = firstRole?.nickname,
-            ),
-        )
+        if (cred.isBlank() || signToken.isBlank()) return null
+        return SklandCred(cred, signToken, data.optString("userId"))
     }
 
-    /** 跑一次日常：按开关签明日方舟和终末地。 */
+    /**
+     * 跑一次日常：按开关签明日方舟和终末地。
+     *
+     * 森空岛的 cred 只活约两小时，自动签到往往在登录十几小时后才跑，第一次必然撞上过期。
+     * 这里用长期 OAuth token 重新换一张凭据再跑一遍，不让用户每天手动重扫。
+     * 刷新成功的新凭据随结果返回，由调用方写回存储，下一次就不用再刷。
+     */
     fun runDaily(
+        cookies: Map<String, String>,
+        options: PlatformOptions,
+        onStage: (String) -> Unit,
+    ): PlatformRunResult {
+        val first = runOnce(cookies, options, onStage)
+        // 只有「凭据过期」才值得刷新；网络、限流、没角色这些刷了也没用
+        if (!first.sessionExpired) return first
+        val oauth = cookies["oauth_token"].orEmpty()
+        if (oauth.isBlank()) return first
+
+        onStage("正在刷新森空岛凭据…")
+        val fresh = runCatching { exchangeCred(oauth) }.getOrNull() ?: return first
+        val refreshed = cookies.toMutableMap().apply {
+            put("cred", fresh.cred)
+            put("token", fresh.signToken)
+            put("oauth_token", oauth)
+        }
+        val second = runOnce(refreshed, options, onStage)
+        // 成功就带上新凭据；失败也带上——下次至少不会因为同一张过期 cred 再卡一次
+        return second.copy(refreshedCookies = refreshed)
+    }
+
+    private fun runOnce(
         cookies: Map<String, String>,
         options: PlatformOptions,
         onStage: (String) -> Unit,
