@@ -30,23 +30,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heybox.checkin.core.platform.PlatformAuthenticator
 import com.heybox.checkin.data.AccountEntry
+import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformOptions
+import com.heybox.checkin.data.PlatformStore
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.NumberStyle
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
+import kotlinx.coroutines.launch
 
 /**
  * 账号详情页：点看板上的某张卡进来。
@@ -77,6 +83,45 @@ internal fun AccountDetailScreen(
     BackHandler { onBack() }
     // 删除是清凭据 + 历史的不可逆操作，必须先确认
     var askDelete by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showBbsQr by remember { mutableStateOf(false) }
+    var bbsBusy by remember { mutableStateOf(false) }
+    var bbsError by remember { mutableStateOf<String?>(null) }
+    var cookieTick by remember { mutableStateOf(0) }
+    val cookies = remember(entry.ref, cookieTick) {
+        AccountRegistry.cookies(context, entry.ref).orEmpty()
+    }
+    val hasStoken = !cookies["stoken"].isNullOrBlank() || !cookies["stoken_v2"].isNullOrBlank()
+
+    // 打开社区打卡：已有 stoken 直接开；没有就先拿 login_ticket 换，换不到再扫码
+    val enableBbs: () -> Unit = enable@{
+        if (bbsBusy) return@enable
+        bbsError = null
+        if (hasStoken) {
+            onToggleOption("bbs", true)
+            return@enable
+        }
+        bbsBusy = true
+        scope.launch {
+            try {
+                val existing = AccountRegistry.cookies(context, entry.ref).orEmpty()
+                val added = runCatching {
+                    PlatformAuthenticator(context).exchangeMihoyoStoken(existing)
+                }.getOrNull()
+                if (!added.isNullOrEmpty()) {
+                    PlatformStore(context).saveCookies(entry.ref, existing + added)
+                    cookieTick++
+                    onToggleOption("bbs", true)
+                } else {
+                    showBbsQr = true
+                }
+            } finally {
+                bbsBusy = false
+            }
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -219,6 +264,21 @@ internal fun AccountDetailScreen(
                         onToggle = { key, on -> onToggleOption(key, on) },
                     )
                 }
+                Spacer(Modifier.height(18.dp))
+                DetailSection("社区打卡") {
+                    MihoyoBbsRow(
+                        enabled = options.bbsSign,
+                        state = record?.taskStates?.get("bbs"),
+                        recordError = record?.error,
+                        hasStoken = hasStoken,
+                        busy = bbsBusy,
+                        error = bbsError,
+                        onToggle = { on ->
+                            if (on) enableBbs() else onToggleOption("bbs", false)
+                        },
+                        onRescan = { showBbsQr = true },
+                    )
+                }
             }
             Platform.SKLAND -> {
                 Spacer(Modifier.height(18.dp))
@@ -232,8 +292,18 @@ internal fun AccountDetailScreen(
             }
             Platform.KURO -> {
                 Spacer(Modifier.height(18.dp))
+                DetailSection("要签的游戏") {
+                    KuroTaskRows(
+                        options = options,
+                        record = record,
+                        onToggle = { key, on -> onToggleOption(key, on) },
+                    )
+                }
+            }
+            Platform.SONKWO -> {
+                Spacer(Modifier.height(18.dp))
                 DetailSection("今日任务") {
-                    KuroTaskRows(record = record)
+                    SonkwoTaskRows(record = record)
                 }
             }
         }
@@ -292,6 +362,31 @@ internal fun AccountDetailScreen(
                 danger = true,
             )
         }
+    }
+
+    if (showBbsQr) {
+        MihoyoStokenDialog(
+            onDismiss = { showBbsQr = false },
+            onStoken = { stokenCookies, accountId ->
+                val expected = PlatformStore(context).accounts()
+                    .firstOrNull { it.ref == entry.ref }
+                    ?.accountId
+                if (!expected.isNullOrBlank() && accountId.isNotBlank() && expected != accountId) {
+                    bbsError = "扫的账号和当前账号不一致"
+                } else {
+                    val existing = AccountRegistry.cookies(context, entry.ref).orEmpty()
+                    val merged = existing + stokenCookies.filterKeys {
+                        it == "stoken" || it == "stoken_v2" || it == "mid" ||
+                            it == "stuid" || it == "account_id" || it == "account_id_v2"
+                    }
+                    PlatformStore(context).saveCookies(entry.ref, merged)
+                    cookieTick++
+                    bbsError = null
+                    onToggleOption("bbs", true)
+                }
+                showBbsQr = false
+            },
+        )
     }
 }
 
@@ -482,12 +577,12 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
                 }
             }
             Platform.KURO -> {
-                val goods = record?.rewards?.get("goods")
+                val signed = record?.rewards?.get("signed")
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         when {
-                            goods != null -> "$goods 星声"
-                            record?.signed == true -> "今日已签"
+                            signed != null -> "$signed 个游戏"
+                            record?.signed == true -> "已签到"
                             else -> "—"
                         },
                         style = NumberStyle,
@@ -497,7 +592,31 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (record?.signed == true) "鸣潮 已签到" else "鸣潮 未签到",
+                            if (record?.signed == true) "库街区 今日已签" else "库街区 今日未签",
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+            Platform.SONKWO -> {
+                val beans = record?.rewards?.get("beans")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        when {
+                            beans != null -> "+$beans 果豆"
+                            record?.signed == true -> "已签到"
+                            else -> "—"
+                        },
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (record?.signed == true) "今日已签" else "今日未签",
                             style = NumberSmall,
                             color = Ink.muted,
                             fontSize = 12.sp,
@@ -701,7 +820,7 @@ private fun NeteaseTaskRows(record: RunRecord?) {
     }
 }
 
-/** 米游社：三款游戏各自开关，签到会覆盖每个游戏下的所有绑定角色。 */
+/** 米游社：四款游戏各自开关，签到会覆盖每个游戏下的所有绑定角色。 */
 @Composable
 private fun MihoyoTaskRows(
     options: PlatformOptions,
@@ -717,6 +836,7 @@ private fun MihoyoTaskRows(
         MihoyoGameRow("原神", "genshin", options, record, onToggle)
         MihoyoGameRow("崩铁", "hkrpg", options, record, onToggle)
         MihoyoGameRow("绝区零", "zzz", options, record, onToggle)
+        MihoyoGameRow("崩坏3", "bh3", options, record, onToggle)
     }
 }
 
@@ -769,9 +889,18 @@ private fun MihoyoGameRow(
     )
 }
 
-/** 库街区：每天一次鸣潮活动签到。 */
+/** 米游社：社区打卡（原神·酒馆），每天领米游币。 */
 @Composable
-private fun KuroTaskRows(record: RunRecord?) {
+private fun MihoyoBbsRow(
+    enabled: Boolean,
+    state: String?,
+    recordError: String?,
+    hasStoken: Boolean,
+    busy: Boolean,
+    error: String?,
+    onToggle: (Boolean) -> Unit,
+    onRescan: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -779,13 +908,83 @@ private fun KuroTaskRows(record: RunRecord?) {
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(
-            label = "鸣潮每日签到",
+            label = "酒馆打卡",
+            state = when {
+                busy -> "补全凭据中…"
+                state == "finish" -> "已完成"
+                state == "executed" -> "未完成"
+                state == "waiting" -> "待扫码"
+                else -> null
+            },
+            note = when {
+                error != null -> error
+                !enabled -> "默认关闭 · 每天领米游币"
+                recordError != null && recordError.contains("社区") -> "社区打卡失败，可重新扫码"
+                !hasStoken -> "缺少社区凭据"
+                state == "executed" -> "打卡失败，可重新扫码"
+                else -> "每天领米游币"
+            },
+            trailing = {
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                    enabled = !busy,
+                    colors = switchColors(),
+                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                )
+            },
+        )
+        if (enabled) {
+            Text(
+                "重新扫码",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.accent,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Ink.accent.copy(alpha = 0.12f))
+                    .clickable { onRescan() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+/** 库街区：鸣潮和战双各自开关，每天各签到一次。 */
+@Composable
+private fun KuroTaskRows(
+    options: PlatformOptions,
+    record: RunRecord?,
+    onToggle: (String, Boolean) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        MihoyoGameRow("鸣潮", "wuthering", options, record, onToggle)
+        MihoyoGameRow("战双", "pgr", options, record, onToggle)
+    }
+}
+
+/** 杉果：每天一次任务中心签到。 */
+@Composable
+private fun SonkwoTaskRows(record: RunRecord?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "每日签到",
             state = when {
                 record == null -> "—"
                 record.signed -> "已完成"
                 else -> "待执行"
             },
-            note = "每天领一次星声",
+            note = "每天领一次果豆",
             trailing = null,
         )
     }

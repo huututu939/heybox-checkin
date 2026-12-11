@@ -163,7 +163,11 @@ internal class PlatformStore(context: Context) {
 
     fun options(ref: AccountRef): PlatformOptions {
         val raw = prefs.getString(key(ref, KEY_OPTIONS), null)
-        return if (raw == null) PlatformOptions.defaultFor(ref.platform) else PlatformOptions.fromJson(raw)
+        return if (raw == null) {
+            PlatformOptions.defaultFor(ref.platform)
+        } else {
+            PlatformOptions.fromJson(raw).migratedFor(ref.platform)
+        }
     }
 
     fun setOptions(ref: AccountRef, options: PlatformOptions) =

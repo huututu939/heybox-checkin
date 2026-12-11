@@ -18,6 +18,7 @@ enum class Platform(val id: String, val label: String) {
     MIHOYO("mihoyo", "米游社"),
     SKLAND("skland", "森空岛"),
     KURO("kuro", "库街区"),
+    SONKWO("sonkwo", "杉果"),
     ;
 
     companion object {

@@ -21,11 +21,12 @@
 | B 站 | 扫码或手机号 | 观看经验、漫画、大会员权益、投币（默认 0） |
 | 贴吧 | 手机号 + 验证码 | 关注的吧逐个签到 |
 | 网易云音乐 | 扫码或手机号 | 成长值 +2、云贝中心再领一次云贝 |
-| 米游社 | 米哈游通行证网页登录 | 原神 / 崩坏：星穹铁道 / 绝区零 每日签到 |
+| 米游社 | 米哈游通行证网页登录 | 原神 / 崩坏：星穹铁道 / 绝区零 / 崩坏3 每日签到；可选社区打卡（酒馆） |
 | 森空岛 | 扫码或网页登录 | 明日方舟 / 终末地 每日签到 |
-| 库街区 | 网页登录 | 鸣潮每日奖励 |
+| 库街区 | 网页登录 | 鸣潮 / 战双帕弥什 每日签到 |
+| 杉果 | 网页登录 | 任务中心每日签到得果豆 |
 
-每个平台最多 2 个账号，共 14 个位置。只做每日签到与上面列出的日常，不发帖、不评论、不做任何社区行为。
+每个平台最多 2 个账号，共 16 个位置。只做每日签到与上面列出的日常，不发帖、不评论、不做任何社区行为。
 
 ## 截图
 
@@ -57,7 +58,7 @@
 - **结果可见**：成功失败都有系统通知，失败会写明是哪一类问题（网络 / 服务 / 登录 / 验证 / 限流）和下一步做什么，通知上带「立即重试」
 - **漏签兜底**：闹钟被系统清掉，窗口结束后也会自动补一次；网络恢复后当晚还能再补一次；另有周期性看门狗检查，重启 / 覆盖安装后自动恢复
 - **连续失败会提醒**：连着两天没签上（包括闹钟没响、整天没有记录）会响一次，首页顶部也有提示
-- **每个平台自己的选项**：B 站的分享、投币数，贴吧最多签多少个吧，米游社签哪几款游戏，森空岛签方舟还是终末地，都在账号详情里按开关调；默认保守，分享与投币默认关
+- **每个平台自己的选项**：B 站的分享、投币数，贴吧最多签多少个吧，米游社签哪几款游戏和是否酒馆打卡，森空岛签方舟还是终末地，库街区签鸣潮还是战双，都在账号详情里按开关调；默认保守，分享与投币默认关
 - **记录可读、可带走**：一年历史按月切换，连续签到天数、本月完成一眼可见；点日期看当天明细；设置里「导出签到记录」生成 CSV，走系统分享，Excel 直接打开不乱码
 - **推送可选**：签到结果也能推到企业微信、钉钉或飞书群，三个渠道各自独立开关；地址与加签密钥只存在本机
 - **公告收件箱**：今日页右上角的信封，点进去是全屏公告页；打开 App 自动拉取，有新公告时显示小红点
@@ -74,9 +75,10 @@
 | B 站 | 扫码（用另一台设备上的 B 站扫），或手机号走官方登录页 |
 | 贴吧 | 百度账号页输手机号 →「下一步」→ 短信验证码（或用密码） |
 | 网易云音乐 | 扫码，或手机号走官方页面收短信；同一台手机装了网易云时用后者 |
-| 米游社 | 米哈游通行证官方页面，手机号验证码或账号密码，登录后自动读取凭据 |
+| 米游社 | 米哈游通行证官方页面，手机号验证码或账号密码，登录后自动读取凭据；酒馆打卡需再用米游社 App 扫一次码补全社区凭据 |
 | 森空岛 | 扫码，或「网页」页签用森空岛官方网页登录 |
 | 库街区 | 库街区官方网页登录；手机号 + 短信验证码作为备用 |
+| 杉果 | 杉果官方网页登录；账号密码或手机验证码 |
 
 登录带「新设备」标记，会把手机端对应 App 挤下线一次，重新登录手机端即可。
 
@@ -136,6 +138,6 @@ Windows 用 `gradlew.bat`，或在 `local.properties` 里写 `sdk.dir=...`。首
 
 本项目以 **MIT License** 发布，完整文本见 [LICENSE](LICENSE)。
 
-小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于 → 开源许可」展示同一份文本。
+小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）；米游社社区打卡的 BBS 接口与 DS 参考 [`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；杉果的签到接口按官网任务中心的公开请求实现。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于 → 开源许可」展示同一份文本。
 
-> 本项目为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏官方均无任何关联或授权。因使用本工具产生的账号风险或数据异常，由使用者自行承担。
+> 本项目为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果官方均无任何关联或授权。因使用本工具产生的账号风险或数据异常，由使用者自行承担。

@@ -604,6 +604,8 @@ private fun QrLoginPane(
     platform: Platform,
     onLoggedIn: (Map<String, String>, String, String?) -> Unit,
     onUsePhone: (() -> Unit)? = null,
+    /** 只取社区凭据（stoken），不要求 ltoken；目前仅米游社补全用。 */
+    stokenOnly: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -629,7 +631,11 @@ private fun QrLoginPane(
                 }
             }
             val next = try {
-                auth.pollQr(platform, key)
+                if (stokenOnly) {
+                    auth.pollQrForStoken(platform, key)
+                } else {
+                    auth.pollQr(platform, key)
+                }
             } catch (e: Exception) {
                 QrState.Failed(e.message?.takeIf { it.isNotBlank() } ?: "网络异常")
             }
@@ -741,6 +747,37 @@ private fun QrLoginPane(
             )
         }
         Spacer(Modifier.weight(1f))
+    }
+}
+
+/**
+ * 米游社社区打卡的「补全 stoken」弹窗。
+ *
+ * 只补社区凭据，不替换网页登录的 ltoken；扫的是米游社 App 官方二维码。
+ */
+@Composable
+internal fun MihoyoStokenDialog(
+    onDismiss: () -> Unit,
+    onStoken: (cookies: Map<String, String>, accountId: String) -> Unit,
+) {
+    GlassDialog(onDismissRequest = onDismiss) {
+        DialogTitle("扫码补全社区凭据")
+        Spacer(Modifier.height(8.dp))
+        DialogBody("用米游社 App 扫一扫。只用于酒馆打卡，不影响已有的游戏签到。")
+        Spacer(Modifier.height(10.dp))
+        Box(modifier = Modifier.fillMaxWidth().height(420.dp)) {
+            QrLoginPane(
+                platform = Platform.MIHOYO,
+                stokenOnly = true,
+                onLoggedIn = { cookies, id, _ -> onStoken(cookies, id) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        DialogActions(
+            primary = "取消",
+            onPrimary = onDismiss,
+            secondary = null,
+        )
     }
 }
 
@@ -925,6 +962,7 @@ private fun WebLoginPane(
                         Platform.TIEBA -> "BDUSS"
                         Platform.NETEASE -> "MUSIC_U"
                         Platform.MIHOYO -> "ltoken 和 ltuid"
+                        Platform.SONKWO -> "access_token 和 id"
                         else -> "SESSDATA 和 DedeUserID"
                     } + " 就行。" +
                     if (platform == Platform.NETEASE) "\nMUSIC_U 是 HttpOnly，要从请求头里复制。" else "",
@@ -941,6 +979,7 @@ private fun WebLoginPane(
                             Platform.TIEBA -> "BDUSS=...; STOKEN=..."
                             Platform.NETEASE -> "MUSIC_U=...; __csrf=..."
                             Platform.MIHOYO -> "ltoken=...; ltuid=...; cookie_token=..."
+                            Platform.SONKWO -> "access_token=...; id=...; refresh_token=..."
                             else -> "SESSDATA=...; bili_jct=...; DedeUserID=..."
                         },
                         style = NumberTiny,
@@ -979,6 +1018,8 @@ private fun WebLoginPane(
                                 .any { cookies[it].isNullOrBlank().not() }
                             hasToken && hasUid
                         }
+                        Platform.SONKWO -> cookies.containsKey("access_token") &&
+                            cookies.containsKey("id")
                         else -> cookies.containsKey("SESSDATA") && cookies.containsKey("DedeUserID")
                     }
                     if (!ok) {
@@ -1053,7 +1094,9 @@ private fun LoginWebView(
         modifier = modifier.onSizeChanged { size ->
             if (!loaded && size.width > 0 && size.height > 0) {
                 loaded = true
-                web?.loadUrl(url)
+                // 等这一帧布局和 attach 都落定再加载：杉果的移动页用 height:100% 铺满，
+                // 加载得太早会把布局视口算成 0，整页只剩下白底。
+                web?.post { web?.loadUrl(url) }
             }
         },
         factory = {
@@ -1095,6 +1138,18 @@ private fun LoginWebView(
                                 "s.textContent='.login-wrap{min-height:'+h+'px!important}';})()",
                             null,
                         )
+                        // 杉果移动页整页用 vh 铺满，WebView 里 vh 同样是 0，会只剩白底。
+                        // 把 html/body 撑到真实视口高度，页面内部的百分比高度就恢复正常。
+                        if (url?.contains("sonkwo.cn") == true) {
+                            view.evaluateJavascript(
+                                "(function(){var h=window.innerHeight;if(!h)return;" +
+                                    "var s=document.getElementById('hx-sonkwo-vh');" +
+                                    "if(!s){s=document.createElement('style');s.id='hx-sonkwo-vh';document.head.appendChild(s);}" +
+                                    "s.textContent='html,body{height:'+h+'px!important;min-height:'+h+'px!important;" +
+                                    "overflow:auto!important}';})()",
+                                null,
+                            )
+                        }
                     }
 
                     override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {

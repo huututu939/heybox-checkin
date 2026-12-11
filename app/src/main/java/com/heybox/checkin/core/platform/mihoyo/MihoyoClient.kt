@@ -1,6 +1,7 @@
 package com.heybox.checkin.core.platform.mihoyo
 
 import android.content.Context
+import com.heybox.checkin.core.HeyboxHttpException
 import com.heybox.checkin.core.platform.PlatformAuth
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
@@ -70,13 +71,23 @@ internal enum class MihoyoGame(
         path = "zzz",
         actId = "e202406242138391",
     ),
+    BH3(
+        id = "bh3",
+        label = "崩坏3",
+        biz = "bh3_cn",
+        signGame = "bh3",
+        host = "https://api-takumi.mihoyo.com",
+        path = "bh3",
+        actId = "e202306201626331",
+    ),
 }
 
 /**
  * 米游社协议层。
  *
- * 登录走米游社 App 扫码：确认后拿到 stoken，再换成 ltoken；
- * 每天按绑定角色分别签原神、崩铁、绝区零。
+ * 登录走网页通行证拿 ltoken；社区打卡另需要 stoken，靠网页登录留下的
+ * login_ticket 自动换，或让用户用米游社 App 扫码补一次。
+ * 每天按绑定角色分别签原神、崩铁、绝区零、崩坏3，可再选社区打卡（酒馆）。
  *
  * 签到接口用 DS 签名（MD5），不含任何官方 native 签名。
  */
@@ -90,6 +101,23 @@ internal class MihoyoClient(
         const val PASSPORT = "https://passport-api.mihoyo.com"
         const val API = "https://api-takumi.mihoyo.com"
         const val QR_APP_ID = "bll8iq97cem8"
+
+        /** 米游社 BBS 社区接口：酒馆打卡（每天领米游币）走这套。 */
+        const val BBS_API = "https://bbs-api.miyoushe.com"
+        private const val BBS_SIGN_PATH = "/apihub/app/api/signIn"
+
+        /** 原神频道的社区 id；酒馆就在这个频道。 */
+        private const val BBS_GID = "2"
+
+        /**
+         * BBS 的 X6 salt。
+         *
+         * 来源：MihoyoBBSTools（MIT）与 MiyoQian（MIT，2026-12）一致；
+         * 米游社改版时先核对这两个项目的最新常量。
+         */
+        private const val BBS_X6_SALT = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
+        private const val BBS_APP_VERSION = "2.106.2"
+        private const val BBS_UA = "okhttp/4.9.3"
 
         private const val APP_VERSION = "2.70.1"
         private const val ROLE_SALT = "xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs"
@@ -105,6 +133,10 @@ internal class MihoyoClient(
         private const val AUTH_EXPIRED = -100
         private const val AUTH_EXPIRED_2 = 10001
         private const val ALREADY_SIGNED = -5003
+
+        /** BBS 打卡「今天已经签过」的另一个返回码。 */
+        private const val BBS_ALREADY = 1008
+        private const val BBS_CAPTCHA = 1034
     }
 
     /** 米游社会话失效：交给上层标记重登。 */
@@ -184,6 +216,67 @@ internal class MihoyoClient(
         }
     }
 
+    /**
+     * 轮询扫码状态，只取社区打卡需要的 stoken。
+     *
+     * 米游社的 App 扫码现在只发 token_type=1 的 stoken；换 ltoken 的接口已经下线，
+     * 所以这里不再要求 ltoken——游戏签到继续用网页登录那一套。
+     */
+    fun pollQrForStoken(ticket: String): QrState {
+        val json = runCatching {
+            postQr(
+                "/account/ma-cn-passport/app/queryQRLoginStatus",
+                JSONObject().put("ticket", ticket).toString(),
+            )
+        }.getOrElse {
+            return QrState.Failed(it.message?.takeIf(String::isNotBlank) ?: "二维码状态查询失败")
+        }
+        val retcode = json.optInt("retcode", Int.MIN_VALUE)
+        if (retcode in QR_EXPIRED) return QrState.Expired
+        if (retcode != 0) {
+            return QrState.Failed(json.optString("message").ifBlank { "扫码失败（$retcode）" })
+        }
+        val data = json.optJSONObject("data") ?: return QrState.Failed("二维码状态不完整")
+        return when (data.optString("status").ifBlank { data.optString("stat") }) {
+            "Init", "Created" -> QrState.Waiting
+            "Scanned" -> QrState.Scanned
+            "Confirmed" -> {
+                var stoken = ""
+                val tokens = data.optJSONArray("tokens")
+                if (tokens != null) {
+                    for (index in 0 until tokens.length()) {
+                        val item = tokens.optJSONObject(index) ?: continue
+                        val token = item.optString("token")
+                        if (token.isBlank()) continue
+                        if (item.optInt("token_type") == 1) stoken = token
+                    }
+                }
+                val user = data.optJSONObject("user_info")
+                val mid = user?.optString("mid").orEmpty()
+                val aid = user?.optString("aid").orEmpty()
+                if (stoken.isBlank() || mid.isBlank() || aid.isBlank()) {
+                    QrState.Failed("扫码已确认，但没有拿到社区凭据")
+                } else {
+                    QrState.Success(
+                        PlatformAuth(
+                            cookies = linkedMapOf(
+                                "stoken" to stoken,
+                                "stoken_v2" to stoken,
+                                "mid" to mid,
+                                "stuid" to aid,
+                                "account_id" to aid,
+                                "account_id_v2" to aid,
+                            ),
+                            accountId = aid,
+                            displayName = user?.optString("nickname")?.takeIf { it.isNotBlank() },
+                        ),
+                    )
+                }
+            }
+            else -> QrState.Failed("米游社返回了未知的扫码状态")
+        }
+    }
+
     /** 用 stoken 换 cookie_token 和 ltoken，凑齐签到需要的字段。 */
     private fun enrich(stoken: String, mid: String, aid: String): Map<String, String>? {
         val headers = mapOf(
@@ -245,6 +338,145 @@ internal class MihoyoClient(
         }
     }
 
+    /* ------------------------------------------------------------ 社区打卡 */
+
+    /** 社区打卡结果：只影响 bbs 任务，不会把整个米游社账号标成过期。 */
+    sealed interface BbsOutcome {
+        data class Success(val already: Boolean, val points: Long = 0L) : BbsOutcome
+        data object NeedCredentials : BbsOutcome
+        data class Failed(
+            val message: String,
+            val kind: FailureKind = FailureKind.OTHER,
+        ) : BbsOutcome
+    }
+
+    /** 原神·酒馆打卡，每天一次，奖励米游币。 */
+    fun communitySignIn(cookies: Map<String, String>): BbsOutcome {
+        val stoken = (cookies["stoken"] ?: cookies["stoken_v2"]).orEmpty()
+        if (stoken.isBlank()) return BbsOutcome.NeedCredentials
+        val stuid = listOf("stuid", "account_id", "account_id_v2", "ltuid", "ltuid_v2")
+            .firstNotNullOfOrNull { key -> cookies[key]?.takeIf { it.isNotBlank() } }
+            ?: return BbsOutcome.NeedCredentials
+        val mid = listOf("mid", "ltmid_v2", "account_mid_v2")
+            .firstNotNullOfOrNull { key -> cookies[key]?.takeIf { it.isNotBlank() } }
+        // v2 stoken 必须和 mid 一起用
+        if (stoken.startsWith("v2_") && mid.isNullOrBlank()) return BbsOutcome.NeedCredentials
+
+        val body = JSONObject().put("gids", BBS_GID).toString()
+        val cookieHeader = buildString {
+            append("stuid=").append(stuid).append("; stoken=").append(stoken)
+            if (!mid.isNullOrBlank()) append("; mid=").append(mid)
+        }
+        val text = try {
+            http.postJson(
+                "$BBS_API$BBS_SIGN_PATH",
+                body,
+                headers = bbsHeaders(cookieHeader, body),
+            )
+        } catch (e: HeyboxHttpException) {
+            return when (e.status) {
+                401, 403 -> BbsOutcome.Failed("社区凭据失效，请重新扫码", FailureKind.SESSION)
+                in 500..599 -> BbsOutcome.Failed("社区服务异常（HTTP ${e.status}）", FailureKind.SERVER)
+                else -> BbsOutcome.Failed("社区打卡失败（HTTP ${e.status}）")
+            }
+        } catch (e: IOException) {
+            return BbsOutcome.Failed("社区打卡网络异常：${e.message}", FailureKind.NETWORK)
+        } catch (e: Exception) {
+            return BbsOutcome.Failed(e.message?.takeIf(String::isNotBlank) ?: "社区打卡失败")
+        }
+
+        val json = runCatching { JSONObject(text) }.getOrNull()
+            ?: return BbsOutcome.Failed("社区接口返回了无法解析的内容")
+        return when (val code = json.optInt("retcode", Int.MIN_VALUE)) {
+            0 -> BbsOutcome.Success(
+                already = false,
+                points = json.optJSONObject("data")?.optLong("points", 0L) ?: 0L,
+            )
+            ALREADY_SIGNED, BBS_ALREADY -> BbsOutcome.Success(already = true)
+            BBS_CAPTCHA -> BbsOutcome.Failed("社区打卡需要人机验证", FailureKind.CAPTCHA)
+            AUTH_EXPIRED, AUTH_EXPIRED_2 ->
+                BbsOutcome.Failed("社区凭据失效，请重新扫码", FailureKind.SESSION)
+            else -> BbsOutcome.Failed(
+                json.optString("message").takeIf { it.isNotBlank() } ?: "社区打卡失败（$code）",
+            )
+        }
+    }
+
+    /**
+     * 用网页登录留下的 login_ticket 换 stoken。
+     *
+     * 换不到（没有票据、接口下线、返回里没有 stoken）就返回 null，界面会落到扫码。
+     */
+    fun exchangeStokenByLoginTicket(cookies: Map<String, String>): Map<String, String>? {
+        val ticket = (cookies["login_ticket"] ?: cookies["login_ticket_v2"])
+            ?.takeIf { it.isNotBlank() } ?: return null
+        val uid = listOf("ltuid", "ltuid_v2", "account_id", "account_id_v2", "stuid")
+            .firstNotNullOfOrNull { key -> cookies[key]?.takeIf { it.isNotBlank() } } ?: return null
+        val query = PlatformHttp.encodeForm(
+            linkedMapOf(
+                "login_ticket" to ticket,
+                "token_types" to "3",
+                "uid" to uid,
+            ),
+        )
+        val text = try {
+            http.get(
+                "$API/auth/api/getMultiTokenByLoginTicket?$query",
+                headers = mapOf(
+                    "User-Agent" to UA,
+                    "Accept" to "application/json",
+                    "x-rpc-app_version" to APP_VERSION,
+                    "x-rpc-client_type" to "5",
+                    "x-rpc-device_id" to deviceId,
+                ),
+            )
+        } catch (e: Exception) {
+            return null
+        }
+        val json = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        if (json.optInt("retcode", -1) != 0) return null
+        val list = json.optJSONObject("data")?.optJSONArray("list") ?: return null
+        var stoken = ""
+        for (index in 0 until list.length()) {
+            val item = list.optJSONObject(index) ?: continue
+            if (item.optString("name").equals("stoken", ignoreCase = true)) {
+                stoken = item.optString("token")
+                if (stoken.isNotBlank()) break
+            }
+        }
+        if (stoken.isBlank()) return null
+        val mid = listOf("mid", "ltmid_v2", "account_mid_v2")
+            .firstNotNullOfOrNull { key -> cookies[key]?.takeIf { it.isNotBlank() } }
+        if (stoken.startsWith("v2_") && mid.isNullOrBlank()) return null
+        return buildMap {
+            put("stoken", stoken)
+            put("stoken_v2", stoken)
+            if (!mid.isNullOrBlank()) put("mid", mid)
+        }
+    }
+
+    /** BBS 客户端头；不要带 x-rpc-signgame，那是游戏 luna 接口的。 */
+    private fun bbsHeaders(cookie: String, body: String): Map<String, String> = mapOf(
+        "Cookie" to cookie,
+        "DS" to dsWithSalt(BBS_X6_SALT, body, ""),
+        "User-Agent" to BBS_UA,
+        "Content-Type" to "application/json; charset=UTF-8",
+        "Referer" to "https://app.mihoyo.com",
+        "Origin" to "https://app.mihoyo.com",
+        "x-rpc-app_version" to BBS_APP_VERSION,
+        "x-rpc-client_type" to "2",
+        "x-rpc-device_id" to deviceId,
+        "x-rpc-verify_key" to QR_APP_ID,
+        "x-rpc-device_model" to "Mi 6",
+        "x-rpc-device_name" to "Xiaomi MI 6",
+        "x-rpc-channel" to "miyousheluodi",
+        "x-rpc-sys_version" to "12",
+        "x-rpc-csm_source" to "home",
+        "x-rpc-h265_supported" to "1",
+    )
+
+    /* ------------------------------------------------------------ 日常 */
+
     /** 跑一次日常：按开关逐个游戏签所有绑定角色。 */
     fun runDaily(
         cookies: Map<String, String>,
@@ -253,15 +485,17 @@ internal class MihoyoClient(
     ): PlatformRunResult {
         val cookie = normalizeCookies(cookies)
         val games = MihoyoGame.entries.filter { it.id in options.games }
-        if (games.isEmpty()) {
+        if (games.isEmpty() && !options.bbsSign) {
             return PlatformRunResult.failure("没有选择要签到的游戏")
         }
         var roles = 0
         var done = 0
         var anySuccess = false
         var networkError: IOException? = null
+        var bbsErrorKind: FailureKind? = null
         val states = linkedMapOf<String, String>()
         val parts = mutableListOf<String>()
+        val rewards = linkedMapOf<String, Long>()
 
         for (game in games) {
             onStage("正在读取${game.label}角色…")
@@ -320,22 +554,59 @@ internal class MihoyoClient(
             }
         }
 
-        if (roles == 0) {
-            return PlatformRunResult.failure("没有找到绑定角色，先在米游社绑定游戏角色")
+        // 社区打卡是账号级任务，和游戏角色无关；失败也只算这一项失败，
+        // 不把整个米游社账号标成登录过期。
+        if (options.bbsSign) {
+            onStage("正在社区打卡…")
+            when (val outcome = communitySignIn(cookie)) {
+                is BbsOutcome.Success -> {
+                    anySuccess = true
+                    states["bbs"] = "finish"
+                    rewards["bbs"] = 1L
+                    if (outcome.points > 0) rewards["bbs_points"] = outcome.points
+                    parts += when {
+                        outcome.already -> "社区打卡 今日已打卡"
+                        outcome.points > 0 -> "社区打卡 成功（米游币 +${outcome.points}）"
+                        else -> "社区打卡 成功"
+                    }
+                }
+                is BbsOutcome.NeedCredentials -> {
+                    states["bbs"] = "waiting"
+                    parts += "社区打卡 需扫码补全"
+                    bbsErrorKind = FailureKind.SESSION
+                }
+                is BbsOutcome.Failed -> {
+                    states["bbs"] = "executed"
+                    parts += "社区打卡 失败：${outcome.message}"
+                    bbsErrorKind = outcome.kind
+                }
+            }
         }
-        if (!anySuccess) {
-            val kind = if (networkError != null) FailureKind.NETWORK else FailureKind.OTHER
-            return PlatformRunResult.failure(
-                "签到失败：" + parts.joinToString(" · "),
-                kind,
+
+        if (anySuccess) {
+            if (games.isNotEmpty()) {
+                rewards["signed"] = done.toLong()
+                rewards["roles"] = roles.toLong()
+            }
+            return PlatformRunResult(
+                success = true,
+                summary = parts.joinToString(" · ").take(200),
+                tasks = states,
+                rewards = rewards,
             )
         }
-        return PlatformRunResult(
-            success = true,
-            summary = parts.joinToString(" · ").take(200),
-            tasks = states,
-            rewards = mapOf("signed" to done.toLong(), "roles" to roles.toLong()),
-        )
+
+        val kind = when {
+            networkError != null -> FailureKind.NETWORK
+            bbsErrorKind != null -> bbsErrorKind
+            else -> FailureKind.OTHER
+        }
+        val message = if (games.isNotEmpty() && roles == 0 && !options.bbsSign) {
+            "没有找到绑定角色，先在米游社绑定游戏角色"
+        } else {
+            "签到失败：" + parts.joinToString(" · ")
+        }
+        return PlatformRunResult.failure(message, kind)
     }
 
     private fun sessionExpired() = PlatformRunResult.failure(
@@ -352,6 +623,12 @@ internal class MihoyoClient(
         if (!ltoken.isNullOrBlank()) {
             out["ltoken"] = ltoken
             out["ltoken_v2"] = ltoken
+        }
+        // 社区打卡用的 stoken 是另一套凭据；网页登录通常没有，扫码补全后才有
+        val stoken = cookies["stoken"] ?: cookies["stoken_v2"]
+        if (!stoken.isNullOrBlank()) {
+            out["stoken"] = stoken
+            out["stoken_v2"] = stoken
         }
         val ltuid = listOf("ltuid", "ltuid_v2", "account_id", "account_id_v2", "stuid")
             .firstNotNullOfOrNull { key -> cookies[key]?.takeIf { it.isNotBlank() } }
@@ -508,7 +785,10 @@ internal class MihoyoClient(
     )
 
     /** miHoYo 的 DS：md5(salt=..&t=..&r=..&b=body&q=排序后的 query)。 */
-    private fun ds(body: String, query: String): String {
+    private fun ds(body: String, query: String): String = dsWithSalt(ROLE_SALT, body, query)
+
+    /** 游戏 luna 和 BBS 社区用的 salt 不同，签名骨架一样。 */
+    private fun dsWithSalt(salt: String, body: String, query: String): String {
         val t = System.currentTimeMillis() / 1000
         val r = Random.nextInt(100000, 200001)
         val q = query.split('&')
@@ -516,7 +796,7 @@ internal class MihoyoClient(
             .sorted()
             .joinToString("&")
         val digest = MessageDigest.getInstance("MD5")
-            .digest("salt=$ROLE_SALT&t=$t&r=$r&b=$body&q=$q".toByteArray(Charsets.UTF_8))
+            .digest("salt=$salt&t=$t&r=$r&b=$body&q=$q".toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         return "$t,$r,$digest"
     }

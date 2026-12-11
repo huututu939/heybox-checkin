@@ -108,7 +108,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            "盒签 · 小黑盒 / B 站 / 贴吧 / 网易云 / 米游社 / 森空岛 / 库街区",
+            "盒签 · 小黑盒 / B 站 / 贴吧 / 网易云 / 米游社 / 森空岛 / 库街区 / 杉果",
             style = MaterialTheme.typography.bodyMedium,
             color = Ink.muted,
         )
@@ -191,8 +191,9 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
             Text(
                 "小黑盒的签到 / 分享流程、请求签名与设备指纹实现移植自前两个项目；" +
                     "贴吧与网易云音乐的登录态判定、签到流程参考 dailycheckin；" +
-                    "米游社的 DS 签名与 luna 签到接口参考 genshin.py；" +
-                    "森空岛的 cred / sign 流程与库街区的鸣潮活动签到分别参考后两个项目。",
+                    "米游社的 DS 签名与 luna 签到接口参考 genshin.py；社区打卡的 BBS 接口与 DS 参考 MihoyoBBSTools 与 MiyoQian；" +
+                    "森空岛的 cred / sign 流程与库街区的鸣潮活动签到分别参考后两个项目；" +
+                    "杉果的签到按官网任务中心的公开请求实现。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
             )
@@ -211,7 +212,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
 
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "免责声明") {
-            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏官方均无任何关联或授权。")
+            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果官方均无任何关联或授权。")
             Disclaimer("仅供个人学习，请勿用于代签、售卖等商业行为。")
             Disclaimer("因使用本工具产生的账号风险或数据异常，由使用者自行承担。")
         }

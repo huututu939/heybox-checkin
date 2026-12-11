@@ -10,6 +10,7 @@ import com.heybox.checkin.core.platform.mihoyo.MihoyoDevice
 import com.heybox.checkin.core.platform.netease.NeteaseClient
 import com.heybox.checkin.core.platform.skland.SklandClient
 import com.heybox.checkin.core.platform.skland.SklandDevice
+import com.heybox.checkin.core.platform.sonkwo.SonkwoClient
 import com.heybox.checkin.core.platform.tieba.TiebaClient
 import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.FailureKind
@@ -37,6 +38,7 @@ internal object Platforms {
         Platform.MIHOYO -> LoginMethod.WEBVIEW
         Platform.SKLAND -> LoginMethod.QR
         Platform.KURO -> LoginMethod.WEBVIEW
+        Platform.SONKWO -> LoginMethod.WEBVIEW
     }
 
     /** 跑一次日常。凭据由调用方从 PlatformStore 取出。 */
@@ -78,6 +80,7 @@ internal object Platforms {
                 Platform.SKLAND -> SklandClient(http, SklandDevice.id(context))
                     .runDaily(cookies, options, onStage)
                 Platform.KURO -> KuroClient(http).runDaily(cookies, options, onStage)
+                Platform.SONKWO -> SonkwoClient(http).runDaily(cookies, options, onStage)
                 Platform.HEYBOX -> PlatformRunResult.failure(
                     "小黑盒不走平台通道",
                     FailureKind.OTHER,

@@ -6,6 +6,7 @@ import com.heybox.checkin.core.TransportResponse
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.QrState
 import com.heybox.checkin.core.platform.mihoyo.MihoyoClient
+import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -186,5 +187,222 @@ class MihoyoClientTest {
         ) {}
 
         assertTrue(result.sessionExpired)
+    }
+
+    @Test
+    fun `崩坏3 走 bh3 的 luna 签到`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("getUserGameRolesByCookie") -> json(
+                    """{"retcode":0,"data":{"list":[{"game_biz":"bh3_cn","game_uid":"100000003","region":"cn_gf01","nickname":"舰长"}]}}""",
+                )
+                request.url.contains("/luna/bh3/info") ->
+                    json("""{"retcode":0,"data":{"is_sign":false}}""")
+                request.url.contains("/luna/bh3/sign") -> json("""{"retcode":0}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "aid"),
+            PlatformOptions(games = setOf("bh3")),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("崩坏3 1/1", result.summary)
+        assertEquals("finish", result.tasks["bh3"])
+        val sign = fake.requests.first { it.url.contains("/luna/bh3/sign") }
+        assertTrue(sign.url.contains("act_id=e202306201626331"))
+        assertEquals("bh3", sign.headers["x-rpc-signgame"])
+    }
+
+    @Test
+    fun `社区打卡成功带 X6 DS 和 stoken Cookie`() {
+        val fake = Fake { request ->
+            when {
+                request.url.endsWith("/apihub/app/api/signIn") ->
+                    json("""{"retcode":0,"message":"OK","data":{"points":30}}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "42", "stoken" to "st-1", "mid" to "mid-1"),
+            PlatformOptions(games = emptySet(), bbsSign = true),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("社区打卡 成功（米游币 +30）", result.summary)
+        assertEquals("finish", result.tasks["bbs"])
+        assertEquals(1L, result.rewards["bbs"])
+        assertEquals(30L, result.rewards["bbs_points"])
+        val sign = fake.requests.single { it.url.endsWith("/apihub/app/api/signIn") }
+        assertEquals("https://bbs-api.miyoushe.com/apihub/app/api/signIn", sign.url)
+        assertEquals("""{"gids":"2"}""", sign.body)
+        assertTrue(Regex("""^\d+,\d{6},[0-9a-f]{32}$""").matches(sign.headers["DS"].orEmpty()))
+        val cookie = sign.headers["Cookie"].orEmpty()
+        assertTrue(cookie.contains("stuid=42"))
+        assertTrue(cookie.contains("stoken=st-1"))
+        assertTrue(cookie.contains("mid=mid-1"))
+        assertTrue(sign.headers["x-rpc-signgame"] == null)
+    }
+
+    @Test
+    fun `社区打卡的两个已签返回码`() {
+        listOf(-5003, 1008).forEach { code ->
+            val fake = Fake { json("""{"retcode":$code,"message":"已签到"}""") }
+            val result = client(fake).runDaily(
+                mapOf("ltoken" to "lt", "ltuid" to "42", "stoken" to "st-1", "mid" to "mid-1"),
+                PlatformOptions(games = emptySet(), bbsSign = true),
+            ) {}
+            assertTrue("retcode=$code", result.success)
+            assertEquals("社区打卡 今日已打卡", result.summary)
+        }
+    }
+
+    @Test
+    fun `社区打卡人机验证归类为 captcha`() {
+        val fake = Fake { json("""{"retcode":1034,"message":"需要验证"}""") }
+
+        val outcome = client(fake).communitySignIn(
+            mapOf("ltuid" to "42", "stoken" to "st-1", "mid" to "mid-1"),
+        )
+
+        val failed = outcome as MihoyoClient.BbsOutcome.Failed
+        assertEquals(FailureKind.CAPTCHA, failed.kind)
+        assertTrue(failed.message.contains("人机验证"))
+    }
+
+    @Test
+    fun `stoken 失效不会把整个米游社账号标成过期`() {
+        val fake = Fake { json("""{"retcode":-100,"message":"登录过期"}""") }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "42", "stoken" to "st-1", "mid" to "mid-1"),
+            PlatformOptions(games = emptySet(), bbsSign = true),
+        ) {}
+
+        assertTrue(!result.success)
+        assertTrue(!result.sessionExpired)
+        assertEquals(FailureKind.SESSION, result.errorKind)
+        assertTrue(result.summary.contains("社区凭据失效"))
+    }
+
+    @Test
+    fun `没有 stoken 时社区打卡提示扫码`() {
+        val fake = Fake { json("{}") }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "42"),
+            PlatformOptions(games = emptySet(), bbsSign = true),
+        ) {}
+
+        assertTrue(!result.success)
+        assertTrue(result.summary.contains("需扫码补全"))
+        assertTrue(fake.requests.isEmpty())
+    }
+
+    @Test
+    fun `游戏成功但缺 stoken 时社区任务显示待扫码`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("getUserGameRolesByCookie") -> json(
+                    """{"retcode":0,"data":{"list":[{"game_biz":"hk4e_cn","game_uid":"100000001","region":"cn_gf01","nickname":"旅行者"}]}}""",
+                )
+                request.url.contains("/luna/hk4e/info") ->
+                    json("""{"retcode":0,"data":{"is_sign":false}}""")
+                request.url.contains("/luna/hk4e/sign") -> json("""{"retcode":0}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "42"),
+            PlatformOptions(games = setOf("genshin"), bbsSign = true),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("waiting", result.tasks["bbs"])
+        assertTrue(result.summary.contains("社区打卡 需扫码补全"))
+    }
+
+    @Test
+    fun `游戏成功但社区打卡失败仍算整体完成`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("getUserGameRolesByCookie") -> json(
+                    """{"retcode":0,"data":{"list":[{"game_biz":"hk4e_cn","game_uid":"100000001","region":"cn_gf01","nickname":"旅行者"}]}}""",
+                )
+                request.url.contains("/luna/hk4e/info") ->
+                    json("""{"retcode":0,"data":{"is_sign":false}}""")
+                request.url.contains("/luna/hk4e/sign") -> json("""{"retcode":0}""")
+                request.url.endsWith("/apihub/app/api/signIn") ->
+                    json("""{"retcode":1034,"message":"需要验证"}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "42", "stoken" to "st-1", "mid" to "mid-1"),
+            PlatformOptions(games = setOf("genshin"), bbsSign = true),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("原神 1/1 · 社区打卡 失败：社区打卡需要人机验证", result.summary)
+        assertEquals("finish", result.tasks["genshin"])
+        assertEquals("executed", result.tasks["bbs"])
+    }
+
+    @Test
+    fun `login_ticket 能换出 stoken`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("getMultiTokenByLoginTicket") -> json(
+                    """{"retcode":0,"data":{"list":[{"name":"ltoken","token":"lt-2"},{"name":"stoken","token":"st-2"}]}}""",
+                )
+                else -> json("{}")
+            }
+        }
+
+        val added = client(fake).exchangeStokenByLoginTicket(
+            mapOf("login_ticket" to "ticket-1", "ltuid" to "42", "mid" to "mid-1"),
+        )
+
+        assertEquals("st-2", added?.get("stoken"))
+        assertEquals("st-2", added?.get("stoken_v2"))
+        assertEquals("mid-1", added?.get("mid"))
+        val request = fake.requests.single()
+        assertTrue(request.url.contains("token_types=3"))
+        assertTrue(request.url.contains("login_ticket=ticket-1"))
+    }
+
+    @Test
+    fun `没有 login_ticket 时不去换 stoken`() {
+        val fake = Fake { json("{}") }
+
+        val added = client(fake).exchangeStokenByLoginTicket(mapOf("ltuid" to "42"))
+
+        assertTrue(added == null)
+        assertTrue(fake.requests.isEmpty())
+    }
+
+    @Test
+    fun `扫码补全只拿 stoken 不要求 ltoken`() {
+        val fake = Fake { request ->
+            when {
+                request.url.endsWith("queryQRLoginStatus") -> json(
+                    """{"retcode":0,"data":{"status":"Confirmed","tokens":[{"token_type":1,"token":"st-1"}],"user_info":{"mid":"mid-1","aid":"aid-1","nickname":"旅行者"}}}""",
+                )
+                else -> json("{}")
+            }
+        }
+
+        val state = client(fake).pollQrForStoken("t") as QrState.Success
+
+        assertEquals("st-1", state.auth.cookies["stoken"])
+        assertEquals("mid-1", state.auth.cookies["mid"])
+        assertEquals("aid-1", state.auth.accountId)
+        assertTrue(state.auth.cookies["ltoken"] == null)
+        assertEquals(1, fake.requests.size)
     }
 }

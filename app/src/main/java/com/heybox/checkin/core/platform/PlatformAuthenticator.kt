@@ -6,6 +6,8 @@ import com.heybox.checkin.core.platform.bilibili.BilibiliClient
 import com.heybox.checkin.core.platform.kuro.KuroClient
 import com.heybox.checkin.core.platform.kuro.KuroLoginResult
 import com.heybox.checkin.core.platform.kuro.KuroSmsResult
+import com.heybox.checkin.core.platform.mihoyo.MihoyoClient
+import com.heybox.checkin.core.platform.mihoyo.MihoyoDevice
 import com.heybox.checkin.core.platform.netease.NeteaseClient
 import com.heybox.checkin.core.platform.skland.SklandClient
 import com.heybox.checkin.core.platform.skland.SklandDevice
@@ -30,12 +32,16 @@ internal class PlatformAuthenticator(private val context: Context) {
     /** 森空岛扫码和签到必须用同一个设备 id。 */
     private val sklandDeviceId by lazy { SklandDevice.id(context) }
 
+    /** 米游社扫码补全 stoken 与游戏签到共用设备 id。 */
+    private val mihoyoDeviceId by lazy { MihoyoDevice.id(context) }
+
     /** 生成登录二维码的内容。网络请求放 IO 线程，不能占主线程。 */
     suspend fun qrPayload(platform: Platform): Pair<String, String> = withContext(Dispatchers.IO) {
         when (platform) {
             Platform.BILIBILI -> BilibiliClient(http).generateQr()
             Platform.NETEASE -> NeteaseClient(http).generateQr()
             Platform.SKLAND -> SklandClient(http, sklandDeviceId).generateQr()
+            Platform.MIHOYO -> MihoyoClient(http, mihoyoDeviceId).generateQr()
             else -> error("${platform.label} 不支持扫码登录")
         }
     }
@@ -46,9 +52,30 @@ internal class PlatformAuthenticator(private val context: Context) {
             Platform.BILIBILI -> BilibiliClient(http).pollQr(key)
             Platform.NETEASE -> NeteaseClient(http).pollQr(key)
             Platform.SKLAND -> SklandClient(http, sklandDeviceId).pollQr(key)
+            Platform.MIHOYO -> MihoyoClient(http, mihoyoDeviceId).pollQr(key)
             else -> QrState.Failed("${platform.label} 不支持扫码登录")
         }
     }
+
+    /**
+     * 米游社：只取社区打卡需要的 stoken。
+     *
+     * 游戏签到继续用网页登录的 ltoken，这条链路不碰它。
+     */
+    suspend fun pollQrForStoken(platform: Platform, key: String): QrState =
+        withContext(Dispatchers.IO) {
+            if (platform != Platform.MIHOYO) {
+                QrState.Failed("${platform.label} 不支持社区凭据扫码")
+            } else {
+                MihoyoClient(http, mihoyoDeviceId).pollQrForStoken(key)
+            }
+        }
+
+    /** 米游社：用网页登录留下的 login_ticket 换 stoken；换不到返回 null。 */
+    suspend fun exchangeMihoyoStoken(cookies: Map<String, String>): Map<String, String>? =
+        withContext(Dispatchers.IO) {
+            MihoyoClient(http, mihoyoDeviceId).exchangeStokenByLoginTicket(cookies)
+        }
 
     /** 库街区：发短信验证码。 */
     suspend fun sendKuroSms(phone: String): KuroSmsResult = withContext(Dispatchers.IO) {
@@ -77,6 +104,7 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.MIHOYO -> "https://user.mihoyo.com/#/login/captcha"
         Platform.SKLAND -> "https://www.skland.com/"
         Platform.KURO -> "https://www.kurobbs.com/"
+        Platform.SONKWO -> "https://www.sonkwo.cn/mobile/sign_in"
         Platform.HEYBOX -> "https://www.xiaoheihe.cn/"
     }
 
@@ -92,6 +120,7 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.MIHOYO -> listOf("https://user.mihoyo.com/")
         Platform.SKLAND -> emptyList()
         Platform.KURO -> emptyList()
+        Platform.SONKWO -> listOf("https://www.sonkwo.cn/", "https://api.sonkwo.cn/")
         Platform.HEYBOX -> emptyList()
     }
 
@@ -118,6 +147,10 @@ internal class PlatformAuthenticator(private val context: Context) {
             }
             Platform.SKLAND -> null
             Platform.KURO -> null
+            // 杉果的网页端把 access_token 和 id 写进 Cookie；只有 token 读不到账号
+            Platform.SONKWO ->
+                if (main["access_token"].isNullOrBlank() || main["id"].isNullOrBlank()) null
+                else main["id"]
             Platform.HEYBOX -> null
         } ?: return null
 
@@ -193,6 +226,16 @@ internal class PlatformAuthenticator(private val context: Context) {
                 }
                 Platform.SKLAND -> null
                 Platform.KURO -> null
+                Platform.SONKWO -> {
+                    val id = cookies["id"]?.takeIf { it.isNotBlank() }
+                        ?: return@withContext null
+                    if (cookies["access_token"].isNullOrBlank()) return@withContext null
+                    PlatformAuth(
+                        cookies = cookies.filterValues { value -> value.isNotBlank() },
+                        accountId = id,
+                        displayName = sonkwoName(cookies),
+                    )
+                }
             }
         }
 
@@ -207,6 +250,7 @@ internal class PlatformAuthenticator(private val context: Context) {
                     Platform.MIHOYO -> null
                     Platform.SKLAND -> null
                     Platform.KURO -> null
+                    Platform.SONKWO -> sonkwoName(cookies)
                     Platform.HEYBOX -> null
                 }
             }.getOrNull()
@@ -220,7 +264,16 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.TIEBA -> cookies["BDUSS"]?.takeIf { it.isNotBlank() }?.let { hashAccount(it) }
         Platform.BILIBILI -> cookies["DedeUserID"]?.takeIf { it.isNotBlank() }
         Platform.MIHOYO -> mihoyoUid(cookies)
+        Platform.SONKWO -> cookies["id"]?.takeIf { it.isNotBlank() }
         else -> null
+    }
+
+    /** 杉果的昵称是 js-cookie 写进去的，值是 URL 编码过的。 */
+    private fun sonkwoName(cookies: Map<String, String>): String? {
+        val raw = cookies["nickname"]?.takeIf { it.isNotBlank() } ?: return null
+        return runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }
+            .getOrDefault(raw)
+            .takeIf { it.isNotBlank() }
     }
 
     /** 米游社网页登录后的账号 id 在 ltuid / account_id 里。 */

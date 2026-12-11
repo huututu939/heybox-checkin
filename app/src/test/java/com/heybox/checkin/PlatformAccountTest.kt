@@ -73,4 +73,39 @@ class PlatformAccountTest {
         assertEquals(5, parsed.coin)
         assertEquals(100, parsed.maxForums)
     }
+
+    @Test
+    fun `旧配置升级时只补一次新游戏开关`() {
+        // v2.0.x 存下来的米游社配置没有 v 字段，也没有崩坏3和社区打卡
+        val old = PlatformOptions.fromJson("""{"games":["genshin","hkrpg","zzz"]}""")
+        assertEquals(1, old.version)
+        val mihoyo = old.migratedFor(Platform.MIHOYO)
+        assertTrue("bh3" in mihoyo.games)
+        assertTrue(!mihoyo.bbsSign)
+        assertEquals(3, mihoyo.version)
+
+        // 库街区以前只有鸣潮；升级后补成鸣潮 + 战双
+        val kuro = PlatformOptions.fromJson(
+            """{"games":["genshin","hkrpg","zzz","arknights","endfield"]}""",
+        ).migratedFor(Platform.KURO)
+        assertTrue(kuro.games.containsAll(setOf("wuthering", "pgr")))
+
+        // 用户在 v2 里手动关掉崩坏3，升到 v3 不会被重新打开
+        val custom = PlatformOptions(games = setOf("genshin"), version = 2)
+        val migrated = custom.migratedFor(Platform.MIHOYO)
+        assertTrue("bh3" !in migrated.games)
+        assertTrue(!migrated.bbsSign)
+        assertEquals(3, migrated.version)
+    }
+
+    @Test
+    fun `社区打卡默认关且能往返`() {
+        assertTrue(!PlatformOptions.defaultFor(Platform.MIHOYO).bbsSign)
+        val on = PlatformOptions(bbsSign = true)
+        val parsed = PlatformOptions.fromJson(on.toJson().toString())
+        assertTrue(parsed.bbsSign)
+        assertEquals(3, parsed.version)
+        // v3 里用户主动打开后，再次读取不会被迁移覆盖
+        assertTrue(parsed.migratedFor(Platform.MIHOYO).bbsSign)
+    }
 }

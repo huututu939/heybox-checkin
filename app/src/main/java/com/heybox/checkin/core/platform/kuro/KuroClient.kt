@@ -36,7 +36,12 @@ internal class KuroClient(private val http: PlatformHttp) {
 
     companion object {
         const val API = "https://api.kurobbs.com"
-        const val GAME_ID = "3"
+
+        /** 库街区现在能签的两款游戏；gameId 由接口侧定义。 */
+        private val GAMES = listOf(
+            KuroGame(key = "wuthering", label = "鸣潮", gameId = "3", unit = "星声"),
+            KuroGame(key = "pgr", label = "战双", gameId = "2", unit = "螺母"),
+        )
 
         private const val UA =
             "Mozilla/5.0 (Linux; Android 13; 2211133C Build/TKQ1.220905.001; wv) " +
@@ -120,117 +125,148 @@ internal class KuroClient(private val http: PlatformHttp) {
         }
         val devCode = cookies["devcode"].orEmpty()
         val distinct = cookies["distinct_id"].orEmpty()
+        val userId = cookies["user_id"].orEmpty()
+        val games = GAMES.filter { it.key in options.games }
+        if (games.isEmpty()) {
+            return PlatformRunResult.failure("没有选择要签到的游戏")
+        }
 
-        onStage("正在读取鸣潮角色…")
-        val rolesJson = try {
-            post("/gamer/role/list", mapOf("gameId" to GAME_ID), token, devCode, distinct)
-        } catch (e: SessionExpired) {
-            return sessionExpired()
-        } catch (e: IOException) {
-            return PlatformRunResult.failure("读取鸣潮角色失败：${e.message}", FailureKind.NETWORK)
-        } catch (e: Exception) {
-            return PlatformRunResult.failure(e.message?.takeIf(String::isNotBlank) ?: "读取鸣潮角色失败")
+        var signed = 0L
+        var anySuccess = false
+        var networkError: IOException? = null
+        val states = linkedMapOf<String, String>()
+        val parts = mutableListOf<String>()
+        val rewards = linkedMapOf<String, Long>()
+
+        for (game in games) {
+            val outcome = try {
+                signGame(game, token, userId, devCode, distinct, onStage)
+            } catch (e: SessionExpired) {
+                return sessionExpired()
+            } catch (e: IOException) {
+                networkError = e
+                GameOutcome.Failed("${game.label} 失败")
+            } catch (e: Exception) {
+                GameOutcome.Failed(e.message?.takeIf(String::isNotBlank) ?: "${game.label} 失败")
+            }
+            when (outcome) {
+                is GameOutcome.Done -> {
+                    states[game.key] = if (outcome.already) "already" else "finish"
+                    signed++
+                    anySuccess = true
+                    parts += outcome.summary
+                    if (outcome.goods > 0) rewards["goods_${game.key}"] = outcome.goods
+                }
+                is GameOutcome.NoRole -> {
+                    states[game.key] = "none"
+                    parts += "${game.label} 无角色"
+                }
+                is GameOutcome.Failed -> {
+                    states[game.key] = "failed"
+                    parts += outcome.message
+                }
+            }
         }
-        try {
-            checkCode(rolesJson)
-        } catch (e: SessionExpired) {
-            return sessionExpired()
+
+        if (signed > 0) rewards["signed"] = signed
+        if (!anySuccess) {
+            return if (networkError != null) {
+                PlatformRunResult.failure("签到失败：${networkError.message}", FailureKind.NETWORK)
+            } else {
+                PlatformRunResult.failure(parts.joinToString(" · ").ifBlank { "签到失败" })
+            }
         }
+        return PlatformRunResult(
+            success = true,
+            summary = parts.joinToString(" · "),
+            tasks = states,
+            rewards = rewards,
+        )
+    }
+
+    private sealed interface GameOutcome {
+        data class Done(val already: Boolean, val summary: String, val goods: Long) : GameOutcome
+        data class NoRole(val label: String) : GameOutcome
+        data class Failed(val message: String) : GameOutcome
+    }
+
+    /** 签一个游戏：读角色、看今天签没签、没签就提交。 */
+    private fun signGame(
+        game: KuroGame,
+        token: String,
+        userId: String,
+        devCode: String,
+        distinct: String,
+        onStage: (String) -> Unit,
+    ): GameOutcome {
+        onStage("正在读取${game.label}角色…")
+        val rolesJson = post("/gamer/role/list", mapOf("gameId" to game.gameId), token, devCode, distinct)
+        checkCode(rolesJson)
         val roles = rolesJson.optJSONArray("data") ?: rolesJson.optJSONObject("data")?.optJSONArray("data")
         val role = buildList {
             if (roles != null) {
                 for (index in 0 until roles.length()) {
                     val item = roles.optJSONObject(index) ?: continue
-                    if (item.optString("gameId").let { it.isNotBlank() && it != GAME_ID }) continue
+                    if (item.optString("gameId").let { it.isNotBlank() && it != game.gameId }) continue
                     add(item)
                 }
             }
         }.let { list -> list.firstOrNull { it.optBoolean("isDefault") } ?: list.firstOrNull() }
         val serverId = role?.optString("serverId").orEmpty()
         val roleId = role?.optString("roleId").orEmpty()
-        val userId = role?.optString("userId").takeIf { !it.isNullOrBlank() }
-            ?: cookies["user_id"].orEmpty()
-        if (serverId.isBlank() || roleId.isBlank() || userId.isBlank()) {
-            return PlatformRunResult.failure("没有找到已绑定的鸣潮角色，先在库街区绑定角色")
+        val boundUserId = role?.optString("userId").orEmpty().ifBlank { userId }
+        if (serverId.isBlank() || roleId.isBlank() || boundUserId.isBlank()) {
+            return GameOutcome.NoRole(game.label)
         }
 
         val base = mapOf(
-            "gameId" to GAME_ID,
+            "gameId" to game.gameId,
             "serverId" to serverId,
             "roleId" to roleId,
-            "userId" to userId,
+            "userId" to boundUserId,
         )
-        onStage("正在检查签到状态…")
-        val before = try {
-            post("/encourage/signIn/initSignInV2", base, token, devCode, distinct)
-        } catch (e: SessionExpired) {
-            return sessionExpired()
-        } catch (e: IOException) {
-            return PlatformRunResult.failure("检查签到状态失败：${e.message}", FailureKind.NETWORK)
-        } catch (e: Exception) {
-            return PlatformRunResult.failure(e.message?.takeIf(String::isNotBlank) ?: "检查签到状态失败")
-        }
-        try {
-            checkCode(before)
-        } catch (e: SessionExpired) {
-            return sessionExpired()
-        }
+        onStage("正在检查${game.label}签到状态…")
+        val before = post("/encourage/signIn/initSignInV2", base, token, devCode, distinct)
+        checkCode(before)
         val info = before.optJSONObject("data")
         if (info?.optBoolean("isSigIn") == true) {
-            return PlatformRunResult(
-                success = true,
-                summary = "鸣潮 今日已签到",
-                tasks = mapOf("wuthering" to "finish"),
-                rewards = mapOf("signed" to 1L),
-            )
+            return GameOutcome.Done(already = true, summary = "${game.label} 今日已签到", goods = 0L)
         }
         if (info == null || !info.has("isSigIn")) {
-            return PlatformRunResult.failure("库街区没有返回签到状态，稍后再试")
+            return GameOutcome.Failed("库街区没有返回${game.label}签到状态，稍后再试")
         }
 
         val month = monthOf(info)
-        onStage("正在签到…")
-        val signed = try {
-            post(
-                "/encourage/signIn/v2",
-                base + ("reqMonth" to month),
-                token,
-                devCode,
-                distinct,
-            )
-        } catch (e: SessionExpired) {
-            return sessionExpired()
-        } catch (e: IOException) {
-            return PlatformRunResult.failure("签到失败：${e.message}", FailureKind.NETWORK)
-        } catch (e: Exception) {
-            return PlatformRunResult.failure(e.message?.takeIf(String::isNotBlank) ?: "签到失败")
+        onStage("正在签到${game.label}…")
+        val signed = post(
+            "/encourage/signIn/v2",
+            base + ("reqMonth" to month),
+            token,
+            devCode,
+            distinct,
+        )
+        if (signed.optInt("code", -1) == ALREADY) {
+            return GameOutcome.Done(already = true, summary = "${game.label} 今日已签到", goods = 0L)
         }
-        val code = signed.optInt("code", -1)
-        if (code == ALREADY) {
-            return PlatformRunResult(
-                success = true,
-                summary = "鸣潮 今日已签到",
-                tasks = mapOf("wuthering" to "finish"),
-                rewards = mapOf("signed" to 1L),
-            )
-        }
-        try {
-            checkCode(signed)
-        } catch (e: SessionExpired) {
-            return sessionExpired()
-        }
+        checkCode(signed)
         val today = signed.optJSONObject("data")?.optJSONObject("todayList")
         val goods = today?.optLong("goodsNum", 0L) ?: 0L
-        return PlatformRunResult(
-            success = true,
-            summary = if (goods > 0) "鸣潮 星声 ×$goods" else "鸣潮 签到成功",
-            tasks = mapOf("wuthering" to "finish"),
-            rewards = buildMap {
-                put("signed", 1L)
-                if (goods > 0) put("goods", goods)
-            },
+        val goodsName = today?.optString("goodsName").orEmpty().ifBlank { game.unit }
+        return GameOutcome.Done(
+            already = false,
+            summary = if (goods > 0) "${game.label} $goodsName ×$goods" else "${game.label} 签到成功",
+            goods = goods,
         )
     }
+
+    private data class KuroGame(
+        /** 与 [PlatformOptions.games] 里的键一致，也是任务状态 id。 */
+        val key: String,
+        val label: String,
+        val gameId: String,
+        /** 服务端没带 goodsName 时的兜底单位。 */
+        val unit: String,
+    )
 
     /** 统一错误码：登录失效、活动过期、风控分别给出可读结果。 */
     private fun checkCode(json: JSONObject) {

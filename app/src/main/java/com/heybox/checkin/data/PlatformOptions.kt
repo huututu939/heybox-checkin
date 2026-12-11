@@ -1,5 +1,27 @@
 package com.heybox.checkin.data
 
+/** 米游社可签的游戏。 */
+internal val MIHOYO_GAMES = setOf("genshin", "hkrpg", "zzz", "bh3")
+
+/** 森空岛可签的游戏。 */
+internal val SKLAND_GAMES = setOf("arknights", "endfield")
+
+/** 库街区可签的游戏。 */
+internal val KURO_GAMES = setOf("wuthering", "pgr")
+
+/** 所有已知游戏 id；读写配置时都按这份白名单过滤。 */
+internal val KNOWN_GAMES = MIHOYO_GAMES + SKLAND_GAMES + KURO_GAMES
+
+/**
+ * 选项结构版本。
+ *
+ * v1 只有米游社三款、森空岛两款和「库街区 = 鸣潮」；
+ * v2 加了崩坏3与战双；
+ * v3 加了米游社社区打卡（酒馆），默认关。
+ * 旧配置在 [migratedFor] 里按版本分段补一次，补完带当前版本，用户关掉也不会再被打开。
+ */
+internal const val PLATFORM_OPTIONS_VERSION = 3
+
 /**
  * 新平台的账号级选项。默认值按「保守」来：B 站分享关、投币 0，贴吧最多签 30 个吧。
  * 这些值只存在本机，不含凭据。
@@ -11,8 +33,11 @@ data class PlatformOptions(
     val manga: Boolean = true,
     val vip: Boolean = true,
     val maxForums: Int = 30,
-    /** 米游社 / 森空岛要签哪些游戏。 */
-    val games: Set<String> = setOf("genshin", "hkrpg", "zzz", "arknights", "endfield"),
+    /** 米游社 / 森空岛 / 库街区要签哪些游戏。 */
+    val games: Set<String> = KNOWN_GAMES,
+    /** 米游社社区打卡（原神·酒馆）。默认关，需要额外扫码补全 stoken。 */
+    val bbsSign: Boolean = false,
+    val version: Int = PLATFORM_OPTIONS_VERSION,
 ) {
     fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
         put("watch", watch)
@@ -22,16 +47,41 @@ data class PlatformOptions(
         put("vip", vip)
         put("max_forums", maxForums)
         put("games", org.json.JSONArray(games.toList()))
+        put("bbs_sign", bbsSign)
+        put("v", version)
+    }
+
+    /**
+     * 给旧版本存下的配置补新增的开关。
+     *
+     * 必须按版本分段：v2 用户已经见过崩坏3/战双开关，可能手动关过，
+     * 不能因为这次升到 v3 再替他打开一次。
+     */
+    fun migratedFor(platform: Platform): PlatformOptions {
+        if (version >= PLATFORM_OPTIONS_VERSION) return this
+        var next = this
+        if (next.version < 2) {
+            next = when (platform) {
+                Platform.MIHOYO -> next.copy(games = next.games + "bh3")
+                Platform.KURO -> next.copy(games = next.games + KURO_GAMES)
+                else -> next
+            }
+        }
+        if (next.version < 3) {
+            // 社区打卡是 v3 新增，默认关；旧配置没有这个字段
+            next = next.copy(bbsSign = false)
+        }
+        return next.copy(version = PLATFORM_OPTIONS_VERSION)
     }
 
     companion object {
         fun defaultFor(platform: Platform): PlatformOptions = when (platform) {
             Platform.BILIBILI -> PlatformOptions()
             Platform.TIEBA -> PlatformOptions(maxForums = 30)
-            Platform.HEYBOX, Platform.NETEASE -> PlatformOptions()
-            Platform.MIHOYO -> PlatformOptions(games = setOf("genshin", "hkrpg", "zzz"))
-            Platform.SKLAND -> PlatformOptions(games = setOf("arknights", "endfield"))
-            Platform.KURO -> PlatformOptions()
+            Platform.HEYBOX, Platform.NETEASE, Platform.SONKWO -> PlatformOptions()
+            Platform.MIHOYO -> PlatformOptions(games = MIHOYO_GAMES)
+            Platform.SKLAND -> PlatformOptions(games = SKLAND_GAMES)
+            Platform.KURO -> PlatformOptions(games = KURO_GAMES)
         }
 
         fun fromJson(raw: String?): PlatformOptions {
@@ -42,10 +92,10 @@ data class PlatformOptions(
                     buildSet {
                         for (index in 0 until array.length()) {
                             val id = array.optString(index)
-                            if (id in setOf("genshin", "hkrpg", "zzz", "arknights", "endfield")) add(id)
+                            if (id in KNOWN_GAMES) add(id)
                         }
                     }
-                } ?: setOf("genshin", "hkrpg", "zzz", "arknights", "endfield")
+                } ?: KNOWN_GAMES
                 PlatformOptions(
                     watch = json.optBoolean("watch", true),
                     share = json.optBoolean("share", false),
@@ -54,6 +104,9 @@ data class PlatformOptions(
                     vip = json.optBoolean("vip", true),
                     maxForums = json.optInt("max_forums", 30).coerceIn(1, 100),
                     games = games,
+                    bbsSign = json.optBoolean("bbs_sign", false),
+                    // 旧配置没有 v 字段，按 v1 处理
+                    version = json.optInt("v", 1),
                 )
             }.getOrDefault(PlatformOptions())
         }

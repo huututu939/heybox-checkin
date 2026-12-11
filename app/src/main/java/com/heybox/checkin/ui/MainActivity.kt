@@ -257,6 +257,15 @@ private fun previewAccountEntries(): List<AccountEntry> = listOf(
         hasCredentials = true,
     ),
     AccountEntry(
+        ref = AccountRef(Platform.SONKWO, 0),
+        label = "杉果玩家",
+        platform = Platform.SONKWO,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
         ref = AccountRef(Platform.HEYBOX, 1),
         label = "备用号",
         platform = Platform.HEYBOX,

@@ -156,6 +156,7 @@ object AppLog {
     private val SECRET_QUERY_KEYS = listOf(
         "pkey", "x_pkey", "heybox_id", "x_heybox_id", "x_xhh_tokenid",
         "hkey", "nonce", "_time", "_rnd", "imei", "device_id", "phone_num", "code",
+        "login_ticket", "ticket", "stoken",
     )
 
     private val SECRET_JSON_KEYS = listOf(
@@ -164,6 +165,8 @@ object AppLog {
         "userid", "user_id",
         "token", "token_id", "tokenid", "hkey", "nonce", "imei", "device_id",
         "phone", "phone_num", "mobile", "code", "password",
+        // 米游社的社区票据 / 扫码票据
+        "stoken", "stoken_v2", "login_ticket", "ticket",
     )
 
     /** 这些键在接口里可能是纯数字，字符串正则盖不住。 */
@@ -171,7 +174,7 @@ object AppLog {
         "userid", "user_id", "heybox_id", "x_heybox_id", "imei", "device_id",
         "phone", "phone_num", "mobile",
         // 其他平台的账号 id：日志会被用户发出来，别带真实 id
-        "mid", "uid", "open_uid",
+        "mid", "uid", "open_uid", "stuid", "ltuid", "account_id",
     )
 
     /**

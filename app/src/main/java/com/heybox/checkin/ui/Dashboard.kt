@@ -287,6 +287,41 @@ internal fun PlatformIcon(platform: Platform, iconSize: Int = 38) {
                     }
                     drawPath(wave2, tint, style = stroke)
                 }
+                // 杉果：一颗松果
+                Platform.SONKWO -> {
+                    val cone = Path().apply {
+                        moveTo(w * 0.50f, w * 0.08f)
+                        quadraticBezierTo(w * 0.84f, w * 0.34f, w * 0.70f, w * 0.72f)
+                        quadraticBezierTo(w * 0.62f, w * 0.90f, w * 0.50f, w * 0.94f)
+                        quadraticBezierTo(w * 0.38f, w * 0.90f, w * 0.30f, w * 0.72f)
+                        quadraticBezierTo(w * 0.16f, w * 0.34f, w * 0.50f, w * 0.08f)
+                        close()
+                    }
+                    drawPath(cone, tint, style = stroke)
+                    drawLine(
+                        tint,
+                        Offset(w * 0.50f, w * 0.18f),
+                        Offset(w * 0.50f, w * 0.86f),
+                        stroke.width,
+                        StrokeCap.Round,
+                    )
+                    listOf(0.34f, 0.54f).forEach { y ->
+                        drawLine(
+                            tint,
+                            Offset(w * 0.30f, w * y),
+                            Offset(w * 0.50f, w * (y + 0.12f)),
+                            stroke.width,
+                            StrokeCap.Round,
+                        )
+                        drawLine(
+                            tint,
+                            Offset(w * 0.70f, w * y),
+                            Offset(w * 0.50f, w * (y + 0.12f)),
+                            stroke.width,
+                            StrokeCap.Round,
+                        )
+                    }
+                }
             }
         }
     }
@@ -302,6 +337,7 @@ internal fun Platform.tint(): Color = when (this) {
     Platform.MIHOYO -> Color(0xFFC9A15A)
     Platform.SKLAND -> Color(0xFF7FA88A)
     Platform.KURO -> Color(0xFF6E93B8)
+    Platform.SONKWO -> Color(0xFFD08A4E)
 }
 
 @Composable

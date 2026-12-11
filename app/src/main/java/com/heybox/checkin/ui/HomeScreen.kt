@@ -477,9 +477,12 @@ internal fun HomeScreen(
                     "share" -> detailOptions.copy(share = on)
                     "manga" -> detailOptions.copy(manga = on)
                     "vip" -> detailOptions.copy(vip = on)
-                    "genshin", "hkrpg", "zzz", "arknights", "endfield" -> detailOptions.copy(
+                    "genshin", "hkrpg", "zzz", "bh3", "arknights", "endfield",
+                    "wuthering", "pgr",
+                    -> detailOptions.copy(
                         games = if (on) detailOptions.games + key else detailOptions.games - key,
                     )
+                    "bbs" -> detailOptions.copy(bbsSign = on)
                     else -> detailOptions
                 }
                 detailOptions = next
@@ -908,11 +911,13 @@ private fun previewStates(accounts: List<AccountEntry>): Map<AccountRef, Account
             entry.ref == AccountRef(Platform.NETEASE, 0) ->
                 AccountCardState(AccountState.DONE, "成长值 +2 · 云贝 +100", "08:26")
             entry.ref == AccountRef(Platform.MIHOYO, 0) ->
-                AccountCardState(AccountState.DONE, "原神 / 崩铁 / 绝区零", "08:15")
+                AccountCardState(AccountState.DONE, "原神 / 崩铁 / 绝区零 / 崩坏3", "08:15")
             entry.ref == AccountRef(Platform.SKLAND, 0) ->
                 AccountCardState(AccountState.DONE, "明日方舟 · 终末地", "08:05")
             entry.ref == AccountRef(Platform.KURO, 0) ->
-                AccountCardState(AccountState.DONE, "鸣潮每日奖励", "07:58")
+                AccountCardState(AccountState.DONE, "鸣潮 · 战双", "07:58")
+            entry.ref == AccountRef(Platform.SONKWO, 0) ->
+                AccountCardState(AccountState.DONE, "果豆 +10", "07:50")
             else -> AccountCardState(AccountState.NONE, "还没有登录")
         }
     }
