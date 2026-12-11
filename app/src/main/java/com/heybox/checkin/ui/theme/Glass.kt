@@ -184,26 +184,35 @@ fun GlassBackdrop(modifier: Modifier = Modifier) {
 /**
  * 一块玻璃：阴影 + 半透明渐变 + 高光描边 + 一层斜向反光。
  * 描边用渐变而不是纯色，左上亮、右下淡，边缘才像被光擦过。
+ *
+ * lensDepth 是边缘的折射位移量，色散强度跟着它走：位移越大，彩虹越宽。
+ * 12.dp 是试出来的——再大，卡片四角就糊成彩虹条了。
  */
 @Composable
 fun Modifier.glass(
     shape: Shape = RoundedCornerShape(24.dp),
     raised: Boolean = true,
     blurRadius: androidx.compose.ui.unit.Dp = 14.dp,
-    lensRadius: androidx.compose.ui.unit.Dp = 30.dp,
-    lensDepth: androidx.compose.ui.unit.Dp = 72.dp,
+    lensRadius: androidx.compose.ui.unit.Dp = 24.dp,
+    lensDepth: androidx.compose.ui.unit.Dp = 12.dp,
     tintAlpha: Float = 0.16f,
+    dispersion: Boolean = true,
 ): Modifier {
     val g = Glass.palette
     val backdrop = LocalBackdrop.current
-    val lens = if (backdrop != null) {
+    val lensLayer = if (backdrop != null) {
         drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
                 vibrancy()
                 blur(blurRadius.toPx())
-                lens(lensRadius.toPx(), lensDepth.toPx())
+                lens(
+                    lensRadius.toPx(),
+                    lensDepth.toPx(),
+                    depthEffect = true,
+                    chromaticAberration = dispersion,
+                )
             },
             highlight = { com.kyant.backdrop.highlight.Highlight.Default.copy(alpha = 0.85f) },
             shadow = { com.kyant.backdrop.shadow.Shadow.Default },
@@ -211,6 +220,9 @@ fun Modifier.glass(
     } else {
         Modifier
     }
+    // Android 12 以下连模糊都没有（折射/色散要 Android 13），只剩这层半透明底；
+    // 把它压实一点，玻璃才不至于看着像块透明片
+    val boost = if (com.kyant.backdrop.isRenderEffectSupported()) 0f else 0.14f
     return this
         .shadow(
             elevation = if (raised) 14.dp else 6.dp,
@@ -220,12 +232,12 @@ fun Modifier.glass(
             spotColor = g.shadow,
         )
         .clip(shape)
-        .then(lens)
+        .then(lensLayer)
         .background(
             Brush.verticalGradient(
                 colors = listOf(
-                    g.glassTop.copy(alpha = g.glassTop.alpha * tintAlpha + 0.10f),
-                    g.glassBottom.copy(alpha = g.glassBottom.alpha * tintAlpha + 0.04f),
+                    g.glassTop.copy(alpha = g.glassTop.alpha * tintAlpha + 0.10f + boost),
+                    g.glassBottom.copy(alpha = g.glassBottom.alpha * tintAlpha + 0.04f + boost),
                 ),
             ),
         )

@@ -4,7 +4,7 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -35,20 +35,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.isSpecified
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -62,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.ui.theme.Ink
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -80,8 +80,8 @@ private val BarHeight = 64.dp
 private val TabWidth = 92.dp
 private val BarInset = 4.dp
 
-/** 按下时选中块胀大一点（上游用 78/56，但只有两个页签时那样会盖住整条栏）。 */
-private const val PressedScale = 1.16f
+/** 按下时选中块胀大一点。上游用 78/56（1.39），我们底栏窄，胀太多会盖住隔壁页签。 */
+private const val PressedScale = 1.08f
 
 /**
  * 底栏拖动的手感，照搬上游 `DampedDragAnimation`：
@@ -273,10 +273,27 @@ internal fun LiquidBottomBar(
         )
     }
 
+    // 页签图标单独录一层：选中玻璃珠要把「页面内容」和「页签图标」合起来折射，
+    // 珠子里才看得到被放大、被强调色染过的图标。上游 AndroidLiquidGlass 就是这么做的。
+    val tabsBackdrop = rememberLayerBackdrop()
+    // 底栏玻璃再单独录一层：栏体顶边那道亮线只有进了 backdrop，
+    // 玻璃珠的色散才能把它分成红绿蓝三份，在珠子顶角画出一道彩虹弧
+    val barGlassBackdrop = rememberLayerBackdrop()
+    // 三层一起折射：页面 → 底栏玻璃（磨砂底）→ 页签图标（最上，保持清晰）
+    val beadBackdrop = rememberCombinedBackdrop(backdrop, barGlassBackdrop, tabsBackdrop)
+
     val press = drag.press.value
-    // 静止时保留之前那层浅玻璃（比上游的 10% 黑更贴合这套配色），按下再淡出
-    val surface = Ink.surface.copy(alpha = 0.62f)
+    // 静止时保留一层浅玻璃（比上游的 10% 黑更贴合这套配色），按下再淡出
+    val surface = Ink.surface.copy(alpha = 0.42f)
     val pressedShade = (if (darkTheme) Color.White else Color.Black).copy(alpha = 0.03f * press)
+    val accent = Ink.accent
+    // Android 12 以下连模糊都没有，栏体只剩一层透明壳子；
+    // 垫一层实底，才像块玻璃而不是空气
+    val barSurface = if (com.kyant.backdrop.isRenderEffectSupported()) {
+        Color.Transparent
+    } else {
+        Ink.surface.copy(alpha = 0.35f)
+    }
 
     Box(
         modifier = modifier
@@ -297,9 +314,12 @@ internal fun LiquidBottomBar(
         ) {
             // 玻璃本体只负责折射，不能把选中块包在里面：
             // drawBackdrop 会按胶囊裁剪内容，选中块放大时就被裁在栏里了（上游也是把两者拆开的）
+            //
+            // 整层录进 barGlassBackdrop，玻璃珠折射时才能采到它顶边那道亮线
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    .layerBackdrop(barGlassBackdrop)
                     .drawBackdrop(
                         backdrop = backdrop,
                         shape = { pill },
@@ -308,12 +328,77 @@ internal fun LiquidBottomBar(
                             blur(8.dp.toPx())
                             lens(24.dp.toPx(), 24.dp.toPx())
                         },
-                        highlight = { Highlight.Default.copy(alpha = 0.12f) },
+                        // 上沿要够亮：珠子的色散就是靠这条线分出彩虹的
+                        highlight = { Highlight.Default.copy(alpha = 0.34f) },
                         shadow = { Shadow.Default },
+                        onDrawSurface = { drawRect(barSurface) },
                     ),
             )
 
+            // 跟手高光单独一层，夹在玻璃和图标之间：
+            // 光贴在玻璃面上，图标和文字仍然压在最上层。
+            // 要先 clip 成胶囊形，否则里面那块矩形底子会露出来。
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(pill)
+                    .interactiveHighlight(
+                        progress = { drag.press.value },
+                        touch = { drag.touch },
+                    ),
+            )
+
+            // 隐形图标层：这份是 alpha=0 的，屏幕上看不见，只把图标录进 backdrop。
+            // 图标直接画成强调色，等玻璃珠折射时，珠子里就是个彩色图标。
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(BarInset)
+                    .alpha(0f)
+                    .layerBackdrop(tabsBackdrop),
+            ) {
+                // 高光线：没有实体，只给玻璃珠折射用。
+                // 珠子顶角那道彩虹弧，就是这条线被色散分成红绿蓝三份的结果。
+                // 按下才显形——静止时珠子干干净净，一碰才「亮」起来。
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(top = 1.dp)
+                        .height(8.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.8f * press),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEach { item -> GhostTabItem(item.label, item.icon, accent, press) }
+                }
+            }
+
             Box(Modifier.matchParentSize().padding(BarInset)) {
+                // 可见页签画在玻璃珠「下面」：珠子盖住的那个图标，
+                // 由珠子里那份强调色副本顶替（上游也是这个层次）。
+                // 画在珠子上面的话，白图标会和琥珀色副本叠成重影。
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HomeTab.entries.forEach { item ->
+                        TabItem(item.label, tab == item, item.icon, press) { onTabNow(item) }
+                    }
+                }
+
                 // 选中块：静止时只是一层淡影，按下去才长成会折射的玻璃珠
                 Box(
                     modifier = Modifier
@@ -328,75 +413,33 @@ internal fun LiquidBottomBar(
                             scaleY = drag.scaleY.value * (1f - (v * 0.25f).coerceIn(-0.10f, 0.10f))
                         }
                         .drawBackdrop(
-                            backdrop = backdrop,
+                            // 页面 + 底栏玻璃 + 图标三层一起折射，珠子里才有东西可弯
+                            backdrop = beadBackdrop,
                             shape = { pill },
                             effects = {
+                                // 静止时也留一点折射，选中的页签才有玻璃感；
+                                // 按下去再加强，连同色散一起拉满。
+                                // refractionHeight 要够到图标（图标离上沿约 18dp），
+                                // 否则中间那块原样透过去，看着还是「一块贴片」。
                                 lens(
-                                    10.dp.toPx() * press,
-                                    14.dp.toPx() * press,
+                                    14.dp.toPx() + 4.dp.toPx() * press,
+                                    10.dp.toPx() + 6.dp.toPx() * press,
+                                    depthEffect = true,
                                     chromaticAberration = true,
                                 )
                             },
-                            highlight = { Highlight.Default.copy(alpha = 0.72f * press) },
+                            // 高光走上游那套方向性描边：左上亮、右下淡，比一圈白边自然
+                            highlight = { Highlight.Default.copy(alpha = 0.55f + 0.35f * press) },
+                            // 静止时不挂阴影，否则珠子周围一圈暗影，看着像个洞
                             shadow = { Shadow(alpha = press) },
                             innerShadow = { InnerShadow(radius = 8.dp * press, alpha = press) },
                                 onDrawSurface = {
                                 drawRect(surface, alpha = 1f - press)
                                 drawRect(pressedShade)
                             },
-                        )
-                        .border(
-                            1.dp,
-                            // 一圈椭圆反光：静止时也在，按下更亮
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.30f + 0.35f * press),
-                                    Color.White.copy(alpha = 0.10f + 0.15f * press),
-                                ),
-                            ),
-                            pill,
                         ),
                 )
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HomeTab.entries.forEach { item ->
-                        TabItem(item.label, tab == item, item.icon, press) { onTabNow(item) }
-                    }
-                }
             }
-
-            // 跟手高光画在最上层：按下时整条栏加一层 5% 的白，再叠一团跟着手指的柔光
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .drawWithContent {
-                        drawContent()
-                        val p = drag.press.value
-                        if (p > 0.01f && drag.touch.isSpecified) {
-                            val r = size.height / 2f
-                            val path = Path().apply {
-                                addRoundRect(RoundRect(0f, 0f, size.width, size.height, CornerRadius(r, r)))
-                            }
-                            clipPath(path) {
-                                drawRect(Color.White.copy(alpha = 0.035f * p), blendMode = BlendMode.Plus)
-                                val glow = size.minDimension * 1.5f
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        colors = listOf(Color.White.copy(alpha = 0.08f * p), Color.Transparent),
-                                        center = drag.touch,
-                                        radius = glow,
-                                    ),
-                                    radius = glow,
-                                    center = drag.touch,
-                                    blendMode = BlendMode.Plus,
-                                )
-                            }
-                        }
-                    },
-            )
         }
     }
 }
@@ -429,52 +472,7 @@ private fun TabItem(
             .clickable(interactionSource = null, indication = null, role = Role.Tab, onClick = onClick),
     ) {
         Canvas(Modifier.size(19.dp)) {
-            val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            val w = size.width
-            when (icon) {
-                TabIcon.Today -> {
-                    drawRoundRect(
-                        color = color,
-                        topLeft = Offset(w * 0.14f, w * 0.2f),
-                        size = androidx.compose.ui.geometry.Size(w * 0.72f, w * 0.66f),
-                        cornerRadius = CornerRadius(w * 0.18f),
-                        style = stroke,
-                    )
-                    drawLine(color, Offset(w * 0.33f, w * 0.09f), Offset(w * 0.33f, w * 0.3f), 1.5.dp.toPx(), StrokeCap.Round)
-                    drawLine(color, Offset(w * 0.67f, w * 0.09f), Offset(w * 0.67f, w * 0.3f), 1.5.dp.toPx(), StrokeCap.Round)
-                    val path = Path().apply {
-                        moveTo(w * 0.33f, w * 0.55f)
-                        lineTo(w * 0.46f, w * 0.68f)
-                        lineTo(w * 0.7f, w * 0.42f)
-                    }
-                    drawPath(path, color, style = stroke)
-                }
-
-                TabIcon.Record -> {
-                    // 三根高低不同的柱子 + 底线：一眼看成「记录 / 统计」
-                    listOf(
-                        0.24f to 0.46f,
-                        0.46f to 0.26f,
-                        0.68f to 0.58f,
-                    ).forEach { (x, top) ->
-                        drawRoundRect(
-                            color = color,
-                            topLeft = Offset(w * x, w * top),
-                            size = androidx.compose.ui.geometry.Size(w * 0.14f, w * (0.80f - top)),
-                            cornerRadius = CornerRadius(w * 0.05f),
-                        )
-                    }
-                }
-
-                TabIcon.Settings -> {
-                    drawLine(color, Offset(w * 0.12f, w * 0.34f), Offset(w * 0.88f, w * 0.34f), 1.5.dp.toPx(), StrokeCap.Round)
-                    drawLine(color, Offset(w * 0.12f, w * 0.68f), Offset(w * 0.88f, w * 0.68f), 1.5.dp.toPx(), StrokeCap.Round)
-                    drawCircle(color = canvasColor, radius = w * 0.11f, center = Offset(w * 0.38f, w * 0.34f))
-                    drawCircle(color = color, radius = w * 0.11f, center = Offset(w * 0.38f, w * 0.34f), style = stroke)
-                    drawCircle(color = canvasColor, radius = w * 0.11f, center = Offset(w * 0.64f, w * 0.68f))
-                    drawCircle(color = color, radius = w * 0.11f, center = Offset(w * 0.64f, w * 0.68f), style = stroke)
-                }
-            }
+            drawTabIcon(icon, color, holeColor = canvasColor)
         }
         Spacer(Modifier.height(3.dp))
         Text(
@@ -486,5 +484,100 @@ private fun TabItem(
             letterSpacing = 0.sp,
             maxLines = 1,
         )
+    }
+}
+
+/**
+ * 隐形那层的页签：只为了把图标录进 backdrop，屏幕上不显示。
+ * 结构和可见那层一模一样，图标才会落在同一个位置，玻璃珠折射时才对得上。
+ * 图标直接画成强调色（不再靠整层染色），这样同一层里还能放别的颜色。
+ */
+@Composable
+private fun GhostTabItem(label: String, icon: TabIcon, accent: Color, press: Float) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .width(TabWidth)
+            .fillMaxHeight()
+            .graphicsLayer {
+                val scale = 1f + 0.12f * press
+                scaleX = scale
+                scaleY = scale
+            },
+    ) {
+        Canvas(Modifier.size(19.dp)) {
+            drawTabIcon(icon, accent, holeColor = null)
+        }
+        Spacer(Modifier.height(3.dp))
+        // 文字只留一层很淡的影：玻璃珠里看得见一点颜色就行，糊成一团反而脏
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = accent.copy(alpha = 0.5f),
+            fontSize = 10.5.sp,
+            lineHeight = 12.sp,
+            letterSpacing = 0.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * 页签图标。
+ *
+ * holeColor 不为 null 时，滑块旋钮的圆孔填这个颜色（可见那层用底色填）；
+ * 为 null 时旋钮直接实心——隐形那层要的是干净的形状，染成强调色后才和可见那层对得上。
+ */
+private fun DrawScope.drawTabIcon(icon: TabIcon, color: Color, holeColor: Color?) {
+    val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+    val w = size.width
+    when (icon) {
+        TabIcon.Today -> {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(w * 0.14f, w * 0.2f),
+                size = androidx.compose.ui.geometry.Size(w * 0.72f, w * 0.66f),
+                cornerRadius = CornerRadius(w * 0.18f),
+                style = stroke,
+            )
+            drawLine(color, Offset(w * 0.33f, w * 0.09f), Offset(w * 0.33f, w * 0.3f), 1.5.dp.toPx(), StrokeCap.Round)
+            drawLine(color, Offset(w * 0.67f, w * 0.09f), Offset(w * 0.67f, w * 0.3f), 1.5.dp.toPx(), StrokeCap.Round)
+            val path = Path().apply {
+                moveTo(w * 0.33f, w * 0.55f)
+                lineTo(w * 0.46f, w * 0.68f)
+                lineTo(w * 0.7f, w * 0.42f)
+            }
+            drawPath(path, color, style = stroke)
+        }
+
+        TabIcon.Record -> {
+            // 三根高低不同的柱子 + 底线：一眼看成「记录 / 统计」
+            listOf(
+                0.24f to 0.46f,
+                0.46f to 0.26f,
+                0.68f to 0.58f,
+            ).forEach { (x, top) ->
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * x, w * top),
+                    size = androidx.compose.ui.geometry.Size(w * 0.14f, w * (0.80f - top)),
+                    cornerRadius = CornerRadius(w * 0.05f),
+                )
+            }
+        }
+
+        TabIcon.Settings -> {
+            drawLine(color, Offset(w * 0.12f, w * 0.34f), Offset(w * 0.88f, w * 0.34f), 1.5.dp.toPx(), StrokeCap.Round)
+            drawLine(color, Offset(w * 0.12f, w * 0.68f), Offset(w * 0.88f, w * 0.68f), 1.5.dp.toPx(), StrokeCap.Round)
+            listOf(Offset(w * 0.38f, w * 0.34f), Offset(w * 0.64f, w * 0.68f)).forEach { c ->
+                drawCircle(
+                    color = holeColor ?: color,
+                    radius = w * 0.11f,
+                    center = c,
+                )
+                drawCircle(color = color, radius = w * 0.11f, center = c, style = stroke)
+            }
+        }
     }
 }

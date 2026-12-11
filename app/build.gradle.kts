@@ -8,15 +8,16 @@ plugins {
 android {
     namespace = "com.heybox.checkin"
     compileSdk = 37
-    // Compose 1.13（BOM 2026.11）要求 minor 发布 37.1；缺平台包时 AGP 会自己下载。
-    compileSdkMinor = 1
+    // Compose 1.13（BOM 2026.11）要求 minor 发布 37.1；
+    // backdrop 2.0.2 又要求 37.2。缺平台包时 AGP 会自己下载。
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.heybox.checkin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 49
-        versionName = "2.1.0"
+        versionCode = 50
+        versionName = "2.1.1"
     }
 
     // 发布签名：keystore.properties 不进仓库，换机器时把 keystore 与属性文件一起带走，
@@ -87,7 +88,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
-    implementation("io.github.kyant0:backdrop:2.0.1")
+    implementation("io.github.kyant0:backdrop:2.0.2")
     implementation("io.github.kyant0:shapes:1.2.1")
     // 只用 core 里的 QR 编码部分给 B 站扫码登录画码；R8 会把没用到的类削掉
     implementation("com.google.zxing:core:3.5.3")
