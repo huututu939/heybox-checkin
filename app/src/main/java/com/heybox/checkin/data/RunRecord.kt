@@ -89,6 +89,7 @@ data class RunRecord(
             rewards: Map<String, Long> = emptyMap(),
             error: String? = null,
             errorKind: FailureKind? = null,
+            signUnpaid: Boolean = false,
         ): RunRecord = RunRecord(
             at = at,
             executed = true,
@@ -107,6 +108,7 @@ data class RunRecord(
             platform = platform.id,
             summary = summary.take(200),
             rewards = rewards,
+            signUnpaid = signUnpaid,
         )
     }
 

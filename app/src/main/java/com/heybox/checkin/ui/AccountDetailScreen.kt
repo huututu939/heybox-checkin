@@ -457,6 +457,16 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
                             color = Ink.muted,
                             fontSize = 12.sp,
                         )
+                        // 任务确认完成、经验流水里却没有这笔：和 H 币未入账同一个含义
+                        if (record?.signUnpaid == true) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "经验未入账 · 平台侧限制",
+                                style = NumberTiny,
+                                color = Ink.accent,
+                                fontSize = 11.sp,
+                            )
+                        }
                     }
                 }
             }
@@ -519,6 +529,8 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
             Platform.MIHOYO -> {
                 val signed = record?.rewards?.get("signed")
                 val roles = record?.rewards?.get("roles")
+                // 社区打卡给的米游币：以前采集了却从没显示过
+                val points = record?.rewards?.get("bbs_points")
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         if (signed != null) "$signed 个角色" else "—",
@@ -538,6 +550,15 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 "绑定 $roles 个角色",
+                                style = NumberTiny,
+                                color = Ink.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        if (points != null && points > 0L) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "米游币 +$points",
                                 style = NumberTiny,
                                 color = Ink.muted,
                                 fontSize = 11.sp,

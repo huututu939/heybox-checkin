@@ -1,6 +1,5 @@
 package com.heybox.checkin
 
-import com.heybox.checkin.data.AccountSummary
 import com.heybox.checkin.data.DiagnosisBundle
 import com.heybox.checkin.data.RunRecord
 import org.json.JSONObject
@@ -29,16 +28,25 @@ class DiagnosisBundleTest {
         signUnpaid = true,
     )
 
+    private fun account(
+        platform: String = "heybox",
+        slot: Int = 0,
+        label: String = "账号 1",
+        paused: Boolean = false,
+        expired: Boolean = false,
+        records: List<RunRecord> = listOf(record()),
+    ) = DiagnosisBundle.BundleAccount(
+        platform = platform,
+        slot = slot,
+        label = label,
+        paused = paused,
+        expired = expired,
+        records = records,
+    )
+
     @Test
     fun `诊断包的记录不含账号 ID`() {
-        val account = AccountSummary(
-            slot = 0,
-            heyboxId = sentinelId,
-            alias = "账号 1",
-            expired = false,
-            current = true,
-        )
-        val json = DiagnosisBundle.bundleRecordsJson(listOf(account to listOf(record())))
+        val json = DiagnosisBundle.bundleRecordsJson(listOf(account(label = "账号 1")))
         val day = JSONObject(json)
             .getJSONArray("accounts")
             .getJSONObject(0)
@@ -55,20 +63,32 @@ class DiagnosisBundleTest {
 
     @Test
     fun `没有记录的账号也保留分组`() {
-        val account = AccountSummary(
-            slot = 1,
-            heyboxId = sentinelId,
-            alias = "小号",
-            expired = true,
-            current = false,
-            paused = true,
+        val json = DiagnosisBundle.bundleRecordsJson(
+            listOf(account(slot = 1, label = "小号", paused = true, expired = true, records = emptyList())),
         )
-        val json = DiagnosisBundle.bundleRecordsJson(listOf(account to emptyList()))
         val item = JSONObject(json).getJSONArray("accounts").getJSONObject(0)
 
         assertTrue(item.getBoolean("paused"))
+        assertTrue(item.getBoolean("expired"))
         assertEquals(0, item.getJSONArray("days").length())
         assertFalse(json.contains(sentinelId))
+    }
+
+    @Test
+    fun `多平台账号各自一组并带平台 id`() {
+        val json = DiagnosisBundle.bundleRecordsJson(
+            listOf(
+                account(platform = "heybox", slot = 0, label = "账号 1"),
+                account(platform = "bilibili", slot = 1, label = "B站 2"),
+                account(platform = "mihoyo", slot = 0, label = "米游社 1", records = emptyList()),
+            ),
+        )
+        val array = JSONObject(json).getJSONArray("accounts")
+        assertEquals(3, array.length())
+        assertEquals("heybox", array.getJSONObject(0).getString("platform"))
+        assertEquals("bilibili", array.getJSONObject(1).getString("platform"))
+        assertEquals("mihoyo", array.getJSONObject(2).getString("platform"))
+        assertEquals("B站 2", array.getJSONObject(1).getString("alias"))
     }
 
     @Test

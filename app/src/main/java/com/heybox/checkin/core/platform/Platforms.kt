@@ -27,20 +27,6 @@ import java.io.IOException
  */
 internal object Platforms {
 
-    /** 平台的中文名与登录方式。 */
-    fun label(platform: Platform): String = platform.label
-
-    fun loginMethod(platform: Platform): LoginMethod = when (platform) {
-        Platform.HEYBOX -> LoginMethod.WEBVIEW
-        Platform.BILIBILI -> LoginMethod.QR
-        Platform.TIEBA -> LoginMethod.WEBVIEW
-        Platform.NETEASE -> LoginMethod.QR
-        Platform.MIHOYO -> LoginMethod.WEBVIEW
-        Platform.SKLAND -> LoginMethod.QR
-        Platform.KURO -> LoginMethod.WEBVIEW
-        Platform.SONKWO -> LoginMethod.WEBVIEW
-    }
-
     /** 跑一次日常。凭据由调用方从 PlatformStore 取出。 */
     fun runDaily(
         context: Context,

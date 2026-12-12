@@ -98,9 +98,6 @@ object AccountRegistry {
                 all(context).none { it.platform == platform && it.slot == slot }
             }
 
-    /** 账号总数上限。 */
-    fun atCapacity(context: Context): Boolean = all(context).size >= MAX_ACCOUNTS_TOTAL
-
     /* ------------------------------------------------------------ 读写代理 */
 
     /** 账号的历史；小黑盒读自己的槽位，新平台读 PlatformStore。 */

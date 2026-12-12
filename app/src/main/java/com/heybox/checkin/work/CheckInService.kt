@@ -156,6 +156,26 @@ class CheckInService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /**
+     * Android 15 起 `dataSync` 前台服务有配额：后台累计跑满 6 小时/24 小时会回调这里。
+     *
+     * 单次签到只跑几十秒到两分钟，正常永远撞不到；但多账号排队 + 重试 + 补签叠起来时
+     * 理论上可能累积到。系统给了几秒钟的宽限，不在这段时间里 `stopSelf()` 就会抛
+     * `RemoteServiceException` 把整个进程带崩——那会连带丢掉队列里还没跑的账号。
+     * 所以这里主动收尾：取消协程、把队列里剩下的账号改排短闹钟，然后停服务。
+     */
+    override fun onTimeout(startId: Int) {
+        onTimeout(startId, 0)
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        AppLog.warn(this, "run", "前台服务超时被系统要求停止（fgsType=$fgsType），把队列改排短闹钟")
+        runCatching { requeueRest() }
+        job?.cancel()
+        releaseWakeLock()
+        stopSelf()
+    }
+
     override fun onDestroy() {
         releaseWakeLock()
         scope.cancel()
@@ -279,6 +299,7 @@ class CheckInService : Service() {
                 summary = result.summary,
                 tasks = result.tasks,
                 rewards = result.rewards,
+                signUnpaid = result.signUnpaid,
             )
             AccountRegistry.saveRun(this, ref, mergeRun(ref, record, runDay))
             finish(ref, true, result.summary, runDay = runDay)

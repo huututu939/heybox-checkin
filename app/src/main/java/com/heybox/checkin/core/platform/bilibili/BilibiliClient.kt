@@ -283,9 +283,15 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             }
         }
         rewards["exp"] = exp
+        // 任务都确认 finish、等完结算今日经验仍是 0：B 站自己的经验流水里没有这笔。
+        // 这是 B 站独有的对账能力——其它平台只能读到签到接口自报的数字，
+        // 没有第二份账本可以对照，所以不假装能判。
+        // 只在「任务确实跑过」时判定：观看/分享/投币全关掉的用户本来就该是 0。
+        val signUnpaid = expTaskRan && exp <= 0L
         val summary = buildString {
             append("经验 +$exp")
             if (rewards["coin"] != null) append(" · 投币 ${rewards["coin"]}")
+            if (signUnpaid) append(" · 经验未入账")
             if (notes.isNotEmpty()) append("\n${notes.joinToString("；")}")
         }
         return com.heybox.checkin.core.platform.PlatformRunResult(
@@ -293,6 +299,7 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             summary = summary,
             tasks = tasks,
             rewards = rewards,
+            signUnpaid = signUnpaid,
         )
     }
 

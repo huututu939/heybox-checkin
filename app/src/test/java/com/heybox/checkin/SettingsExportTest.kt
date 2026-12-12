@@ -1,5 +1,6 @@
 package com.heybox.checkin
 
+import com.heybox.checkin.data.PlatformOptions
 import com.heybox.checkin.data.SettingsExport
 import com.heybox.checkin.data.SharedSettings
 import org.junit.Assert.assertEquals
@@ -101,5 +102,54 @@ class SettingsExportTest {
             com.heybox.checkin.data.SessionStore.WINDOW_BIAS_UNIFORM,
             SettingsExport.decode("盒签配置 v1\nwindowBias=weird")!!.windowBias,
         )
+    }
+
+    @Test
+    fun `平台选项在配置里往返`() {
+        val config = SharedSettings(
+            scheduled = true,
+            startHour = 8,
+            endHour = 20,
+            shares = emptySet(),
+            hideFromRecents = false,
+            appearance = "auto",
+            platformOptions = mapOf(
+                "bilibili:0" to PlatformOptions(watch = false, share = true, coin = 3),
+                "tieba:1" to PlatformOptions(maxForums = 50),
+                "mihoyo:0" to PlatformOptions(games = setOf("genshin", "zzz"), bbsSign = true),
+            ),
+        )
+        val decoded = SettingsExport.decode(SettingsExport.encode(config))!!
+        assertEquals(config.platformOptions.keys, decoded.platformOptions.keys)
+        val bili = decoded.platformOptions.getValue("bilibili:0")
+        assertTrue(!bili.watch)
+        assertTrue(bili.share)
+        assertEquals(3, bili.coin)
+        assertEquals(50, decoded.platformOptions.getValue("tieba:1").maxForums)
+        assertEquals(
+            setOf("genshin", "zzz"),
+            decoded.platformOptions.getValue("mihoyo:0").games,
+        )
+        assertTrue(decoded.platformOptions.getValue("mihoyo:0").bbsSign)
+    }
+
+    @Test
+    fun `旧配置文本没有平台选项时为空`() {
+        val config = SettingsExport.decode("盒签配置 v1\ndaily=on")!!
+        assertTrue(config.platformOptions.isEmpty())
+    }
+
+    @Test
+    fun `认不出的平台行被跳过而不是整段作废`() {
+        val text = "盒签配置 v1\ndaily=on\n" +
+            "platform.bilibili:0={\"coin\":2}\n" +
+            "platform.unknownplatform:0={\"coin\":2}\n" +
+            "platform.bilibili:9={\"coin\":2}\n" +
+            "platform.bilibili={\"coin\":2}\n" +
+            "platform.tieba:0=这不是JSON"
+        val config = SettingsExport.decode(text)!!
+        assertTrue(config.scheduled)
+        assertEquals(setOf("bilibili:0"), config.platformOptions.keys)
+        assertEquals(2, config.platformOptions.getValue("bilibili:0").coin)
     }
 }

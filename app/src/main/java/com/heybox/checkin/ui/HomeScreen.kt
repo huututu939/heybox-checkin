@@ -543,7 +543,7 @@ internal fun HomeScreen(
             store = store,
             onBack = { showData = false },
             onImport = { cfg ->
-                SettingsExport.save(store, cfg)
+                SettingsExport.save(context, store, cfg)
                 hideRecent = store.hideFromRecents()
                 successNotify = cfg.successNotify
                 nightQuiet = cfg.nightQuiet

@@ -41,6 +41,11 @@ object Watchdog {
         val info = JobInfo.Builder(JOB_ID, ComponentName(context, WatchdogJobService::class.java))
             .setPeriodic(INTERVAL_MS)
             .setPersisted(true)
+            // 这个 Job 只做「把丢掉的闹钟重排上」和「当晚补签」，两件事都需要网络才成立：
+            // 补签要发请求，重排也只是为了之后能跑。交给系统在无网时跳过，
+            // 比醒过来、判一次 hasNetwork() 发现没网、再睡回去更省电。
+            // Android 16 起 FGS 里起的 job 也要守运行配额，少醒一次就少一次消耗。
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
             .build()
         runCatching { jobs(context).schedule(info) }
     }

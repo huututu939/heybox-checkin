@@ -41,7 +41,7 @@ import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.InboxLevel
 import com.heybox.checkin.data.InboxMessage
-import com.heybox.checkin.data.MAX_ACCOUNTS
+
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.NoteItem
 import com.heybox.checkin.data.RunRecord
@@ -304,17 +304,6 @@ private fun registerPlatformAccount(
 }
 
 /**
- * 第一个账号是 B 站/贴吧时没有就绪页，这里补上默认值：
- * 打开每天自动签到并排一次，别让新装的用户默认什么都不跑。
- */
-private fun enableFirstRunDefaults(context: Context, store: SessionStore, ref: AccountRef) {
-    if (store.onboardingDone()) return
-    store.setScheduled(true)
-    if (!AccountRegistry.ranToday(context, ref)) Scheduler.scheduleNext(context, ref)
-    store.markOnboardingDone()
-}
-
-/**
  * 设计走查用的假数据：最近 95 天绝大多数完成，偶尔跳过，几个月各有一两天失败。
  *
  * @param missed 为 true 时最近三天都失败，用来看「连续没签上」提示条。
@@ -495,6 +484,8 @@ private fun App(
     }
     // 就绪页本身是否在显示；previewReady 额外负责绕过首启说明与登录页
     var readyActive by remember { mutableStateOf(previewReady) }
+    // 就绪页要试跑的那个账号：首账号可能是任意平台，不能假定小黑盒槽位 0
+    var readyRef by remember { mutableStateOf<AccountRef?>(null) }
     var noticeAccepted by remember { mutableStateOf(store.acceptedNotice() >= NOTICE_VERSION) }
     // 通知权限等用户读完首启说明再问：原来在 onCreate 里就弹，系统弹窗会把说明页盖住，
     // 5 秒的阅读时间在弹窗后面悄悄走掉了。
@@ -626,6 +617,7 @@ private fun App(
                                 Scheduler.scheduleNext(context, AccountRef.heybox(target))
                             }
                             if (firstAccount && !store.onboardingDone()) {
+                                readyRef = AccountRef.heybox(target)
                                 readyActive = true
                             }
                         } else {
@@ -643,9 +635,15 @@ private fun App(
                     platform = platform,
                     onBack = { addPlatform = null },
                     onLoggedIn = { cookies, accountId, displayName ->
-                        val wasEmpty = accounts.isEmpty()
+                        val firstAccount = !store.onboardingDone() && accounts.isEmpty()
                         val ref = registerPlatformAccount(context, platform, cookies, accountId, displayName)
-                        if (wasEmpty && ref != null) enableFirstRunDefaults(context, store, ref)
+                        if (firstAccount && ref != null) {
+                            // 首账号是新平台时也走一遍就绪检查：权限、自启动、试跑
+                            // 对 B 站/贴吧/米游社用户同样必要，不能只给小黑盒
+                            if (!AccountRegistry.ranToday(context, ref)) Scheduler.scheduleNext(context, ref)
+                            readyRef = ref
+                            readyActive = true
+                        }
                         addPlatform = null
                         accounts = AccountRegistry.all(context)
                     },
@@ -656,6 +654,7 @@ private fun App(
             ReadyScreen(
                 context = context,
                 store = store,
+                ref = readyRef ?: accounts.firstOrNull()?.ref ?: AccountRef.heybox(store.slot),
                 resumeTick = resumeTick,
                 preview = previewReady,
                 onDone = { autoSign ->
@@ -670,6 +669,7 @@ private fun App(
                         store.markPermissionHelpSeen()
                     }
                     readyActive = false
+                    readyRef = null
                     accounts = AccountRegistry.all(context)
                 },
             )
@@ -703,9 +703,13 @@ private fun App(
                     }
                 },
                 onLoggedInPlatform = { platform, cookies, accountId, displayName ->
-                    val wasEmpty = accounts.isEmpty()
+                    val firstAccount = !store.onboardingDone() && accounts.isEmpty()
                     val ref = registerPlatformAccount(context, platform, cookies, accountId, displayName)
-                    if (wasEmpty && ref != null) enableFirstRunDefaults(context, store, ref)
+                    if (firstAccount && ref != null) {
+                        if (!AccountRegistry.ranToday(context, ref)) Scheduler.scheduleNext(context, ref)
+                        readyRef = ref
+                        readyActive = true
+                    }
                     accounts = AccountRegistry.all(context)
                     Widgets.refresh(context)
                 },

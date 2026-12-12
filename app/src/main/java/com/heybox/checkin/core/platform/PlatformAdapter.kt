@@ -25,6 +25,16 @@ data class PlatformRunResult(
      * 而不是让客户端自己去碰存储，是因为客户端不该知道账号槽位。
      */
     val refreshedCookies: Map<String, String>? = null,
+    /**
+     * 任务确认完成、但平台的第二份账本里没有这笔奖励。
+     *
+     * 和小黑盒的 [com.heybox.checkin.data.RunRecord.signUnpaid] 同一个含义：
+     * 「服务端没记账」，通常是账号被平台限制。只有确实存在第二份账本可以核对的平台
+     * 才置位——B 站有独立经验流水（`todayExp`），因此能在「观看任务返回 finish
+     * 但今日经验仍为 0」时判定。其它平台只能读到签到接口自报的数字，
+     * 没有可对照的第二份账本，一律保持 false，不假装能判。
+     */
+    val signUnpaid: Boolean = false,
 ) {
     companion object {
         fun failure(
@@ -39,21 +49,6 @@ data class PlatformRunResult(
             sessionExpired = sessionExpired,
         )
     }
-}
-
-/**
- * 平台的登录方式。新平台的登录流程差别很大（扫码、网页、粘 Cookie），
- * 用枚举把差异交给界面，登录成功后统一产出 [PlatformAuth]。
- */
-enum class LoginMethod {
-    /** 扫码登录。 */
-    QR,
-
-    /** 内置网页登录，登录后从 Cookie 里取凭据。 */
-    WEBVIEW,
-
-    /** 用户手动粘贴 Cookie。 */
-    COOKIE,
 }
 
 /**

@@ -37,7 +37,7 @@ object DiagnosisBundle {
             appendLine("内容说明")
             appendLine("环境与自检.txt：版本、机型、权限、调度、上次结果与逐项自检。")
             appendLine("日志.txt：App 内最近 7 天日志，写入时已按字段脱敏。")
-            appendLine("最近记录.json：两个账号最近 $RECENT_DAYS 天的状态与增量，不含账号 ID、pkey、token。")
+            appendLine("最近记录.json：全部账号最近 $RECENT_DAYS 天的状态与增量，不含账号 ID、pkey、token。")
         }
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "盒签诊断-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(Date(generatedAt))}.zip")
@@ -67,30 +67,53 @@ object DiagnosisBundle {
         }
     }
 
-    /** 两个账号最近 14 天的记录，按槽位分组；只有状态、余额与增量，没有凭据。 */
+    /**
+     * 全部账号最近 14 天的记录，按平台 + 槽位分组；只有状态、余额与增量，没有凭据。
+     *
+     * 走 [AccountRegistry] 而不是只读小黑盒：多平台之后，用户报「B 站没跑」时
+     * 包里如果只有小黑盒的记录，等于什么都没提供。
+     */
     internal fun recentRecordsJson(context: Context, now: Long = System.currentTimeMillis()): String {
-        val store = SessionStore(context)
-        val accounts = store.accountSummaries().map { account ->
-            account to SessionStore(context, account.slot).history().take(RECENT_DAYS)
+        val accounts = AccountRegistry.all(context).map { entry ->
+            BundleAccount(
+                platform = entry.platform.id,
+                slot = entry.slot,
+                label = entry.label,
+                paused = entry.paused,
+                expired = entry.expired,
+                records = AccountRegistry.history(context, entry.ref).take(RECENT_DAYS),
+            )
         }
         return bundleRecordsJson(accounts, now)
     }
 
+    /** 诊断包里一个账号的分组。字段刻意只留「看得出是哪个号」的最小集合。 */
+    internal data class BundleAccount(
+        val platform: String,
+        val slot: Int,
+        val label: String,
+        val paused: Boolean,
+        val expired: Boolean,
+        val records: List<RunRecord>,
+    )
+
     /** 纯函数部分：方便单测确认「包里有记录、但没有任何账号 ID」。 */
     internal fun bundleRecordsJson(
-        accounts: List<Pair<AccountSummary, List<RunRecord>>>,
+        accounts: List<BundleAccount>,
         now: Long = System.currentTimeMillis(),
     ): String {
         val root = JSONObject()
         root.put("exported_at", now)
         val array = JSONArray()
-        accounts.forEach { (account, records) ->
+        accounts.forEach { account ->
             val item = JSONObject()
+            item.put("platform", account.platform)
             item.put("slot", account.slot)
-            item.put("alias", account.alias)
+            item.put("alias", account.label)
             item.put("paused", account.paused)
+            item.put("expired", account.expired)
             val days = JSONArray()
-            records.forEach { days.put(it.toJsonObject()) }
+            account.records.forEach { days.put(it.toJsonObject()) }
             item.put("days", days)
             array.put(item)
         }

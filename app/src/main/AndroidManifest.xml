@@ -54,6 +54,9 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <!-- 用户在系统里给回「闹钟和提醒」权限时补排：备用机可能很久不打开 App，
+                     只等下次启动才重排会让当天整个漏掉 -->
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
         <receiver android:name=".work.CheckInReceiver" android:exported="false" />

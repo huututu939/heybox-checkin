@@ -35,21 +35,36 @@ object Diagnostics {
         )
         sb.appendLine("包名: ${context.packageName}")
         sb.appendLine("系统: ${Build.MANUFACTURER} ${Build.MODEL} / Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
-        sb.appendLine("登录态: " + when {
+        sb.appendLine("小黑盒登录态: " + when {
             config == null -> "未登录"
             store.sessionExpired() -> "已过期，待重新登录"
             else -> "已登录"
         })
-        val accounts = store.accountSummaries()
-        if (accounts.isNotEmpty()) {
-            sb.appendLine(
-                "账号: ${accounts.size} 个" +
-                    if (accounts.any { it.expired }) "，有账号登录过期" else "",
-            )
+        // 全部平台的账号：只报小黑盒的话，用户反馈「B 站没跑」时包里什么都看不出来
+        val entries = AccountRegistry.all(context)
+        if (entries.isEmpty()) {
+            sb.appendLine("账号: 无")
+        } else {
+            sb.appendLine("账号: ${entries.size} 个")
+            entries.forEach { entry ->
+                sb.append("  - ${entry.platform.label}·${entry.label}")
+                sb.append("：登录")
+                sb.append(if (entry.hasCredentials) "有" else "无")
+                if (entry.expired) sb.append("·已过期")
+                if (entry.paused) sb.append("·已暂停")
+                sb.appendLine()
+            }
         }
         sb.appendLine("定时: " + if (store.scheduledEnabled()) {
-            val next = store.nextTrigger()
-            if (next > 0) "开启，下次 ${time(next)}" else "开启，下次时间未排定"
+            // 逐账号看排程：全局只有一个 next_trigger 时，第二个账号有没有排上看不出来
+            val now = System.currentTimeMillis()
+            val armed = entries.filter { AccountRegistry.nextTrigger(context, it.ref) > now }
+            val idle = entries.filter { !it.paused && !it.expired && it.hasCredentials }
+            when {
+                armed.isEmpty() -> "开启，所有账号都未排定"
+                armed.size < idle.size -> "开启，${armed.size}/${idle.size} 个账号已排定"
+                else -> "开启，${armed.size} 个账号已排定"
+            }
         } else "关闭")
         sb.appendLine(
             "通知权限: " +
@@ -63,9 +78,30 @@ object Diagnostics {
             },
         )
         sb.appendLine("电池优化: " + if (PermissionState.batteryAllowed(context)) "已忽略限制" else "未忽略")
-        sb.appendLine("今日已执行: ${store.ranToday()}")
-        sb.appendLine("上次结果: ${store.lastResult()?.take(300) ?: "无"}")
-        sb.appendLine("上次阶段: ${store.lastStage() ?: "无"}")
+        // 今日状态与上次结果按账号列一遍：只报小黑盒的话，新平台的问题看不出来
+        if (entries.isNotEmpty()) {
+            sb.appendLine("各账号今日状态:")
+            entries.forEach { entry ->
+                val record = AccountRegistry.todayRecord(context, entry.ref)
+                sb.append("  - ${entry.platform.label}·${entry.label}")
+                sb.append("：")
+                sb.append(
+                    when {
+                        record == null -> "今天没跑"
+                        record.error != null -> "失败（${record.error.take(60)}）"
+                        record.signed -> "已签"
+                        else -> "已执行未确认"
+                    },
+                )
+                val next = AccountRegistry.nextTrigger(context, entry.ref)
+                if (next > 0L) sb.append(" · 下次 ${time(next)}")
+                // 上次留在哪个阶段：卡住不动时这是最直接的一条线索
+                if (entry.platform == Platform.HEYBOX) {
+                    SessionStore(context, entry.slot).lastStage()?.let { sb.append(" · 上次阶段 $it") }
+                }
+                sb.appendLine()
+            }
+        }
         val crash = readCrash(context)
         sb.appendLine("最近崩溃: " + (crash?.take(600)?.replace("\n", " | ") ?: "无"))
         return sb.toString().trim()

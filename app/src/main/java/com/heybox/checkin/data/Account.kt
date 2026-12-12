@@ -3,8 +3,14 @@ package com.heybox.checkin.data
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 最多两个账号，槽位固定 0 / 1。 */
-internal const val MAX_ACCOUNTS = 2
+/**
+ * 小黑盒的槽位数。
+ *
+ * 和小黑盒是「平台之一」这套模型里的 [`MAX_ACCOUNTS_PER_PLATFORM`] 是同一个值；
+ * 这里保留别名是因为槽位 0/1 直接决定 prefs key 前缀（见 [accountKey]），
+ * 单独叫一个名字更容易看懂。两边必须相等，所以直接引用它，避免以后只改一处。
+ */
+internal const val MAX_ACCOUNTS = MAX_ACCOUNTS_PER_PLATFORM
 
 /** 槽位 0 沿用 v1.13 及以前的裸 prefs key，槽位 1 加 a1_ 前缀，升级不用搬数据。 */
 internal fun accountKey(base: String, slot: Int): String =

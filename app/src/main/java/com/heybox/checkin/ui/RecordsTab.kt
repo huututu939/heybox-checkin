@@ -191,6 +191,11 @@ internal fun RecordsTab(
                 grid = grid,
                 onSelect = { dayDetail = it },
             )
+            // 小黑盒才有 H 币余额；其它平台的历史里没有可画的余额曲线
+            if (selectedEntry.platform == com.heybox.checkin.data.Platform.HEYBOX) {
+                BalanceTrend(history)
+                Spacer(Modifier.height(12.dp))
+            }
         }
     }
 

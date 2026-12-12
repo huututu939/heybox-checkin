@@ -46,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.glass
@@ -66,11 +67,16 @@ private sealed interface Trial {
  *
  * 四件系统权限 + 自启动确认 + 「每天自动签到」开关，最后真的签一次：
  * 装完不靠猜，跑通才算准备好。任何一步都可以跳过，跳过就退回首页原来的权限提醒。
+ *
+ * @param ref 刚登录的那个账号。多平台之后不能假定是小黑盒槽位——
+ *   首账号是 B 站/贴吧/米游社时也要走完这套权限与试跑，否则那些用户
+ *   装完就只剩一句「首页会提醒权限」。
  */
 @Composable
 internal fun ReadyScreen(
     context: Context,
     store: SessionStore,
+    ref: AccountRef,
     resumeTick: Int,
     preview: Boolean = false,
     onDone: (autoSign: Boolean) -> Unit,
@@ -98,14 +104,12 @@ internal fun ReadyScreen(
     val running by RunState.running.collectAsState()
     val runningAccount by RunState.account.collectAsState()
     val stage by RunState.stage.collectAsState()
-    val mine = running && runningAccount == AccountRef.heybox(store.slot)
+    val mine = running && runningAccount == ref
 
     fun settleTrial() {
         if (trial !is Trial.Running) return
-        val text = store.lastResult() ?: "没有留下执行结果"
-        val today = store.history().firstOrNull {
-            isSameLocalDay(it.at, System.currentTimeMillis())
-        }
+        val text = AccountRegistry.lastResult(context, ref) ?: "没有留下执行结果"
+        val today = AccountRegistry.todayRecord(context, ref)
         val ok = today?.signed == true &&
             !text.startsWith("失败") &&
             !text.startsWith("登录已过期")
@@ -114,11 +118,19 @@ internal fun ReadyScreen(
 
     val startTrial: () -> Unit = {
         when {
-            preview -> trial = Trial.Done(true, "经验 +90 · H币 +300 · 电池 +1")
+            // 走查数据：小黑盒报 H 币，其它平台报各自的一句话摘要
+            preview -> trial = Trial.Done(
+                true,
+                if (ref.platform == com.heybox.checkin.data.Platform.HEYBOX) {
+                    "经验 +90 · H币 +300 · 电池 +1"
+                } else {
+                    "${ref.platform.label} 签到成功"
+                },
+            )
             RunLock.isBusy() -> trial = Trial.Done(false, "另一个账号正在执行，等这次跑完再试")
             else -> {
                 trial = Trial.Running
-                runCatching { CheckInService.start(context, AccountRef.heybox(store.slot), force = true) }
+                runCatching { CheckInService.start(context, ref, force = true) }
                     .onFailure {
                         trial = Trial.Done(false, "无法启动执行服务：${describe(it)}")
                     }
@@ -149,7 +161,7 @@ internal fun ReadyScreen(
         var waited = 4_000L
         while (waited < 240_000L) {
             if (trial !is Trial.Running) return@LaunchedEffect
-            if (!RunState.isRunning(AccountRef.heybox(store.slot)) && !RunLock.isBusy()) {
+            if (!RunState.isRunning(ref) && !RunLock.isBusy()) {
                 settleTrial()
                 return@LaunchedEffect
             }
