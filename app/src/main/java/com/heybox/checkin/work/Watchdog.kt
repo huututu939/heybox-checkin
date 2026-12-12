@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
@@ -34,8 +35,18 @@ object Watchdog {
     internal const val JOB_ID = 7
     private const val INTERVAL_MS = 4 * 3600_000L
 
-    /** 值得在当晚再试一次的失败：登录、验证码、限流再试也没用。 */
-    private val LATE_RETRY_KINDS = setOf(FailureKind.NETWORK, FailureKind.SERVER, FailureKind.VERIFY)
+    /**
+     * 值得在当晚再试一次的失败：登录、验证码、限流再试也没用。
+     *
+     * [FailureKind.STALLED] 在列：被系统挂起导致超时不是账号的问题，
+     * 换个时间再跑通常就能成，值得再给一次机会。
+     */
+    private val LATE_RETRY_KINDS = setOf(
+        FailureKind.NETWORK,
+        FailureKind.SERVER,
+        FailureKind.VERIFY,
+        FailureKind.STALLED,
+    )
 
     fun schedule(context: Context) {
         val info = JobInfo.Builder(JOB_ID, ComponentName(context, WatchdogJobService::class.java))
@@ -168,8 +179,16 @@ object Watchdog {
     private fun decide(context: Context, ref: AccountRef, now: Long): Decision {
         // 有账号正在跑（包括这个账号自己）：跑完会自己排下一次，
         // 此刻再补只会白扣预算。别的账号在跑时同样要等。
+        //
+        // [RunLock.isBusy] 已经把「租约过期」算作不忙——持有者多半被系统冻结了，
+        // 等它自己释放要等到天亮。这时必须让看门狗动手，不然所有账号一起卡死。
+        val busy = RunLock.isBusy()
+        if (!busy && RunLock.leaseRemainingMs() == 0L && RunLock.hasHolder()) {
+            // 锁还在，但租约已经过期：持有者卡死了。
+            AppLog.warn(context, "watchdog", "执行锁已过期（持有者可能已被系统挂起），不再阻塞补签")
+        }
         val decision = decide(
-            anyBusy = RunLock.isBusy(),
+            anyBusy = busy,
             shouldRun = shouldRun(context, ref, now),
             shouldLateRetry = shouldLateRetry(context, ref, now),
         )

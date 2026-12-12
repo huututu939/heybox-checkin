@@ -35,6 +35,13 @@ class TaskRunner(
     private val enabledShares: Set<String> = TaskParser.SHARE_IDS.toSet(),
     /** 等待策略。单测传空实现跳过真实停顿，线上仍是 [delay]。 */
     private val pause: suspend (Long) -> Unit = { delay(it) },
+    /**
+     * 空闲预算。卡太久就中止本次执行。
+     *
+     * 见 [RunBudget]：有些 ROM 会把后台进程整体冻结，`delay` 和 socket 超时一起停摆，
+     * 不设预算的话这次执行会一直挂着，连带把其它账号也堵死。
+     */
+    private val budget: RunBudget? = null,
 ) {
 
     /**
@@ -44,6 +51,17 @@ class TaskRunner(
     private val signDelays = longArrayOf(2000, 2000, 3000, 3000, 5000, 5000) + LongArray(14) { 10_000L }
     /** 分享任务沿用原来的节奏，别让三个分享把整次执行拖太久。 */
     private val shareDelays = longArrayOf(2000, 3000, 5000, 10000, 15000, 20000)
+
+    /**
+     * 对账：确认没有卡死。
+     *
+     * 网络往返由 [BudgetTransport] 兜住（它套在传输层内层，每个请求都过）。
+     * 这里的检查点补的是另一头：非网络的停顿卡住时，下一次停顿开始前就要发现。
+     */
+    private fun checkpoint(step: String) {
+        budget?.check(step)
+    }
+
 
     suspend fun inspect(): Inspection = withContext(Dispatchers.IO) {
         val snapshot = TaskParser.snapshot(client.tasksResult(), account, enabledShares)
@@ -86,6 +104,9 @@ class TaskRunner(
             var verified = false
             var verifiedState: SignState? = null
             for (wait in signDelays) {
+                // 停顿之前先对账：被冻结时协程就停在上一轮 pause 里出不来，
+                // 这一轮能跑到这里，说明已经恢复了很久，得赶紧收手。
+                checkpoint("签到状态轮询")
                 pause(wait + Random.nextLong(0, 1000))
                 val state = TaskParser.signState(client.signStateResult())
                 signReward = keepReward(signReward, state.totalCoin)
@@ -119,9 +140,11 @@ class TaskRunner(
                 continue
             }
             val content = selectShare(id)
+            checkpoint("分享 $name 取素材")
             val sessionId = UUID.randomUUID().toString()
             for (action in listOf("show", "tap", "success")) {
                 if (action == "show") record(id, "executed")
+                checkpoint("分享 $name 上报")
                 client.reportResult(
                     sessionId,
                     TaskParser.shareEventJson(action, content, sessionId, System.currentTimeMillis() / 1000),
@@ -134,6 +157,7 @@ class TaskRunner(
             }
             var settled = false
             for (wait in shareDelays) {
+                checkpoint("分享 $name 结算轮询")
                 pause(wait + Random.nextLong(0, 1000))
                 absorb(TaskParser.snapshot(client.tasksResult(), account, enabledShares))
                 if (current.stateOf(id) == "finish") {
@@ -147,6 +171,7 @@ class TaskRunner(
 
         onStage("verify")
         val after = inspect()
+        checkpoint("最终校验")
         absorb(after.snapshot)
         after.sign?.let { sign ->
             signReward = keepReward(signReward, sign.totalCoin)

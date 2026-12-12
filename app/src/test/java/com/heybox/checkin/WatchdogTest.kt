@@ -154,6 +154,13 @@ class WatchdogTest {
     }
 
     @Test
+    fun `被系统挂起导致超时的失败可以当晚补签`() {
+        val now = at(2026, 11, 27, 20, 30)
+        // 卡住不是账号的问题，换个时间再跑通常就能成
+        assertTrue(late(failed(at(2026, 11, 27, 14), FailureKind.STALLED), now))
+    }
+
+    @Test
     fun `今天已签到就不补`() {
         val now = at(2026, 11, 27, 20, 30)
         val done = failed(at(2026, 11, 27, 14), FailureKind.NETWORK).copy(signed = true)

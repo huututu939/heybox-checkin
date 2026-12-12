@@ -7,9 +7,12 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.os.PowerManager
+import com.heybox.checkin.core.BudgetTransport
 import com.heybox.checkin.core.HeyboxClient
 import com.heybox.checkin.core.LoggingTransport
 import com.heybox.checkin.core.RetryingTransport
+import com.heybox.checkin.core.RunBudget
+import com.heybox.checkin.core.RunTimeoutException
 import com.heybox.checkin.core.SessionExpiredException
 import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.core.TaskRunner
@@ -72,14 +75,19 @@ class CheckInService : Service() {
         val force = intent?.getBooleanExtra(EXTRA_FORCE, false) == true
         // 多个账号串行：已经有任务在跑、或别的账号占着锁，就把这次排进等待队列，
         // 等前一个跑完再接上——既不打断别人，也不像直接 return 那样把今天的任务静默丢掉。
-        if (job?.isActive == true || !RunLock.tryAcquire(ref)) {
+        if (job?.isActive == true) {
+            defer(ref)
+            return START_NOT_STICKY
+        }
+        val acquired = RunLock.acquire(ref)
+        if (acquired == null) {
             defer(ref)
             return START_NOT_STICKY
         }
         // 触发时刻就是本次任务的归属时刻：23:58 排的任务跨到 00:02 结束，
         // 记录、已跑标记、增量合并都要算回 23:58 那一天，不能全按结束时的时间算
         job = scope.launch {
-            runDaily(ref, force, System.currentTimeMillis())
+            runDaily(ref, force, System.currentTimeMillis(), acquired)
             // 队列里还有就接着跑完，不要等下一个闹钟
             drainQueue()
         }
@@ -97,7 +105,8 @@ class CheckInService : Service() {
             val next = RunLock.pollNext() ?: return
             // 锁可能刚被别人抢走（用户手动点了一次执行）：抢不到就放回队列，
             // 等下一个闹钟再试，不能把这个账号丢掉。
-            if (!RunLock.tryAcquire(next)) {
+            val acquired = RunLock.acquire(next)
+            if (acquired == null) {
                 RunLock.enqueue(next)
                 return
             }
@@ -105,7 +114,7 @@ class CheckInService : Service() {
             Scheduler.cancelRunAlarm(this, next)
             AppLog.info(this, "run", "接续等待队列 账号=${next.id}")
             try {
-                runDaily(next, force = false, runDay = System.currentTimeMillis())
+                runDaily(next, force = false, System.currentTimeMillis(), acquired)
             } catch (e: CancellationException) {
                 // 服务被回收：队列里剩下的账号不能跟着消失，
                 // 各自排一个短闹钟，等下次被叫醒时重新排队。
@@ -204,7 +213,19 @@ class CheckInService : Service() {
     private fun mergeBalance(ref: AccountRef, fresh: RunRecord, runDay: Long): RunRecord =
         todayRun(ref, runDay)?.withBalanceOnly(fresh.copy(at = runDay)) ?: fresh.copy(at = runDay)
 
-    private suspend fun runDaily(ref: AccountRef, force: Boolean, runDay: Long) {
+    /**
+     * 跑一个账号。
+     *
+     * @param lease 本次执行拿到的锁令牌。释放时必须交回同一个令牌：锁被抢占后
+     *   （原持有者被系统冻结、租约过期被别人接管），原持有者恢复后若无条件释放，
+     *   会把新持有者的锁也清掉，两个账号同时在跑。
+     */
+    private suspend fun runDaily(
+        ref: AccountRef,
+        force: Boolean,
+        runDay: Long,
+        lease: RunLock.Lease,
+    ) {
         // 前台服务只保证进程不被回收，不保证 CPU 不休眠。屏幕熄灭后协程里的
         // 轮询可能停住，网络也会被挂起——这正是「有些手机偶尔签不上」的常见成因。
         acquireWakeLock()
@@ -212,15 +233,31 @@ class CheckInService : Service() {
         RunState.start(ref, "检查今日状态…")
         val label = accountLabel(ref)
         AppLog.info(this, "run", "开始执行 账号=$label 平台=${ref.platform.id} 手动=$force 归属日=${dayKey(runDay)}")
+        // 空闲预算：被系统挂起时协程停在 delay 里出不来，没有预算就会一直挂着，
+        // 连带把其它账号也堵死。卡住超过上限会在下一次网络往返时被察觉并干净退出。
+        val budget = RunBudget(idleLimitMs = IDLE_LIMIT_MS)
         try {
             if (ref.platform == Platform.HEYBOX) {
-                executeHeybox(ref, force, runDay)
+                executeHeybox(ref, force, runDay, budget)
             } else {
-                executePlatform(ref, force, runDay)
+                executePlatform(ref, force, runDay, budget)
             }
         } catch (e: CancellationException) {
             AppLog.warn(this, "run", "执行被取消 账号=$label")
             throw e
+        } catch (e: RunTimeoutException) {
+            // 被挂起导致超时。先查一次真实状态：超时往往发生在请求已经送达之后，
+            // 服务端可能已经签到了，直接判失败会让记录页凭空多一条「没签上」。
+            AppLog.warn(this, "run", "执行超时 账号=$label ${budget.summary()} 步骤=${e.step}")
+            val recovered = recoverFromTimeout(ref, runDay)
+            if (recovered != null) {
+                finish(ref, true, recovered, runDay = runDay)
+                return
+            }
+            val failure = classifyFailure(e)
+            AccountRegistry.setLastResult(this, ref, "失败：${failure.message}")
+            recordFailure(ref, failure.message, failure.kind, runDay)
+            finish(ref, false, failure.message, retry = !force, failure = failure, runDay = runDay)
         } catch (e: Exception) {
             AppLog.error(this, "run", "执行失败 账号=$label", e)
             // 不能把异常抛给线程：服务会直接崩掉，既不写失败记录也不排下一次。
@@ -236,15 +273,51 @@ class CheckInService : Service() {
             val retry = !force && failure.kind != FailureKind.CAPTCHA && failure.kind != FailureKind.SESSION
             finish(ref, false, failure.message, retry = retry, failure = failure, runDay = runDay)
         } finally {
-            RunLock.release()
+            RunLock.release(lease)
             RunState.finish(ref)
             releaseWakeLock()
         }
     }
 
+    /**
+     * 超时后回头看一眼服务端到底签上没有。
+     *
+     * 被冻结时停住的往往是一个已经发出去的请求——服务端那边该签的都签了，
+     * 只是我们没收到响应。这时按成功记账才对，否则用户会看到「明明签到了却没记录」。
+     *
+     * @return 成功时给记录的一句话摘要；确认不了就返回 null，交给调用方记失败。
+     */
+    private suspend fun recoverFromTimeout(ref: AccountRef, runDay: Long): String? {
+        if (ref.platform != Platform.HEYBOX) {
+            // 新平台没有统一的「查今天签没签」接口，只能按失败记
+            return null
+        }
+        return try {
+            val store = SessionStore(this, ref.slot)
+            val config = store.load() ?: return null
+            val client = HeyboxClient(config, RetryingTransport(LoggingTransport(this)))
+            val state = TaskParser.signState(client.signStateResult())
+            if (!TaskParser.signedToday(state)) return null
+            val summary = "超时后确认已签到"
+            store.markRanToday(dayKey(runDay))
+            store.clearSessionExpired()
+            val fresh = RunRecord.from(
+                TaskParser.snapshot(client.tasksResult(), config.session.heyboxId, store.enabledShares()),
+                true,
+            )
+            // 只是刷新了状态，没有真的执行任务：沿用当天已记录的增量，
+            // 别把「上次执行拿到的奖励」冲成 0。
+            store.saveRun(mergeBalance(ref, fresh, runDay))
+            summary
+        } catch (e: Exception) {
+            AppLog.warn(this, "run", "超时后复查状态失败 账号=${ref.id} ${e.javaClass.simpleName}")
+            null
+        }
+    }
+
     /* ------------------------------------------------------------------ 新平台 */
 
-    private suspend fun executePlatform(ref: AccountRef, force: Boolean, runDay: Long) {
+    private suspend fun executePlatform(ref: AccountRef, force: Boolean, runDay: Long, budget: RunBudget) {
         val cookies = AccountRegistry.cookies(this, ref)
         if (cookies.isNullOrEmpty()) {
             finish(
@@ -266,13 +339,19 @@ class CheckInService : Service() {
             platform = ref.platform,
             cookies = cookies,
             options = options,
+            transport = Platforms.budgetTransport(this, budget),
             onStage = { stage ->
+                // 阶段回调是每次网络往返之后的天然检查点：被冻结后恢复，
+                // 这里会立刻发现「已经很久没进展了」，不至于继续傻等。
+                budget.check("${ref.platform.label} $stage")
+                RunLock.heartbeat()
                 AccountRegistry.setLastResult(this, ref, stage)
                 RunState.stage(ref, stage)
                 Notifications.updateService(this, label, stage)
                 AppLog.info(this, "stage", "阶段=$stage 账号=$label")
             },
         )
+        budget.check("${ref.platform.label} 完成")
         applyPlatformResult(ref, result, force, runDay, label)
     }
 
@@ -328,7 +407,7 @@ class CheckInService : Service() {
 
     /* ------------------------------------------------------------------ 小黑盒 */
 
-    private suspend fun executeHeybox(ref: AccountRef, force: Boolean, runDay: Long) {
+    private suspend fun executeHeybox(ref: AccountRef, force: Boolean, runDay: Long, budget: RunBudget) {
         val slot = ref.slot
         val store = SessionStore(this, slot)
         // 官方 App 在同一台手机上登录时，用它的真实 device_id 和数美原生令牌。
@@ -360,18 +439,27 @@ class CheckInService : Service() {
                 "shader=${activeConfig.app.shaderVersion}（服务端拉取=${fetchedShader ?: "失败"}）",
         )
         val runner = TaskRunner(
-            // 日志层放在重试内层：每次尝试（含重试）都能在日志里看到一行
-            client = HeyboxClient(activeConfig, RetryingTransport(LoggingTransport(this))),
+            // 预算层在最内层：每个请求（含重试）都过它，卡死能被第一时间发现。
+            // 日志层包在预算层外，日志层放在重试内层：每次尝试（含重试）都能在日志里看到一行
+            client = HeyboxClient(
+                activeConfig,
+                RetryingTransport(BudgetTransport(budget, LoggingTransport(this))),
+            ),
             account = activeConfig.session.heyboxId,
             onStage = { stage ->
                 val text = stageText(stage)
                 store.setLastStage(text)
                 RunState.stage(ref, text)
                 Notifications.updateService(this, label, text)
+                RunLock.heartbeat()
                 AppLog.info(this, "stage", "阶段=$text 账号=$label")
             },
-            onLog = { text -> AppLog.info(this, "task", "$text 账号=$label") },
+            onLog = { text ->
+                RunLock.heartbeat()
+                AppLog.info(this, "task", "$text 账号=$label")
+            },
             enabledShares = store.enabledShares(),
+            budget = budget,
         )
 
         try {
@@ -411,6 +499,10 @@ class CheckInService : Service() {
             finish(ref, true, text, runDay = runDay)
         } catch (e: CancellationException) {
             // 服务被系统回收 / 主动停止：把取消继续往上抛，不要报成签到失败。
+            throw e
+        } catch (e: RunTimeoutException) {
+            // 超时要交给上层统一处理：那边会先回头查一次真实状态，
+            // 确认服务端到底签上没有，再决定记成功还是记失败。
             throw e
         } catch (e: SessionExpiredException) {
             val failure = classifyFailure(e)
@@ -625,6 +717,19 @@ class CheckInService : Service() {
         const val EXTRA_FORCE = "force"
         private const val SERVICE_ID = 10
         private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
+
+        /**
+         * 多久没有任何进展就判定这次执行卡死了。
+         *
+         * 判据是「空闲」而不是总时长：一次正常执行最坏要六分钟左右
+         * （签到轮询约 160 秒 + 三个分享的结算轮询），和「被冻结了五分钟」
+         * 在总时长上根本分不开。
+         *
+         * 能分开的是空闲：正常流程里两次请求之间最多几十秒（B 站的「等待经验结算」
+         * 约 40 秒最久），被冻结则是几分钟后、几小时后、甚至第二天才动。
+         * 3 分钟留足了正常流程的余量，又比冻结常见的时长短得多。
+         */
+        private const val IDLE_LIMIT_MS = 3 * 60_000L
 
         fun start(context: Context, ref: AccountRef, force: Boolean = false) {
             val intent = Intent(context, CheckInService::class.java)

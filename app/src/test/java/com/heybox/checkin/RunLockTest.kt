@@ -6,6 +6,7 @@ import com.heybox.checkin.work.RunLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,6 +15,9 @@ import org.junit.Test
  * 执行锁与等待队列：所有账号串行执行，后来者排队而不是随机推迟。
  *
  * RunLock 是进程级 object，测试之间会残留状态，每个用例后都要清干净。
+ *
+ * 租约那部分针对的是「持有者被系统冻结、永远不释放」的场景：
+ * 锁必须能被抢占，而且原持有者恢复后不能把新持有者的锁误清掉。
  */
 class RunLockTest {
 
@@ -21,10 +25,17 @@ class RunLockTest {
     private val heybox1 = AccountRef.heybox(1)
     private val bilibili0 = AccountRef(Platform.BILIBILI, 0)
 
+    /** 假时钟：手动往前拨，模拟进程被冻结。 */
+    private var now = 1_000_000L
+
     @After
     fun cleanUp() {
-        RunLock.release()
-        RunLock.clearQueue()
+        RunLock.useClock { now }
+        now = 1_000_000L
+    }
+
+    private fun useFakeClock() {
+        RunLock.useClock { now }
     }
 
     @Test
@@ -95,5 +106,110 @@ class RunLockTest {
 
         assertEquals(0, RunLock.waitingCount())
         assertNull(RunLock.pollNext())
+    }
+
+    /* ------------------------------------------------------ 租约 */
+
+    @Test
+    fun `拿到锁会返回一个令牌`() {
+        val lease = RunLock.acquire(heybox0)
+        assertNotNull(lease)
+    }
+
+    @Test
+    fun `拿着令牌才能释放`() {
+        val lease = RunLock.acquire(heybox0)
+        assertNotNull(lease)
+        assertTrue(RunLock.release(lease))
+        assertFalse(RunLock.isBusy())
+    }
+
+    @Test
+    fun `租约过期后不再算忙`() {
+        useFakeClock()
+        RunLock.acquire(heybox0)
+        assertTrue(RunLock.isBusy())
+        // 进程被冻结，租约没人续
+        now += RunLock.LEASE_MS + 1
+        assertFalse(RunLock.isBusy())
+    }
+
+    @Test
+    fun `租约过期后可以被抢占`() {
+        useFakeClock()
+        RunLock.acquire(heybox0)
+        now += RunLock.LEASE_MS + 1
+        // 卡死的持有者挡着路时，别的账号要能接管
+        assertTrue(RunLock.tryAcquire(heybox1))
+        assertTrue(RunLock.isBusy(heybox1))
+    }
+
+    @Test
+    fun `心跳能让租约续命`() {
+        useFakeClock()
+        RunLock.acquire(heybox0)
+        now += RunLock.LEASE_MS - 1_000L
+        RunLock.heartbeat()
+        now += 2_000L
+        // 续过租约，还差一点点才到期，所以仍然算忙
+        assertTrue(RunLock.isBusy())
+    }
+
+    @Test
+    fun `租约没过期时抢不走`() {
+        useFakeClock()
+        RunLock.acquire(heybox0)
+        now += RunLock.LEASE_MS - 1
+        assertFalse(RunLock.tryAcquire(heybox1))
+    }
+
+    @Test
+    fun `原持有者恢复后不能清掉新持有者的锁`() {
+        useFakeClock()
+        val stale = RunLock.acquire(heybox0)
+        assertNotNull(stale)
+        // 冻结 → 租约过期 → 别人接管
+        now += RunLock.LEASE_MS + 1
+        val fresh = RunLock.acquire(heybox1)
+        assertNotNull(fresh)
+        // 原持有者这时才恢复并走 finally：它的令牌已经过期，不能动新持有者的锁
+        assertFalse(RunLock.release(stale))
+        assertTrue(RunLock.isBusy(heybox1))
+    }
+
+    @Test
+    fun `租约过期后原令牌释放无效但新令牌有效`() {
+        useFakeClock()
+        val stale = RunLock.acquire(heybox0)
+        now += RunLock.LEASE_MS + 1
+        val fresh = RunLock.acquire(heybox1)
+        assertFalse(RunLock.release(stale))
+        assertTrue(RunLock.release(fresh))
+        assertFalse(RunLock.isBusy())
+    }
+
+    @Test
+    fun `有持有者但租约已过期时仍有持有者`() {
+        useFakeClock()
+        RunLock.acquire(heybox0)
+        assertTrue(RunLock.hasHolder())
+        now += RunLock.LEASE_MS + 1
+        // 持有者还在（只是卡死了），但不算忙
+        assertTrue(RunLock.hasHolder())
+        assertFalse(RunLock.isBusy())
+        assertEquals(0L, RunLock.leaseRemainingMs())
+    }
+
+    @Test
+    fun `没人持有时剩余租约为零`() {
+        assertEquals(0L, RunLock.leaseRemainingMs())
+        assertFalse(RunLock.hasHolder())
+    }
+
+    @Test
+    fun `释放空令牌不报错也不动状态`() {
+        RunLock.acquire(heybox0)
+        assertFalse(RunLock.release(null))
+        assertTrue(RunLock.isBusy())
     }
 }

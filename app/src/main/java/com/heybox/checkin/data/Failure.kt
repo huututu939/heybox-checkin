@@ -3,6 +3,7 @@ package com.heybox.checkin.data
 import com.heybox.checkin.core.DeviceTokenInvalidException
 import com.heybox.checkin.core.HeyboxApiException
 import com.heybox.checkin.core.HeyboxHttpException
+import com.heybox.checkin.core.RunTimeoutException
 import com.heybox.checkin.core.SessionExpiredException
 import java.io.IOException
 import java.net.ConnectException
@@ -35,6 +36,14 @@ enum class FailureKind(val key: String, val label: String) {
 
     /** 请求发出去了，但没核对到账：状态不明，稍后复查。 */
     VERIFY("verify", "核对"),
+
+    /**
+     * 执行被系统挂起后超时了：不是网络问题，是进程在后台被冻结。
+     *
+     * 单独一类是因为它值得单独提醒用户——这类问题重试常常能成，
+     * 但如果一直出现，多半是系统后台管控没放行，光重试不够。
+     */
+    STALLED("stalled", "卡住"),
 
     OTHER("other", "其它");
 
@@ -92,6 +101,12 @@ fun classifyFailure(error: Throwable): Failure = when (error) {
         else -> Failure(FailureKind.SERVER, "HTTP ${error.status}", "稍后会自动重试")
     }
 
+    // 被系统挂起后超时：单独一类，提醒用户去放开后台管控。
+    is RunTimeoutException -> Failure(
+        FailureKind.STALLED,
+        error.message ?: "执行超时",
+        "手机在后台限制了这个 App；可在系统设置里允许它后台运行或自启动",
+    )
     is IllegalStateException -> {
         val text = error.message ?: ""
         if (text.contains("未确认") || text.contains("未结算") || text.contains("状态")) {

@@ -5,6 +5,8 @@ import com.heybox.checkin.core.DeviceInfo
 import com.heybox.checkin.core.HeyboxClient
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.core.PreparedRequest
+import com.heybox.checkin.core.RunBudget
+import com.heybox.checkin.core.RunTimeoutException
 import com.heybox.checkin.core.SessionExpiredException
 import com.heybox.checkin.core.SessionInfo
 import com.heybox.checkin.core.TaskParser
@@ -147,6 +149,70 @@ class TaskRunnerTest {
 
     private fun runner(api: FakeApi, shares: Set<String> = TaskParser.SHARE_IDS.toSet()) =
         TaskRunner(client(api), account, enabledShares = shares, pause = {})
+
+    /**
+     * 预算超时的用例：把墙钟往前拨，模拟进程被系统挂起后恢复。
+     *
+     * @param freezeAfterUrl 命中这个接口后就把墙钟拨过去（冻结发生在请求发出之后）。
+     */
+    private fun frozenRunner(
+        api: FakeApi,
+        freezeAfterUrl: String,
+        freezeMs: Long = 60 * 60_000L,
+        idleLimitMs: Long = 3 * 60_000L,
+    ): Pair<TaskRunner, () -> Long> {
+        var now = 1_000_000L
+        val clock = { now }
+        val freezing = object : Transport {
+            override fun execute(request: PreparedRequest): String {
+                val body = api.execute(request)
+                if (freezeAfterUrl in request.url) now += freezeMs
+                return body
+            }
+        }
+        val budget = RunBudget(idleLimitMs = idleLimitMs, now = clock)
+        val runner = TaskRunner(
+            client(freezing),
+            account,
+            enabledShares = TaskParser.SHARE_IDS.toSet(),
+            pause = {},
+            budget = budget,
+        )
+        return runner to clock
+    }
+
+    @Test
+    fun `预算超时时中止执行并抛出超时异常`() {
+        val api = FakeApi()
+        val (runner, _) = frozenRunner(api, freezeAfterUrl = "/task/list_v2/")
+        val error = assertThrows(RunTimeoutException::class.java) {
+            runBlocking { runner.runDaily() }
+        }
+        // 超时发生在第一次状态轮询之后
+        assertTrue(error.step.contains("签到") || error.step.contains("分享"))
+    }
+
+    @Test
+    fun `预算够用时正常跑完`() {
+        val api = FakeApi()
+        val (runner, _) = frozenRunner(api, freezeAfterUrl = "/never-hit-url", freezeMs = 1_000L)
+        val report = runBlocking { runner.runDaily() }
+        assertEquals(1, api.signCalls)
+        assertEquals(9, api.reportCalls)
+        assertTrue(report.snapshot.tasks.all { it.state == "finish" })
+    }
+
+    @Test
+    fun `被冻结很久后中止而不是继续傻等`() {
+        val api = FakeApi()
+        // 冻结一整天
+        val (runner, _) = frozenRunner(api, freezeAfterUrl = "/task/list_v2/", freezeMs = 24 * 3600_000L)
+        assertThrows(RunTimeoutException::class.java) {
+            runBlocking { runner.runDaily() }
+        }
+        // 关键：不能把三个分享都跑完——一冻结就该退出
+        assertTrue(api.reportCalls < 9)
+    }
 
     @Test
     fun `已签到且分享全关时只做核对`() {

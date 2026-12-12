@@ -2,6 +2,7 @@ package com.heybox.checkin
 
 import com.heybox.checkin.core.HeyboxApiException
 import com.heybox.checkin.core.HeyboxHttpException
+import com.heybox.checkin.core.RunTimeoutException
 import com.heybox.checkin.core.SessionExpiredException
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.classifyFailure
@@ -70,5 +71,18 @@ class FailureTest {
         assertEquals(FailureKind.NETWORK, FailureKind.from("network"))
         assertEquals(FailureKind.OTHER, FailureKind.from(null))
         assertEquals(FailureKind.OTHER, FailureKind.from("不存在的分类"))
+    }
+
+    @Test
+    fun `执行超时算卡住，提示去放开后台限制`() {
+        val failure = classifyFailure(RunTimeoutException("分享帖子", 600_000L, 180_000L))
+        assertEquals(FailureKind.STALLED, failure.kind)
+        assertTrue(failure.message.contains("分享帖子"))
+        assertTrue(failure.hint.contains("后台"))
+    }
+
+    @Test
+    fun `卡住分类能被反解出来`() {
+        assertEquals(FailureKind.STALLED, FailureKind.from("stalled"))
     }
 }

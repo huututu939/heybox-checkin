@@ -1,7 +1,10 @@
 package com.heybox.checkin.core.platform
 
+import com.heybox.checkin.core.BudgetTransport
 import com.heybox.checkin.core.LoggingTransport
 import com.heybox.checkin.core.RetryingTransport
+import com.heybox.checkin.core.RunBudget
+import com.heybox.checkin.core.RunTimeoutException
 import com.heybox.checkin.core.Transport
 import com.heybox.checkin.core.platform.bilibili.BilibiliClient
 import com.heybox.checkin.core.platform.kuro.KuroClient
@@ -35,8 +38,7 @@ internal object Platforms {
         options: PlatformOptions,
         onStage: (String) -> Unit = {},
         transport: Transport = transport(context),
-    ): PlatformRunResult {
-        val http = PlatformHttp(transport, userAgent = webViewUserAgent(context))
+    ): PlatformRunResult {        val http = PlatformHttp(transport, userAgent = webViewUserAgent(context))
         // 只记 Cookie 的名字，不记值：排查「凭据缺了哪个」够用，也不会把会话写进日志
         AppLog.info(
             context,
@@ -72,6 +74,10 @@ internal object Platforms {
                     FailureKind.OTHER,
                 )
             }
+        } catch (e: RunTimeoutException) {
+            // 执行超时不在这里兜底：上层要回头查一次真实状态再决定记成功还是失败，
+            // 吞成普通失败会让「其实已经签到了」变成一条假失败记录。
+            throw e
         } catch (e: Exception) {
             // 平台偶尔会回一整页 HTML（风控/403），记录里只要一句人话
             val message = e.message
@@ -94,6 +100,15 @@ internal object Platforms {
     /** 日志层放在重试内层：每次尝试都能在日志里看到一行。 */
     fun transport(context: Context): Transport =
         RetryingTransport(LoggingTransport(context, tag = "platform"))
+
+    /**
+     * 带预算的传输链：日志层在重试内层，预算层在最内层。
+     *
+     * 预算层放最内层是有意的——每次尝试（包括重试）都要过它，
+     * 卡死的请求恢复后第一个被发现。
+     */
+    fun budgetTransport(context: Context, budget: RunBudget): Transport =
+        RetryingTransport(BudgetTransport(budget, LoggingTransport(context, tag = "platform")))
 
     /**
      * 登录页 WebView 用的默认 UA。
