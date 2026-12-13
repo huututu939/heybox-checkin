@@ -31,6 +31,7 @@ import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.AppLog
+import com.heybox.checkin.data.AutoUpdate
 import com.heybox.checkin.data.HistoryBackup
 import com.heybox.checkin.data.InboxFeed
 import com.heybox.checkin.data.InboxMessage
@@ -156,6 +157,8 @@ internal fun HomeScreen(
     // 分享开关是按小黑盒账号（槽位）存的：详情页要读对应槽位，不能都读 0 号槽
     var sharesRevision by remember { mutableStateOf(0) }
     var update by remember { mutableStateOf(previewUpdate) }
+    // 已知的新版本。弹窗点「稍后」后仍留着：切到 Wi-Fi 或重新回到 App 时自动预下载。
+    var pendingUpdate by remember { mutableStateOf(previewUpdate) }
     var showPermissionHelp by remember { mutableStateOf(false) }
     var inbox by remember {
         mutableStateOf(previewInbox ?: InboxFeed.decodeCache(store.inboxCache()))
@@ -234,22 +237,32 @@ internal fun HomeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(resumeTick) {
         if (previewHistory != null || previewUpdate != null) return@LaunchedEffect
-        if (!UpdateCheck.shouldAutoCheck(
+        if (UpdateCheck.shouldAutoCheck(
                 lastCheckedAt = store.updateCheckedAt(),
                 lastOk = store.updateCheckOk(),
                 checkedVersion = store.updateCheckedVersion(),
                 currentVersion = com.heybox.checkin.BuildConfig.VERSION_CODE,
             )
         ) {
-            return@LaunchedEffect
+            val result = UpdateCheck.latest()
+            store.markUpdateChecked(com.heybox.checkin.BuildConfig.VERSION_CODE, ok = result.isSuccess)
+            result.onSuccess { info ->
+                val skipped = info.tag == store.skippedVersion()
+                if (!skipped && UpdateCheck.isNewer(info.tag, com.heybox.checkin.BuildConfig.VERSION_NAME)) {
+                    pendingUpdate = info
+                    update = info
+                } else {
+                    // 已经是最新 / 用户跳过了这个版本：不再留着预下载
+                    pendingUpdate = null
+                }
+            }
         }
-        val result = UpdateCheck.latest()
-        store.markUpdateChecked(com.heybox.checkin.BuildConfig.VERSION_CODE, ok = result.isSuccess)
-        result.onSuccess { info ->
-            val skipped = info.tag == store.skippedVersion()
-            if (!skipped && UpdateCheck.isNewer(info.tag, com.heybox.checkin.BuildConfig.VERSION_NAME)) update = info
+        // 已知的新版本就补下：回到 App、刚连上 Wi-Fi 都走这里。重复调用是安全的，
+        // 移动网络下 start 会直接跳过，等用户在弹窗里主动点。
+        pendingUpdate?.let { info ->
+            withContext(Dispatchers.IO) { AutoUpdate.start(context, info) }
         }
     }
     LaunchedEffect(Unit) {
@@ -303,7 +316,11 @@ internal fun HomeScreen(
         UpdateDialog(
             info = info,
             onDismiss = { update = null },
-            onSkip = { store.skipVersion(info.tag) },
+            onSkip = {
+                store.skipVersion(info.tag)
+                pendingUpdate = null
+                AutoUpdate.cancel(info.tag)
+            },
             resumeTick = resumeTick,
         )
     }

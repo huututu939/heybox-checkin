@@ -13,6 +13,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -84,7 +85,10 @@ object ApkInstaller {
                 }
             }
             val (sha, file) = result.getOrNull() ?: run {
-                lastError = result.exceptionOrNull() ?: lastError
+                val error = result.exceptionOrNull()
+                // 用户跳过这个版本 / 任务被取消：别当成本条线路失败继续试下一条
+                if (error is CancellationException) throw error
+                lastError = error ?: lastError
                 continue
             }
             rememberSha(context, tag, sha)

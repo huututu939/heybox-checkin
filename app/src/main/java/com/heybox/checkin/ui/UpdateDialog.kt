@@ -16,10 +16,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,11 +30,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.data.ApkInstaller
+import com.heybox.checkin.data.AutoUpdate
 import com.heybox.checkin.data.UpdateInfo
-import com.heybox.checkin.data.UpdateSources
 import com.heybox.checkin.ui.theme.Ink
 import java.io.File
-import kotlinx.coroutines.launch
 
 /** 更新弹窗的状态机：下载、等授权、失败各有各的按钮。 */
 private sealed interface UpdateStage {
@@ -61,16 +60,25 @@ internal fun UpdateDialog(
     resumeTick: Int = 0,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    // Wi-Fi 下可能在检查完就已经在后台下了：弹窗直接接上它的进度，不再单独下一份
+    val auto by AutoUpdate.state.collectAsState()
     // 之前下过同一个版本就直接当成已下载：系统重建过 App 也不用重下
     val cached = remember(info.tag) { ApkInstaller.cachedApk(context, info.tag) }
     var stage by remember(info.tag) {
-        mutableStateOf<UpdateStage>(cached?.let { UpdateStage.Downloaded(it) } ?: UpdateStage.Ready)
+        mutableStateOf<UpdateStage>(
+            when {
+                cached != null -> UpdateStage.Downloaded(cached)
+                auto.tag == info.tag && auto.phase == AutoUpdate.Phase.DOWNLOADING ->
+                    UpdateStage.Downloading
+                auto.tag == info.tag && auto.phase == AutoUpdate.Phase.FAILED ->
+                    UpdateStage.Failed(auto.error ?: "下载失败")
+                else -> UpdateStage.Ready
+            },
+        )
     }
-    var progress by remember { mutableStateOf<Float?>(null) }
-    // 当前走的线路（直连或某个镜像的域名），探测完才会有值
-    var source by remember { mutableStateOf<String?>(null) }
     val cellular = remember { onCellular(context) }
+    // 用户自己点了「应用内更新」：下完直接拉起安装器；自动预下载完成的则只提示「已下好」
+    var installWhenReady by remember(info.tag) { mutableStateOf(false) }
 
     fun install(file: File) {
         if (!ApkInstaller.canInstall(context)) {
@@ -91,26 +99,11 @@ internal fun UpdateDialog(
             onDismiss()
             return
         }
+        // 统一交给 AutoUpdate：它挂在进程级作用域上，切页/关弹窗都不会把下载掐断；
+        // force = 用户自己点的，移动网络下也照下
         stage = UpdateStage.Downloading
-        progress = 0f
-        source = null
-        scope.launch {
-            runCatching {
-                ApkInstaller.download(
-                    context = context,
-                    tag = info.tag,
-                    apkUrl = url,
-                    shaUrl = info.shaUrl,
-                    onSource = { line -> scope.launch { source = UpdateSources.label(line) } },
-                    onProgress = { p -> scope.launch { progress = p } },
-                )
-            }
-                .onSuccess { file ->
-                    stage = UpdateStage.Downloaded(file)
-                    install(file)
-                }
-                .onFailure { stage = UpdateStage.Failed(describe(it)) }
-        }
+        installWhenReady = true
+        AutoUpdate.start(context, info, force = true)
     }
 
     /** 点「应用内更新」：先确认能装，再决定要不要下载。 */
@@ -135,6 +128,36 @@ internal fun UpdateDialog(
         if (!ApkInstaller.canInstall(context)) return@LaunchedEffect
         val file = waiting.file
         if (file != null && file.exists()) install(file) else start()
+    }
+
+    // 自动预下载的状态同步到弹窗。等授权的提示优先：这时下载在后台照跑，别把它顶掉。
+    LaunchedEffect(auto.tag, auto.phase) {
+        if (auto.tag != info.tag) return@LaunchedEffect
+        when (auto.phase) {
+            AutoUpdate.Phase.DOWNLOADING ->
+                if (stage is UpdateStage.Ready || stage is UpdateStage.Failed) {
+                    stage = UpdateStage.Downloading
+                }
+            AutoUpdate.Phase.DONE -> {
+                val file = ApkInstaller.cachedApk(context, info.tag)
+                if (file == null) {
+                    // 缓存被清掉 / 哈希对不上：别停在「下载中」，给用户一个重试入口
+                    stage = UpdateStage.Failed("安装包已失效，请重试")
+                    return@LaunchedEffect
+                }
+                if (installWhenReady) {
+                    installWhenReady = false
+                    install(file)
+                } else {
+                    stage = UpdateStage.Downloaded(file)
+                }
+            }
+            AutoUpdate.Phase.FAILED ->
+                if (stage is UpdateStage.Downloading || stage is UpdateStage.Ready) {
+                    stage = UpdateStage.Failed(auto.error ?: "下载失败")
+                }
+            AutoUpdate.Phase.IDLE -> Unit
+        }
     }
 
     GlassDialog(onDismissRequest = onDismiss) {
@@ -205,13 +228,13 @@ internal fun UpdateDialog(
                 DialogBody("可以直接在应用内下载安装，覆盖后登录态和历史都还在。")
                 if (cellular) {
                     Spacer(Modifier.height(6.dp))
-                    DialogBody("现在用的是移动网络，建议连 WiFi 再下。", color = Ink.accent)
+                    DialogBody("现在用的是移动网络，建议连 WiFi 再下；连上后回到 App 会自动在后台下载。", color = Ink.accent)
                 }
             }
 
             UpdateStage.Downloading -> {
-                val p = progress
-                val line = source
+                val p = auto.progress
+                val line = auto.source
                 DialogBody(
                     when {
                         line == null -> "正在选择最快线路…"

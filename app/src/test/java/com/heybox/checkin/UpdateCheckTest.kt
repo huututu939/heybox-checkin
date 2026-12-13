@@ -253,14 +253,19 @@ class UpdateCheckTest {
     }
 
     @Test
-    fun `十二小时内不重复查`() {
+    fun `六小时内不重复查`() {
         assertFalse(UpdateCheck.shouldAutoCheck(now - 60_000L, now = now))
-        assertFalse(UpdateCheck.shouldAutoCheck(now - 11 * 3600_000L, now = now))
+        assertFalse(UpdateCheck.shouldAutoCheck(now - 5 * 3600_000L - 59 * 60_000L, now = now))
     }
 
     @Test
-    fun `超过十二小时再查`() {
-        assertTrue(UpdateCheck.shouldAutoCheck(now - 13 * 3600_000L, now = now))
+    fun `满六小时再查`() {
+        assertTrue(UpdateCheck.shouldAutoCheck(now - 6 * 3600_000L, now = now))
+    }
+
+    @Test
+    fun `超过六小时再查`() {
+        assertTrue(UpdateCheck.shouldAutoCheck(now - 7 * 3600_000L, now = now))
     }
 
     @Test
@@ -275,7 +280,7 @@ class UpdateCheckTest {
     }
 
     @Test
-    fun `装了新版本立刻检查，不受十二小时节流`() {
+    fun `装了新版本立刻检查，不受六小时节流`() {
         // 覆盖安装后 prefs 里的时间戳还是上一个包的：不能拿它挡新版本
         assertTrue(
             UpdateCheck.shouldAutoCheck(
