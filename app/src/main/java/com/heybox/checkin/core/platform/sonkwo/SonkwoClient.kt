@@ -51,24 +51,34 @@ internal class SonkwoClient(private val http: PlatformHttp) {
     ): PlatformRunResult {
         var jar = cookies
         var refreshed: Map<String, String>? = null
-        if (jar["access_token"].isNullOrBlank()) return sessionExpired()
+        if (jar["access_token"].isNullOrBlank()) return sessionExpired(null)
 
         // 刷新过就尽量把新凭据带回去，哪怕这次签到失败，下次也不用再拿旧 refresh_token 试
         fun fail(message: String, kind: FailureKind = FailureKind.OTHER) =
             PlatformRunResult.failure(message, kind).copy(refreshedCookies = refreshed)
 
+        fun expired() = sessionExpired(refreshed)
+
         onStage("正在检查杉果签到状态…")
+        // 网页端把过期时间写进 Cookie（绝对毫秒）。快到期就先换，
+        // 省掉一次注定 401 的请求，也不依赖服务端用哪种错误码表示过期。
+        if (accessExpiring(jar)) {
+            refresh(jar)?.let {
+                jar = it
+                refreshed = it
+            }
+        }
         val before = try {
             clockInfo(jar)
         } catch (e: SessionExpired) {
             // 网页端的 access_token 会过期，先拿 refresh_token 换一张再试；
             // 换不了才让用户重新登录。
-            jar = refresh(jar) ?: return sessionExpired()
+            jar = refresh(jar) ?: return expired()
             refreshed = jar
             try {
                 clockInfo(jar)
             } catch (e2: SessionExpired) {
-                return sessionExpired()
+                return expired()
             } catch (e2: IOException) {
                 return fail("检查签到状态失败：${e2.message}", FailureKind.NETWORK)
             } catch (e2: Exception) {
@@ -104,7 +114,7 @@ internal class SonkwoClient(private val http: PlatformHttp) {
         } catch (e: SessionExpired) {
             val next = refresh(jar)
             if (next == null) {
-                return sessionExpired()
+                return expired()
             }
             jar = next
             refreshed = next
@@ -119,7 +129,7 @@ internal class SonkwoClient(private val http: PlatformHttp) {
                     refreshedCookies = refreshed,
                 )
             } catch (e2: SessionExpired) {
-                return sessionExpired()
+                return expired()
             } catch (e2: IOException) {
                 return fail("签到失败：${e2.message}", FailureKind.NETWORK)
             } catch (e2: Exception) {
@@ -141,6 +151,18 @@ internal class SonkwoClient(private val http: PlatformHttp) {
             },
             refreshedCookies = refreshed,
         )
+    }
+
+    /**
+     * access_token 是否已经到期或马上到期。
+     *
+     * Cookie 里的 `access_token_expires_in` 是网页端写的绝对毫秒时间戳；
+     * 只认这个量级，存的是秒数或纯时长时不猜，等 401 之后再走刷新。
+     */
+    private fun accessExpiring(cookies: Map<String, String>): Boolean {
+        val at = cookies["access_token_expires_in"]?.toLongOrNull() ?: return false
+        if (at < 1_000_000_000_000L) return false
+        return at - System.currentTimeMillis() <= 5 * 60_000L
     }
 
     /** 今天的签到记录：网页端也是先读 lastClockInAt 再决定要不要提交。 */
@@ -224,20 +246,27 @@ internal class SonkwoClient(private val http: PlatformHttp) {
     /**
      * 用 refresh_token 换新的 access_token。
      *
-     * 换不到就返回 null，由调用方按「登录过期」处理；不把失败原因写死在客户端里，
-     * 界面才知道该让用户重新登录。
+     * 请求体和网页端保持一致：字段名是驼峰的 `refreshToken`。发 `refresh_token`
+     * 服务端会当成没带令牌，回 400 + `{"errorCode":401,"errorMsg":"未登录"}`——
+     * 表现就是每天第一次自动执行都「掉登录」，要用户重新登录。
+     *
+     * 换不到就返回 null，由调用方按「登录过期」处理。
      */
     private fun refresh(cookies: Map<String, String>): Map<String, String>? {
         val refreshToken = cookies["refresh_token"]?.takeIf { it.isNotBlank() } ?: return null
-        val body = """{"refresh_token":${JSONObject.quote(refreshToken)}}"""
+        val body = """{"refreshToken":${JSONObject.quote(refreshToken)}}"""
         val json = try {
             JSONObject(
                 http.postJson(
                     REFRESH_URL,
                     body = body,
+                    cookies = cookies,
                     headers = mapOf(
                         "Accept" to ACCEPT,
                         "User-Agent" to UA,
+                        "Origin" to "https://www.sonkwo.cn",
+                        "Referer" to "https://www.sonkwo.cn/points",
+                        "X-STAGING-REGION" to "cn",
                     ),
                 ),
             )
@@ -249,8 +278,15 @@ internal class SonkwoClient(private val http: PlatformHttp) {
         if (token.isBlank()) return null
         val next = cookies.toMutableMap()
         next["access_token"] = token
+        // 响应是驼峰（网页端拿到后才转成下划线存 Cookie），两种都认
         data.optString("refreshToken").takeIf { it.isNotBlank() }?.let { next["refresh_token"] = it }
         data.optString("refresh_token").takeIf { it.isNotBlank() }?.let { next["refresh_token"] = it }
+        // 网页端把过期时间存成绝对毫秒：created_at + expires_in * 1000
+        val createdAt = data.optLong("createdAt", data.optLong("created_at", 0L))
+        val expiresIn = data.optLong("expiresIn", data.optLong("expires_in", 0L))
+        if (createdAt > 0L && expiresIn > 0L) {
+            next["access_token_expires_in"] = (createdAt + expiresIn * 1000L).toString()
+        }
         return next
     }
 
@@ -264,9 +300,15 @@ internal class SonkwoClient(private val http: PlatformHttp) {
         "X-STAGING-REGION" to "cn",
     )
 
-    private fun sessionExpired() = PlatformRunResult.failure(
+    /**
+     * 登录过期的统一结果。刷新过就把新凭据带回去——哪怕这次仍然失败，
+     * 下次也不用再拿已经被服务端换掉的旧 refresh_token 试。
+     */
+    private fun sessionExpired(
+        refreshed: Map<String, String>?,
+    ) = PlatformRunResult.failure(
         "登录已过期，请在杉果网页重新登录",
         FailureKind.SESSION,
         sessionExpired = true,
-    )
+    ).copy(refreshedCookies = refreshed)
 }

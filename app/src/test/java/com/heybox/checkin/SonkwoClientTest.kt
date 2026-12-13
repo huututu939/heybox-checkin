@@ -131,6 +131,121 @@ class SonkwoClientTest {
         assertEquals("rt-2", result.refreshedCookies?.get("refresh_token"))
         // 换完 token 之后提交签到用的是新凭据
         assertEquals("tok-2", bearer(fake.requests.first { it.url.endsWith("doClockIn") }))
+        // 请求体要和网页端一样用驼峰 refreshToken，发下划线服务端会回「未登录」
+        val refresh = fake.requests.first { it.url.endsWith("/auth/session/login/refresh") }
+        assertEquals("""{"refreshToken":"rt"}""", refresh.body)
+        // 网页端刷新时不带 Authorization：靠 body 里的 refresh token 认人
+        assertNull(bearer(refresh))
+    }
+
+    @Test
+    fun `刷新响应是驼峰时也能拿到新令牌与过期时间`() {
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString()
+        var infoCalls = 0
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") -> {
+                    infoCalls++
+                    if (infoCalls == 1) {
+                        throw HeyboxHttpException(401, """{"success":false,"errorCode":1000,"errorMsg":"未登录"}""")
+                    }
+                    """{"success":true,"data":{"lastClockInAt":"$today 09:00:00"}}"""
+                }
+                request.url.endsWith("/auth/session/login/refresh") ->
+                    """{"success":true,"data":{"token":"tok-2","refreshToken":"rt-2","createdAt":1000,"expiresIn":3600}}"""
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf(
+                "access_token" to "stale",
+                "refresh_token" to "rt",
+                "access_token_expires_in" to "1",
+            ),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("tok-2", result.refreshedCookies?.get("access_token"))
+        assertEquals("rt-2", result.refreshedCookies?.get("refresh_token"))
+        assertEquals(
+            (1000L + 3600L * 1000L).toString(),
+            result.refreshedCookies?.get("access_token_expires_in"),
+        )
+    }
+
+    @Test
+    fun `令牌快过期时先换再查，不先打一次 401`() {
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString()
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") ->
+                    """{"success":true,"data":{"lastClockInAt":"$today 09:00:00"}}"""
+                request.url.endsWith("/auth/session/login/refresh") ->
+                    """{"success":true,"data":{"token":"tok-2","refreshToken":"rt-2"}}"""
+                else -> "{}"
+            }
+        }
+        // 已经过期：时钟接口一次 401 都不该出现
+        val expiredAt = System.currentTimeMillis() - 60_000L
+
+        val result = client(fake).runDaily(
+            mapOf(
+                "access_token" to "stale",
+                "refresh_token" to "rt",
+                "access_token_expires_in" to expiredAt.toString(),
+            ),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("tok-2", result.refreshedCookies?.get("access_token"))
+        assertEquals("tok-2", bearer(fake.requests.first { it.url.contains("clockInfo") }))
+        assertTrue(fake.requests.none { it.url.contains("clockInfo") && bearer(it) == "stale" })
+    }
+
+    @Test
+    fun `令牌还很新时不去刷新`() {
+        val today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")).toString()
+        val fake = Fake {
+            """{"success":true,"data":{"lastClockInAt":"$today 09:00:00"}}"""
+        }
+        val freshAt = System.currentTimeMillis() + 3600_000L
+
+        client(fake).runDaily(
+            mapOf(
+                "access_token" to "tok",
+                "refresh_token" to "rt",
+                "access_token_expires_in" to freshAt.toString(),
+            ),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(fake.requests.none { it.url.endsWith("/auth/session/login/refresh") })
+    }
+
+    @Test
+    fun `刷新成功但重试仍过期时也要把新凭据带回去`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") ->
+                    throw HeyboxHttpException(401, """{"success":false,"errorCode":1000,"errorMsg":"未登录"}""")
+                request.url.endsWith("/auth/session/login/refresh") ->
+                    """{"success":true,"data":{"token":"tok-2","refreshToken":"rt-2"}}"""
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("access_token" to "stale", "refresh_token" to "rt"),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(result.sessionExpired)
+        // 旧 refresh_token 可能已经被换掉，必须把新的落盘，下次才不会继续用旧的
+        assertEquals("tok-2", result.refreshedCookies?.get("access_token"))
+        assertEquals("rt-2", result.refreshedCookies?.get("refresh_token"))
     }
 
     @Test
