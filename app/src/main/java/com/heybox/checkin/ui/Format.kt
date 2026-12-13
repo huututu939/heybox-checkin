@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.heybox.checkin.data.NextKindText
 import com.heybox.checkin.data.RunRecord
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -42,6 +43,29 @@ internal fun startActivityKept(context: Context, intent: Intent): Boolean =
 
 internal fun formatTime(millis: Long): String =
     SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(millis))
+
+/**
+ * 排班时刻：同一天只写时分，跨天带上日期。
+ *
+ * 跨天多半是「今天的窗口已经过了，排到明天」，带上日期才不会让人以为今天还有一次。
+ * 规则与小组件的 `WidgetLogic.shortTime` 一致，两处不要各写一套。
+ */
+internal fun formatClock(millis: Long, now: Long): String {
+    val pattern = if (isSameLocalDay(millis, now)) "HH:mm" else "M/d HH:mm"
+    return SimpleDateFormat(pattern, Locale.CHINA).format(Date(millis))
+}
+
+/**
+ * 待执行的账号，卡片右侧写什么。
+ *
+ * @param nextAt 排定好的下次执行时刻；0 表示没排上（多半是精确闹钟权限被关了）。
+ */
+internal fun pendingTimeText(nextAt: Long, now: Long): String = when {
+    nextAt <= 0L -> "未排定"
+    // 该响没响：闹钟多半被系统清掉了。它紧接着会被补签，所以不说「已过期」让人空等。
+    NextKindText.isExpired(nextAt, now) -> "待补"
+    else -> formatClock(nextAt, now)
+}
 
 internal fun formatDay(millis: Long): String =
     SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date(millis))

@@ -173,6 +173,11 @@ internal fun HomeScreen(
     var dayTick by remember { mutableStateOf(dayKey(System.currentTimeMillis())) }
     // 一次执行结束后要让卡片状态重新算：RunState 落回 false 时 +1
     var dataTick by remember { mutableStateOf(0) }
+    // 走查用的待执行时刻：两小时后的整分。假账号没有真闹钟，卡片与顶部汇总共用这一个值，
+    // 免得两处各写一套显得对不上；晚上走查正好能看到跨天的「M/d HH:mm」。
+    val previewPendingAt = remember(previewHistory) {
+        (System.currentTimeMillis() / 60_000L + 120) * 60_000L
+    }
     // B 站经验是异步结算的：回到 App 时补一次账，别让当天记录一直停在「经验 +0」。
     // 半小时最多试一次，免得来回切 App 反复打接口。
     var lastExpSync by remember { mutableStateOf(0L) }
@@ -196,7 +201,7 @@ internal fun HomeScreen(
     // 每个账号今天的状态；平台差异在 [accountState] 里消化
     val states = remember(accounts, resumeTick, previewHistory, dataTick, runningRef, stage, dayTick) {
         if (previewHistory != null) {
-            previewStates(accounts)
+            previewStates(accounts, previewPendingAt)
         } else {
             accounts.associate { entry ->
                 entry.ref to if (entry.ref == runningRef) {
@@ -594,6 +599,9 @@ internal fun HomeScreen(
             paused = pausedNow,
             nextKind = next.second,
         )
+        // 上面可能刚重抽/补写了各账号的 next_trigger。卡片是在这个 effect 之前算的，
+        // 不递增就还显示修正前的旧时刻，得等下一次重组才刷新。
+        dataTick++
         Widgets.refresh(context)
     }
     LaunchedEffect(running) {
@@ -626,7 +634,23 @@ internal fun HomeScreen(
         val kind = states[it.ref]?.kind
         kind == AccountState.PENDING || kind == AccountState.FAILED
     }
+    // 只在待执行账号里找最近的一次：已完成的账号排的是明天，混进来反而误导。
+    // 失败的不算——它的卡片显示的是原因，右侧时刻会让人误以为是「下次重试」。
+    val soonestPending = remember(accounts, states, previewHistory) {
+        if (previewHistory != null) {
+            // 走查：假账号没有真闹钟，用卡片上那个假时刻，两处才不会打架
+            previewPendingAt
+        } else {
+            val now = System.currentTimeMillis()
+            accounts.mapNotNull { entry ->
+                if (states[entry.ref]?.kind != AccountState.PENDING) return@mapNotNull null
+                AccountRegistry.nextTrigger(context, entry.ref).takeIf { it > now }
+            }.minOrNull()
+        }
+    }
     val nextText = when {
+        pendingCount > 0 && soonestPending != null ->
+            "还有 $pendingCount 个待执行 · 最近 ${formatClock(soonestPending, System.currentTimeMillis())}"
         pendingCount > 0 -> "还有 $pendingCount 个待执行"
         accounts.isEmpty() -> "还没有账号"
         states.values.any { it.kind == AccountState.EXPIRED || it.kind == AccountState.NONE } ->
@@ -887,16 +911,13 @@ internal fun HomeScreen(
 }
 
 /**
- * 一个账号今天的状态，算成卡片上要显示的样子。
- *
- * 「今天跑没跑」从历史里查，不另外存一份状态：
- * 导入备份后两处数据源会短暂不一致，从历史派生就永远一致。
- */
-/**
  * 走查用：给假账号配好今天的状态，方便一眼看到完成 / 待执行 / 过期三种卡。
  * 只写在 preview 分支里，真实运行时不会走到。
  */
-private fun previewStates(accounts: List<AccountEntry>): Map<AccountRef, AccountCardState> =
+private fun previewStates(
+    accounts: List<AccountEntry>,
+    pendingAt: Long,
+): Map<AccountRef, AccountCardState> =
     accounts.associate { entry ->
         entry.ref to when {
             entry.expired -> AccountCardState(AccountState.EXPIRED, "登录已过期")
@@ -905,7 +926,11 @@ private fun previewStates(accounts: List<AccountEntry>): Map<AccountRef, Account
             entry.ref == AccountRef(Platform.BILIBILI, 0) ->
                 AccountCardState(AccountState.RUNNING, "正在观看视频…")
             entry.ref == AccountRef(Platform.HEYBOX, 1) ->
-                AccountCardState(AccountState.PENDING, "今天还没执行")
+                AccountCardState(
+                    AccountState.PENDING,
+                    "今天还没执行",
+                    formatClock(pendingAt, System.currentTimeMillis()),
+                )
             entry.ref == AccountRef(Platform.TIEBA, 0) ->
                 AccountCardState(AccountState.DONE, "签到 12 个吧", "08:40")
             entry.ref == AccountRef(Platform.NETEASE, 0) ->
@@ -942,6 +967,20 @@ internal fun earliestNext(context: Context, accounts: List<AccountEntry>): Pair<
         ?.let { (at, ref) -> at to AccountRegistry.nextKind(context, ref) }
         ?: (0L to com.heybox.checkin.data.NextKind.NONE)
 
+/**
+ * 一个账号今天的卡片状态。
+ *
+ * 「今天跑没跑」从历史里查，不另外存一份状态：导入备份后两处数据源会短暂不一致，
+ * 从历史派生就永远一致。
+ *
+ * 待执行时右侧要给出**具体几点会跑**：只写「今天还没执行」用户心里没底。
+ * 时刻来自 `nextTrigger`，就是闹钟实际排定的那一刻——所以和「设置 → 执行时段」
+ * 的窗口对得上，每个账号也各是各的随机点。
+ *
+ * 已知局限：`nextTrigger` 还在未来、但闹钟已经被 ROM 静默清掉时，这里仍会显示那个时刻。
+ * App 侧查不到 AlarmManager 里还有没有闹钟，只能靠「每次进 App 的 resumeTick 会逐账号 rearm」
+ * 兜着——只要你正在看这个时间，它大概率是真排着的。
+ */
 internal fun accountState(context: Context, entry: AccountEntry): AccountCardState {
     val ref = entry.ref
     if (entry.paused) {
@@ -953,24 +992,31 @@ internal fun accountState(context: Context, entry: AccountEntry): AccountCardSta
     if (!entry.hasCredentials) {
         return AccountCardState(AccountState.NONE, "还没有登录")
     }
-    val record = AccountRegistry.todayRecord(context, ref)
-        ?: return AccountCardState(AccountState.PENDING, "今天还没执行")
+    val now = System.currentTimeMillis()
+    val record = AccountRegistry.todayRecord(context, ref, now)
+        ?: return AccountCardState(
+            kind = AccountState.PENDING,
+            subtitle = "今天还没执行",
+            time = pendingTimeText(AccountRegistry.nextTrigger(context, ref), now),
+        )
     val summary = record.summary
+    // 卡片就在「今天」页，月日是冗余；用短格式也让已完成/待执行两列宽度对得上
+    val time = formatClock(record.at, now)
     return when {
         record.signed && record.error == null -> AccountCardState(
             kind = AccountState.DONE,
             subtitle = summary ?: "今天已完成",
-            time = formatTime(record.at),
+            time = time,
         )
         record.error != null -> AccountCardState(
             kind = AccountState.FAILED,
             subtitle = record.error,
-            time = formatTime(record.at),
+            time = time,
         )
         else -> AccountCardState(
             kind = AccountState.DONE,
             subtitle = summary ?: "今天已完成",
-            time = formatTime(record.at),
+            time = time,
         )
     }
 }
