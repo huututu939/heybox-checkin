@@ -1,7 +1,10 @@
 package com.heybox.checkin
 
+import com.heybox.checkin.data.NoteItem
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
+import com.heybox.checkin.data.decodeUpdateInfo
+import com.heybox.checkin.data.encode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -243,6 +246,30 @@ class UpdateCheckTest {
         val github = UpdateInfo(tag = "v1.15.5", url = "https://github.com/x", apkUrl = "https://github.com/a.apk")
         assertEquals(gitee, UpdateCheck.pickNewest(listOf(0 to gitee, 1 to github)))
         assertEquals(gitee, UpdateCheck.pickNewest(listOf(1 to github, 0 to gitee)))
+    }
+
+    @Test
+    fun `已知的新版本能存下来再原样读回`() {
+        // 进程被杀后靠这份缓存接着预下载 / 提示安装，字段一个都不能丢
+        val info = UpdateInfo(
+            tag = "v2.2.2",
+            url = "https://github.com/huututu939/heybox-checkin/releases/tag/v2.2.2",
+            apkUrl = "https://example.com/app-release.apk",
+            apkSize = 2_053_159L,
+            shaUrl = "https://example.com/app-release.apk.sha256",
+            notes = "摘要",
+            changes = listOf(NoteItem("新增", "WiFi 自动预下载"), NoteItem("修复", "杉果掉登录")),
+        )
+        assertEquals(info, decodeUpdateInfo(info.encode()))
+    }
+
+    @Test
+    fun `坏掉的更新缓存只当没有`() {
+        assertEquals(null, decodeUpdateInfo(null))
+        assertEquals(null, decodeUpdateInfo(""))
+        assertEquals(null, decodeUpdateInfo("not json"))
+        // 没有 tag 的记录没法判断版本，直接丢掉
+        assertEquals(null, decodeUpdateInfo("""{"url":"https://example.com"}"""))
     }
 
     private val now = 1_800_000_000_000L

@@ -44,6 +44,24 @@ internal class SonkwoClient(private val http: PlatformHttp) {
 
     private class ApiError(message: String) : Exception(message)
 
+    /**
+     * 刷新令牌的结果。
+     *
+     * 「网络问不到」和「服务端明确拒绝」必须分开：前者只是这一趟没成功，账号还是好的；
+     * 后者才是真的掉登录。混在一起的话，网络一抖就会把账号标成「登录已过期」，
+     * 用户明明没动过却被要求重新登录。
+     */
+    private sealed interface Refresh {
+        /** 换到了新凭据。 */
+        data class Ok(val cookies: Map<String, String>) : Refresh
+
+        /** 服务端明确拒绝：refresh_token 本身无效或过期。 */
+        data object Rejected : Refresh
+
+        /** 暂时问不到（网络或服务端故障），过一会儿还能再试。 */
+        data class Unreachable(val message: String, val kind: FailureKind) : Refresh
+    }
+
     fun runDaily(
         cookies: Map<String, String>,
         options: PlatformOptions,
@@ -59,13 +77,21 @@ internal class SonkwoClient(private val http: PlatformHttp) {
 
         fun expired() = sessionExpired(refreshed)
 
+        fun unreachable(refresh: Refresh.Unreachable) =
+            fail("刷新登录凭据失败：${refresh.message}", refresh.kind)
+
         onStage("正在检查杉果签到状态…")
         // 网页端把过期时间写进 Cookie（绝对毫秒）。快到期就先换，
         // 省掉一次注定 401 的请求，也不依赖服务端用哪种错误码表示过期。
         if (accessExpiring(jar)) {
-            refresh(jar)?.let {
-                jar = it
-                refreshed = it
+            when (val next = refresh(jar)) {
+                is Refresh.Ok -> {
+                    jar = next.cookies
+                    refreshed = next.cookies
+                }
+                // 主动刷新被拒：手里的 access_token 也许还没真过期，继续往下试
+                Refresh.Rejected -> Unit
+                is Refresh.Unreachable -> return unreachable(next)
             }
         }
         val before = try {
@@ -73,7 +99,11 @@ internal class SonkwoClient(private val http: PlatformHttp) {
         } catch (e: SessionExpired) {
             // 网页端的 access_token 会过期，先拿 refresh_token 换一张再试；
             // 换不了才让用户重新登录。
-            jar = refresh(jar) ?: return expired()
+            val next = refresh(jar)
+            if (next !is Refresh.Ok) {
+                return if (next is Refresh.Unreachable) unreachable(next) else expired()
+            }
+            jar = next.cookies
             refreshed = jar
             try {
                 clockInfo(jar)
@@ -113,11 +143,11 @@ internal class SonkwoClient(private val http: PlatformHttp) {
             )
         } catch (e: SessionExpired) {
             val next = refresh(jar)
-            if (next == null) {
-                return expired()
+            if (next !is Refresh.Ok) {
+                return if (next is Refresh.Unreachable) unreachable(next) else expired()
             }
-            jar = next
-            refreshed = next
+            jar = next.cookies
+            refreshed = next.cookies
             try {
                 doClockIn(jar)
             } catch (e2: AlreadyChecked) {
@@ -250,44 +280,61 @@ internal class SonkwoClient(private val http: PlatformHttp) {
      * 服务端会当成没带令牌，回 400 + `{"errorCode":401,"errorMsg":"未登录"}`——
      * 表现就是每天第一次自动执行都「掉登录」，要用户重新登录。
      *
-     * 换不到就返回 null，由调用方按「登录过期」处理。
+     * 只有服务端**明确拒绝**令牌时才返回 [Refresh.Rejected]；网络不通、5xx、返回的不是
+     * JSON 都算「暂时问不到」，交给调用方按网络/服务端失败重试，不能把账号标成过期。
      */
-    private fun refresh(cookies: Map<String, String>): Map<String, String>? {
-        val refreshToken = cookies["refresh_token"]?.takeIf { it.isNotBlank() } ?: return null
+    private fun refresh(cookies: Map<String, String>): Refresh {
+        val refreshToken = cookies["refresh_token"]?.takeIf { it.isNotBlank() }
+            ?: return Refresh.Rejected
         val body = """{"refreshToken":${JSONObject.quote(refreshToken)}}"""
-        val json = try {
-            JSONObject(
-                http.postJson(
-                    REFRESH_URL,
-                    body = body,
-                    cookies = cookies,
-                    headers = mapOf(
-                        "Accept" to ACCEPT,
-                        "User-Agent" to UA,
-                        "Origin" to "https://www.sonkwo.cn",
-                        "Referer" to "https://www.sonkwo.cn/points",
-                        "X-STAGING-REGION" to "cn",
-                    ),
+        val text = try {
+            http.postJson(
+                REFRESH_URL,
+                body = body,
+                cookies = cookies,
+                headers = mapOf(
+                    "Accept" to ACCEPT,
+                    "User-Agent" to UA,
+                    "Origin" to "https://www.sonkwo.cn",
+                    "Referer" to "https://www.sonkwo.cn/points",
+                    "X-STAGING-REGION" to "cn",
                 ),
             )
+        } catch (e: IOException) {
+            return Refresh.Unreachable(e.message ?: "网络不可用", FailureKind.NETWORK)
+        } catch (e: HeyboxHttpException) {
+            return when {
+                // 5xx 是服务端临时故障，429 是请求太快：都不是掉登录
+                e.status in 500..599 -> Refresh.Unreachable("HTTP ${e.status}", FailureKind.SERVER)
+                e.status == 429 -> Refresh.Unreachable("请求太频繁", FailureKind.RATE_LIMIT)
+                // 400/401 才是「这枚 refresh_token 换不了」
+                else -> Refresh.Rejected
+            }
         } catch (e: Exception) {
-            return null
+            return Refresh.Unreachable(e.message ?: "请求失败", FailureKind.SERVER)
         }
-        val data = json.optJSONObject("data") ?: return null
+        val json = runCatching { JSONObject(text) }.getOrElse {
+            // 风控/网关偶尔回一整页 HTML，不能据此判定登录过期
+            return Refresh.Unreachable("杉果返回了无法解析的内容", FailureKind.SERVER)
+        }
+        val data = json.optJSONObject("data") ?: return Refresh.Rejected
         val token = data.optString("token").ifBlank { data.optString("access_token") }
-        if (token.isBlank()) return null
+        if (token.isBlank()) return Refresh.Rejected
         val next = cookies.toMutableMap()
         next["access_token"] = token
         // 响应是驼峰（网页端拿到后才转成下划线存 Cookie），两种都认
         data.optString("refreshToken").takeIf { it.isNotBlank() }?.let { next["refresh_token"] = it }
         data.optString("refresh_token").takeIf { it.isNotBlank() }?.let { next["refresh_token"] = it }
-        // 网页端把过期时间存成绝对毫秒：created_at + expires_in * 1000
+        // 网页端把过期时间存成绝对毫秒：created_at + expires_in * 1000。
+        // 响应没给时间就把旧值删掉，免得已过期的旧戳让之后每次都白刷一遍。
         val createdAt = data.optLong("createdAt", data.optLong("created_at", 0L))
         val expiresIn = data.optLong("expiresIn", data.optLong("expires_in", 0L))
         if (createdAt > 0L && expiresIn > 0L) {
             next["access_token_expires_in"] = (createdAt + expiresIn * 1000L).toString()
+        } else {
+            next.remove("access_token_expires_in")
         }
-        return next
+        return Refresh.Ok(next)
     }
 
     private fun headers(cookies: Map<String, String>): Map<String, String> = mapOf(

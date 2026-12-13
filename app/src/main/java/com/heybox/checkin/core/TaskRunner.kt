@@ -42,6 +42,14 @@ class TaskRunner(
      * 不设预算的话这次执行会一直挂着，连带把其它账号也堵死。
      */
     private val budget: RunBudget? = null,
+    /**
+     * 判断「今天签没签」以哪个时刻为准，默认构造时。
+     *
+     * `signed_date` 是服务端的北京时间天号。23:58 排的任务在零点后才轮询到结果时，
+     * 服务端记的还是前一天，拿当前时间比会误判成「没签到」，
+     * 于是把已经签上的结果记成失败。调用方传本次任务的归属时刻。
+     */
+    private val dayAnchorMs: Long = System.currentTimeMillis(),
 ) {
 
     /**
@@ -66,7 +74,7 @@ class TaskRunner(
     suspend fun inspect(): Inspection = withContext(Dispatchers.IO) {
         val snapshot = TaskParser.snapshot(client.tasksResult(), account, enabledShares)
         val sign = TaskParser.signState(client.signStateResult())
-        Inspection(snapshot, TaskParser.signedToday(sign), sign)
+        Inspection(snapshot, TaskParser.signedToday(sign, dayAnchorMs), sign)
     }
 
     suspend fun runDaily(initial: Inspection? = null): RunReport = withContext(Dispatchers.IO) {
@@ -111,7 +119,7 @@ class TaskRunner(
                 val state = TaskParser.signState(client.signStateResult())
                 signReward = keepReward(signReward, state.totalCoin)
                 signExp = keepReward(signExp, state.exp)
-                if (TaskParser.signedToday(state)) {
+                if (TaskParser.signedToday(state, dayAnchorMs)) {
                     verified = true
                     verifiedState = state
                     break
@@ -248,7 +256,7 @@ class TaskRunner(
         throw e
     } catch (e: Exception) {
         val state = runCatching { TaskParser.signState(client.signStateResult()) }.getOrNull()
-        if (state != null && TaskParser.signedToday(state)) {
+        if (state != null && TaskParser.signedToday(state, dayAnchorMs)) {
             org.json.JSONObject().put("state", "ok").apply {
                 state.coin?.let { put("sign_in_coin", it) }
                 state.memberCoin?.let { put("sign_in_member_coin", it) }

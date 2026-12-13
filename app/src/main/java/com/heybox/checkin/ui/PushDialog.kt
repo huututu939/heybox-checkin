@@ -67,15 +67,19 @@ internal fun PushDialog(
     // 表单保存后回到列表，列表状态得重算；用它当 remember 的 key
     var revision by remember { mutableStateOf(0) }
 
-    GlassDialog(onDismissRequest = {
-        // 表单层按返回/点遮罩先回渠道列表，别把没保存的地址密钥一起关掉
-        if (selected != null) {
-            selected = null
-            revision++
-        } else {
-            onClose()
-        }
-    }) {
+    GlassDialog(
+        onDismissRequest = {
+            // 表单层按返回/点遮罩先回渠道列表，别把没保存的地址密钥一起关掉
+            if (selected != null) {
+                selected = null
+                revision++
+            } else {
+                onClose()
+            }
+        },
+        // 表单带两个输入框和说明，键盘弹起或大字体时底部按钮会被挤出屏幕
+        scrollable = true,
+    ) {
         val kind = selected
         if (kind == null) {
             ChannelList(

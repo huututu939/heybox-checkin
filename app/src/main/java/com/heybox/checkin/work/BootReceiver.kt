@@ -43,9 +43,10 @@ class BootReceiver : BroadcastReceiver() {
                 if (!AccountRegistry.hasCredentials(context, ref)) return@forEach
                 val stored = AccountRegistry.nextTrigger(context, ref)
                 when {
-                    // 改时间/换时区：原时刻按旧窗口抽的，重新抽签；但不要在这里补跑，
-                    // 否则会绕过当晚补签的网络与预算判定。错过的那次交给截止闹钟。
-                    timeChanged -> Scheduler.scheduleNext(context, ref, catchUp = false)
+                    // 改时间/换时区：原时刻按旧窗口抽的，重新抽签。窗口要是已经过完，
+                    // catchUp 会排到 1–3 分钟后——和开机、打开 App 的补签逻辑一致，
+                    // 不能只排到明天把今天静默丢掉。
+                    timeChanged -> Scheduler.scheduleNext(context, ref)
                     // 权限刚给回：现在没有未来闹钟的账号立刻排一次（有的话下面的 rearm 不动它）
                     alarmPermissionChanged && stored <= System.currentTimeMillis() ->
                         Scheduler.scheduleNext(context, ref)

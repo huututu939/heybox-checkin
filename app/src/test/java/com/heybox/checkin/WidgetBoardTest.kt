@@ -59,6 +59,22 @@ class WidgetBoardTest {
     }
 
     @Test
+    fun `有账号要重登时按钮只打开 App，不去跑另一个账号`() {
+        // 一个登录过期、一个今天还没签：文案是「去登录」，点击必须打开 App，
+        // 不能拿待执行账号的 runRefId 直接起签到服务
+        val board = describeBoard(
+            listOf(
+                account("bilibili:0", expired = true),
+                account("heybox:0"),
+            ),
+            scheduled = true,
+            now = 0,
+        )
+        assertEquals("去登录", board.action)
+        assertNull(board.runRefId)
+    }
+
+    @Test
     fun `多个待执行时按钮只打开 App`() {
         val board = describeBoard(
             listOf(account("heybox:0"), account("bilibili:0"), account("tieba:0", signed = true)),

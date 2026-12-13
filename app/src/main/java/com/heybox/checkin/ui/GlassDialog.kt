@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -36,10 +39,14 @@ import com.heybox.checkin.ui.theme.dialogSurface
 /**
  * 和 App 其他卡片同一套语言的弹窗：圆角玻璃卡、渐变描边、主按钮是墨色实心块。
  * 弹窗在独立窗口里，拿不到页面后景，所以只保留表面色相和高光（见 [dialogSurface]）。
+ *
+ * [scrollable] 给内容可能超出屏幕的弹窗（表单、长文本）：卡片限高后可滚动，
+ * 大字体或键盘弹起时底部的按钮不会直接被裁掉。
  */
 @Composable
 internal fun GlassDialog(
     onDismissRequest: () -> Unit,
+    scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(
@@ -64,6 +71,15 @@ internal fun GlassDialog(
                     .padding(horizontal = 26.dp)
                     .fillMaxWidth()
                     .widthIn(max = 420.dp)
+                    .then(
+                        if (scrollable) {
+                            Modifier
+                                .heightIn(max = 560.dp)
+                                .verticalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                        },
+                    )
                     .dialogSurface()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },

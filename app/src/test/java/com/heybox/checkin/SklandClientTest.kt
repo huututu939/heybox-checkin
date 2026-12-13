@@ -6,6 +6,7 @@ import com.heybox.checkin.core.TransportResponse
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.QrState
 import com.heybox.checkin.core.platform.skland.SklandClient
+import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -236,8 +237,32 @@ class SklandClientTest {
     }
 
     @Test
-    fun `刷新过的新凭据会带回来让调用方落盘`() {
+    fun `刷新时网络断了不算掉登录`() {
         val fake = Fake { request ->
+            when {
+                request.url.endsWith("player/binding") ->
+                    throw com.heybox.checkin.core.HeyboxHttpException(
+                        401,
+                        """{"code":10000,"message":"请求异常"}""",
+                    )
+                request.url.endsWith("oauth2/v2/grant") -> throw java.io.IOException("连接超时")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("cred" to "stale", "token" to "stale-sign", "oauth_token" to "oauth-1"),
+            PlatformOptions(games = setOf("arknights")),
+        ) {}
+
+        assertTrue(!result.success)
+        // 只是这一趟网络不通，oauth 还是好的：不能标成过期让用户重扫
+        assertTrue(!result.sessionExpired)
+        assertEquals(FailureKind.NETWORK, result.errorKind)
+    }
+
+    @Test
+    fun `刷新过的新凭据会带回来让调用方落盘`() {        val fake = Fake { request ->
             when {
                 request.url.endsWith("player/binding") -> json(arknightsBinding)
                 request.url.contains("game/attendance?") -> json("""{"code":0,"data":{"records":[]}}""")

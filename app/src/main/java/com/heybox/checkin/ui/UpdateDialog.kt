@@ -148,7 +148,9 @@ internal fun UpdateDialog(
                 if (installWhenReady) {
                     installWhenReady = false
                     install(file)
-                } else {
+                } else if (stage !is UpdateStage.NeedPermission) {
+                    // 用户正在系统设置里给权限：别把「等授权」顶成「已下载」，
+                    // 回到 App 时 resume 那一段才会接着装
                     stage = UpdateStage.Downloaded(file)
                 }
             }

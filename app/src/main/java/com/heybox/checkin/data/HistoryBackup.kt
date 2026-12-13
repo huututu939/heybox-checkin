@@ -95,7 +95,7 @@ object HistoryBackup {
 
     /* ------------------------------------------------------------ 文件格式 */
 
-    /** schema 2：`{app, schema:2, accounts:[{id, records:[...]}]}`。 */
+    /** schema 2：`{app, schema:2, accounts:[{id, records:[...]}], legacy?:[...]}`。 */
     internal fun groupsJson(groups: Map<String, List<RunRecord>>): String = JSONObject().apply {
         put("app", "heybox-checkin")
         put("schema", 2)
@@ -110,21 +110,29 @@ object HistoryBackup {
             )
         }
         put("accounts", accounts)
+        // 旧版 schema 1 的记录还没被槽位 0 认领。别的账号（或槽位 1）先写备份时
+        // 必须原样保留，否则这一幕之后旧历史就永久消失了。
+        groups[LEGACY]?.takeIf { it.isNotEmpty() }?.let { records ->
+            put("legacy", JSONArray().apply { records.forEach { put(it.toJsonObject()) } })
+        }
     }.toString(2)
 
-    /** 解析备份文件；schema 1 归到 [LEGACY]，等槽位 0 认领。 */
+    /** 解析备份文件；schema 1（以及 schema 2 里暂存的 `legacy`）归到 [LEGACY]，等槽位 0 认领。 */
     internal fun parseGroups(text: String): Map<String, List<RunRecord>> = runCatching {
         val root = JSONObject(text)
         if (root.optString("app") != "heybox-checkin") return emptyMap()
         if (root.optInt("schema", 1) >= 2) {
             val array = root.optJSONArray("accounts") ?: return emptyMap()
-            (0 until array.length()).mapNotNull { index ->
+            val groups = (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
                 val id = item.optString("id").trim()
                 if (id.isEmpty()) return@mapNotNull null
                 val records = recordsOf(item.optJSONArray("records")) ?: return@mapNotNull null
                 id to records
-            }.toMap()
+            }.toMap().toMutableMap()
+            val legacy = root.optJSONArray("legacy")?.let { recordsOf(it) }.orEmpty()
+            if (legacy.isNotEmpty()) groups[LEGACY] = legacy
+            groups
         } else {
             val records = recordsOf(root.optJSONArray("records")) ?: return emptyMap()
             mapOf(LEGACY to records)
@@ -156,12 +164,17 @@ object HistoryBackup {
     }.getOrNull()
 
     private fun writeText(context: Context, text: String) {
-        runCatching {
+        val error = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 writeToMediaStore(context, text)
             } else {
                 writeToFile(context, text)
             }
+        }.exceptionOrNull()
+        if (error != null) {
+            // 备份写不进去（重装后没了公共目录的写权限、同名文件被占用）不会影响签到，
+            // 但要留痕：诊断包里能看出来「自动备份从哪天起停了」
+            AppLog.warn(context, "backup", "自动备份写入失败 ${error.javaClass.simpleName}: ${error.message}")
         }
     }
 
@@ -190,10 +203,10 @@ object HistoryBackup {
                 put(MediaStore.MediaColumns.RELATIVE_PATH, DIRECTORY)
                 put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
             },
-        ) ?: return
-        resolver.openOutputStream(uri, "wt")?.use { out ->
-            out.write(text.toByteArray(Charsets.UTF_8))
-        }
+        ) ?: throw IllegalStateException("无法创建备份文件")
+        val out = resolver.openOutputStream(uri, "wt")
+            ?: throw IllegalStateException("无法写入备份文件")
+        out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
     }
 
     private fun findExisting(context: Context, collection: Uri): Uri? {

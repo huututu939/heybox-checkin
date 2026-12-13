@@ -94,6 +94,14 @@ internal fun SettingsTab(
                         when {
                             accounts.isEmpty() -> "还没有账号，添加后才会排定时"
                             !plan.scheduled -> "关闭中"
+                            // nextAt 只统计「真的会跑」的账号；为 0 时要说清楚是哪种原因，
+                            // 别让登录过期的用户跑去翻精确闹钟权限
+                            plan.nextAt <= 0L && accounts.any { it.expired } ->
+                                "有账号登录过期 · 重新登录后恢复排定"
+                            plan.nextAt <= 0L && accounts.none { it.hasCredentials } ->
+                                "账号还没登录 · 登录后才会排定时"
+                            plan.nextAt <= 0L && accounts.all { it.paused } ->
+                                "账号已暂停 · 恢复后才会排定"
                             plan.nextAt <= 0L -> "已开启，但系统暂未允许排定 · 检查精确闹钟权限"
                             // 时间已经过去：闹钟多半被系统清掉了。实话说清楚，
                             // 别让用户盯着一个不会再触发的时间。

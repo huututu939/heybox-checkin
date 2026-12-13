@@ -39,6 +39,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** 备份文件体积上限：一年 16 个账号的记录也就一两 MB，超过这个数肯定不是备份。 */
+private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
+
 /**
  * 「数据与备份」二级页：导出记录、导出/导入备份、导出/导入配置。
  *
@@ -51,29 +54,49 @@ internal fun DataScreen(
     onImport: (com.heybox.checkin.data.SharedSettings) -> Unit,
     onHistoryChanged: () -> Unit,
 ) {
-    BackHandler { onBack() }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var exportText by remember { mutableStateOf<String?>(null) }
     var importOpen by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<BackupRestore.Plan?>(null) }
     var importMessage by remember { mutableStateOf<String?>(null) }
+    // 导入是整段写存储：跑完之前别让返回键把页面连同协程一起撤掉，
+    // 否则数据写了一半、界面也没有「已恢复」的确认
+    var importing by remember { mutableStateOf(false) }
+    BackHandler(enabled = !importing) { onBack() }
 
     val accountTail = remember { store.load()?.session?.heyboxId?.takeLast(4) }
     val pickBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         // 读文件 + 解析放 IO 线程：一年备份上百 KB，主线程读会让界面顿一下
         scope.launch {
-            val plan = withContext(Dispatchers.IO) {
-                val text = runCatching {
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        stream.readBytes().toString(Charsets.UTF_8)
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    // 选择器放开的是任意文件：先卡体积，别把一个几百 MB 的文件整个读进内存
+                    val stream = context.contentResolver.openInputStream(uri) ?: return@runCatching null
+                    val text = stream.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(64 * 1024)
+                        var total = 0
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            if (total > MAX_IMPORT_BYTES) throw java.io.IOException("文件过大")
+                            out.write(buffer, 0, read)
+                        }
+                        out.toString("UTF-8")
                     }
-                }.getOrNull()
-                text?.let { BackupRestore.planFromText(context, it) }
+                    BackupRestore.planFromText(context, text)
+                }
             }
+            val plan = outcome.getOrNull()
             if (plan == null) {
-                importMessage = "没有读到盒签备份。选「导出备份」生成的 JSON 文件。"
+                importMessage = if (outcome.exceptionOrNull()?.message == "文件过大") {
+                    "这个文件太大，不像是盒签备份。"
+                } else {
+                    "没有读到盒签备份。选「导出备份」生成的 JSON 文件。"
+                }
             } else if (plan.isEmpty) {
                 importMessage = "备份里没有可恢复的记录：账号可能还没登录，或本机已经是最新。"
             } else {
@@ -144,7 +167,7 @@ internal fun DataScreen(
     }
 
     exportText?.let { text ->
-        GlassDialog(onDismissRequest = { exportText = null }) {
+        GlassDialog(onDismissRequest = { exportText = null }, scrollable = true) {
             DialogTitle("导出配置")
             Spacer(Modifier.height(8.dp))
             DialogBody("复制这段文字，换台机器后在「导入配置」里粘贴。含定时、外观、通知这些偏好和各平台的账号选项，不含账号、密钥与推送地址。")
@@ -180,7 +203,7 @@ internal fun DataScreen(
                 DialogBody(
                     "将导入：\n" +
                         "每天自动签到 ${if (decoded.scheduled) "开启" else "关闭"}\n" +
-                        "执行时段 ${"%02d:00".format(decoded.startHour)} – ${"%02d:00".format(decoded.endHour)}\n" +
+                        "执行时段 ${hourLabel(decoded.startHour)} – ${hourLabel(decoded.endHour)}\n" +
                         "抽签样式 ${if (decoded.windowBias == SessionStore.WINDOW_BIAS_EARLY) "尽量早上" else "全天散布"}\n" +
                         "分享任务 ${decoded.shares.size} 项\n" +
                         "最近任务隐藏 ${if (decoded.hideFromRecents) "开启" else "关闭"}\n" +
@@ -221,22 +244,35 @@ internal fun DataScreen(
                 primary = "导入",
                 onPrimary = {
                     pendingImport = null
+                    importing = true
                     scope.launch {
-                        withContext(Dispatchers.IO) {
-                            BackupRestore.apply(context, plan, overwrite = true)
-                        }
-                        onHistoryChanged()
-                        importMessage = buildString {
-                            append("已恢复 ${plan.accountCount} 个账号、${plan.totalDays} 天记录。")
-                            if (plan.skippedDays > 0) {
-                                append("\n另有 ${plan.skippedDays} 天属于未登录的账号，先登录再导入。")
+                        try {
+                            withContext(Dispatchers.IO) {
+                                BackupRestore.apply(context, plan, overwrite = true)
                             }
+                            onHistoryChanged()
+                            importMessage = buildString {
+                                append("已恢复 ${plan.accountCount} 个账号、${plan.totalDays} 天记录。")
+                                if (plan.skippedDays > 0) {
+                                    append("\n另有 ${plan.skippedDays} 天属于未登录的账号，先登录再导入。")
+                                }
+                            }
+                        } finally {
+                            importing = false
                         }
                     }
                 },
                 secondary = "取消",
                 onSecondary = { pendingImport = null },
             )
+        }
+    }
+
+    if (importing) {
+        GlassDialog(onDismissRequest = {}) {
+            DialogTitle("导入备份")
+            Spacer(Modifier.height(8.dp))
+            DialogBody("正在恢复记录，请稍候…")
         }
     }
 

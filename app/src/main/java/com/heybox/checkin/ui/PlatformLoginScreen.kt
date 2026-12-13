@@ -298,6 +298,7 @@ private fun SklandWebLoginPane(
     var payload by remember { mutableStateOf<String?>(null) }
     var web by remember { mutableStateOf<WebView?>(null) }
     var loaded by remember { mutableStateOf(false) }
+    var canGoBack by remember { mutableStateOf(false) }
 
     LaunchedEffect(payload) {
         val raw = payload ?: return@LaunchedEffect
@@ -401,7 +402,14 @@ private fun SklandWebLoginPane(
                             }
 
                             override fun onPageFinished(view: WebView, url: String?) {
+                                // 返回键该退网页还是关登录页，取决于这里；canGoBack() 不是状态，
+                                // 只读一次会一直是 false，于是返回键把整个登录页关掉
+                                canGoBack = view.canGoBack()
                                 view.evaluateJavascript(SKLAND_WEB_JS, null)
+                            }
+
+                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                canGoBack = view?.canGoBack() == true
                             }
                         }
                         web = this
@@ -451,7 +459,7 @@ private fun SklandWebLoginPane(
         }
     }
 
-    BackHandler(enabled = web?.canGoBack() == true) { web?.goBack() }
+    BackHandler(enabled = canGoBack) { web?.goBack() }
 }
 
 private const val SKLAND_WEB_JS = """

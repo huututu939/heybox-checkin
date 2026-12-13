@@ -4,10 +4,14 @@ import android.app.AlarmManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +34,7 @@ import com.heybox.checkin.data.BackupRestore
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.ApkInstaller
 import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.AutoUpdate
 import com.heybox.checkin.data.HistoryBackup
@@ -41,6 +46,8 @@ import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SettingsExport
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
+import com.heybox.checkin.data.decodeUpdateInfo
+import com.heybox.checkin.data.encode
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.backupImportSummary
 import com.heybox.checkin.data.dayKey
@@ -55,6 +62,7 @@ import com.heybox.checkin.work.RunState
 import com.heybox.checkin.work.Scheduler
 import com.heybox.checkin.widget.Widgets
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -156,9 +164,20 @@ internal fun HomeScreen(
     }
     // 分享开关是按小黑盒账号（槽位）存的：详情页要读对应槽位，不能都读 0 号槽
     var sharesRevision by remember { mutableStateOf(0) }
+    // 上次运行留下的「已知新版本」：进程被杀也不丢，预下载能接着来
+    val restoredUpdate = remember {
+        if (previewUpdate != null) {
+            previewUpdate
+        } else {
+            decodeUpdateInfo(store.pendingUpdate())?.takeIf { info ->
+                info.tag != store.skippedVersion() &&
+                    UpdateCheck.isNewer(info.tag, com.heybox.checkin.BuildConfig.VERSION_NAME)
+            }
+        }
+    }
     var update by remember { mutableStateOf(previewUpdate) }
     // 已知的新版本。弹窗点「稍后」后仍留着：切到 Wi-Fi 或重新回到 App 时自动预下载。
-    var pendingUpdate by remember { mutableStateOf(previewUpdate) }
+    var pendingUpdate by remember { mutableStateOf(previewUpdate ?: restoredUpdate) }
     var showPermissionHelp by remember { mutableStateOf(false) }
     var inbox by remember {
         mutableStateOf(previewInbox ?: InboxFeed.decodeCache(store.inboxCache()))
@@ -186,6 +205,14 @@ internal fun HomeScreen(
     var lastExpSync by remember { mutableStateOf(0L) }
     // 「执行 N」点下到服务真正置位之间有一个空窗，双击会起两条串行循环
     var startingAll by remember { mutableStateOf(false) }
+
+    /** 起服务失败：当场用 Toast 告诉用户，别只在设置页留一行永远不消的红字。 */
+    fun reportStartFailure(failure: Throwable) {
+        val text = "无法启动执行服务：${describe(failure)}"
+        error = text
+        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    }
+
     LaunchedEffect(resumeTick) {
         if (previewHistory != null) return@LaunchedEffect
         val now = System.currentTimeMillis()
@@ -253,9 +280,11 @@ internal fun HomeScreen(
                 if (!skipped && UpdateCheck.isNewer(info.tag, com.heybox.checkin.BuildConfig.VERSION_NAME)) {
                     pendingUpdate = info
                     update = info
+                    store.setPendingUpdate(info.encode())
                 } else {
                     // 已经是最新 / 用户跳过了这个版本：不再留着预下载
                     pendingUpdate = null
+                    store.setPendingUpdate(null)
                 }
             }
         }
@@ -263,6 +292,37 @@ internal fun HomeScreen(
         // 移动网络下 start 会直接跳过，等用户在弹窗里主动点。
         pendingUpdate?.let { info ->
             withContext(Dispatchers.IO) { AutoUpdate.start(context, info) }
+        }
+    }
+    // 上次运行已经把包装好了（文件在缓存里）：这次启动直接把「安装」摆出来，
+    // 不用等六小时后的下一次检查。
+    LaunchedEffect(restoredUpdate) {
+        val info = restoredUpdate ?: return@LaunchedEffect
+        if (previewHistory != null || update != null) return@LaunchedEffect
+        val ready = withContext(Dispatchers.IO) { ApkInstaller.cachedApk(context, info.tag) != null }
+        if (ready) update = info
+    }
+    // 停在 App 里从移动网络切到 Wi-Fi 时也开始预下载：resumeTick 只在回到前台时变，
+    // 得监听默认网络的能力变化才接得住这一幕。
+    LaunchedEffect(pendingUpdate) {
+        val info = pendingUpdate ?: return@LaunchedEffect
+        if (previewHistory != null) return@LaunchedEffect
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@LaunchedEffect
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(
+                network: Network,
+                capabilities: NetworkCapabilities,
+            ) {
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) {
+                    AutoUpdate.start(context, info)
+                }
+            }
+        }
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
+        try {
+            awaitCancellation()
+        } finally {
+            runCatching { manager.unregisterNetworkCallback(callback) }
         }
     }
     LaunchedEffect(Unit) {
@@ -319,6 +379,7 @@ internal fun HomeScreen(
             onSkip = {
                 store.skipVersion(info.tag)
                 pendingUpdate = null
+                store.setPendingUpdate(null)
                 AutoUpdate.cancel(info.tag)
             },
             resumeTick = resumeTick,
@@ -465,7 +526,8 @@ internal fun HomeScreen(
             onBack = { detailRef = null },
             onRun = {
                 runCatching { CheckInService.start(context, detail.ref, force = true) }
-                    .onFailure { error = "无法启动执行服务：${describe(it)}" }
+                    .onSuccess { error = null }
+                    .onFailure { reportStartFailure(it) }
             },
             onRelogin = {
                 if (detail.platform == Platform.HEYBOX) {
@@ -572,8 +634,14 @@ internal fun HomeScreen(
                 windowBias = cfg.windowBias
                 enabledShares = store.enabledShares()
                 onAppearanceChange(cfg.appearance)
-                // scheduleAll 会重排所有账号，只能调一次
-                val next = if (cfg.scheduled) scheduleAll() else (0L to com.heybox.checkin.data.NextKind.NONE)
+                // scheduleAll 会重排所有账号，只能调一次；关掉定时则要真的把闹钟撤掉，
+                // 否则导入后闹钟仍在，和设置页开关的行为对不上
+                val next = if (cfg.scheduled) {
+                    scheduleAll()
+                } else {
+                    Scheduler.cancelAll(context)
+                    (0L to com.heybox.checkin.data.NextKind.NONE)
+                }
                 plan = plan.copy(
                     scheduled = cfg.scheduled,
                     startHour = cfg.startHour,
@@ -651,6 +719,7 @@ internal fun HomeScreen(
         val kind = states[it.ref]?.kind
         kind == AccountState.PENDING || kind == AccountState.FAILED
     }
+    val pausedCount = accounts.count { states[it.ref]?.kind == AccountState.PAUSED }
     // 只在待执行账号里找最近的一次：已完成的账号排的是明天，混进来反而误导。
     // 失败的不算——它的卡片显示的是原因，右侧时刻会让人误以为是「下次重试」。
     val soonestPending = remember(accounts, states, previewHistory) {
@@ -672,6 +741,9 @@ internal fun HomeScreen(
         accounts.isEmpty() -> "还没有账号"
         states.values.any { it.kind == AccountState.EXPIRED || it.kind == AccountState.NONE } ->
             "有账号需要重新登录"
+        // 暂停的账号没有待执行，但也不能算「全部已完成」——它今天可能压根没跑
+        pausedCount > 0 && pausedCount == accounts.size -> "全部账号已暂停"
+        pausedCount > 0 -> "另有 $pausedCount 个账号已暂停"
         else -> "全部已完成"
     }
 
@@ -684,7 +756,8 @@ internal fun HomeScreen(
                     for (ref in targets) {
                         while (RunLock.isBusy()) delay(400)
                         runCatching { CheckInService.start(context, ref, force = true) }
-                            .onFailure { error = "无法启动执行服务：${describe(it)}" }
+                            .onSuccess { error = null }
+                            .onFailure { reportStartFailure(it) }
                         // 等服务真正接住这次执行，再等它跑完
                         delay(700)
                         while (RunLock.isBusy()) delay(400)

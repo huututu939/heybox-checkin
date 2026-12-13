@@ -50,7 +50,9 @@ object DiagnosisBundle {
                 // 环境与自检里可能残留日志式文本，统一再过一遍脱敏
                 "environment.txt" to AppLog.redact(environment),
                 "log.txt" to AppLog.redact(AppLog.read(context)),
-                "recent.json" to recentRecordsJson(context, generatedAt),
+                // 记录本身只有状态与增量，理论上没有凭据；还是统一过一遍脱敏，防止
+                // 平台把账号 id 写进摘要/错误文案时跟着诊断包发出去
+                "recent.json" to AppLog.redact(recentRecordsJson(context, generatedAt)),
             ),
         )
         file

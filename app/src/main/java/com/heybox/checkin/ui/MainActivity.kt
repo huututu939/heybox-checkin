@@ -27,6 +27,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -430,7 +431,9 @@ private fun App(
             (context as? ComponentActivity)?.intent?.getStringExtra(Scheduler.EXTRA_ACCOUNT),
         )
     }
-    LaunchedEffect(openLogin) {
+    // resumeTick 也进 key：removeExtra 不会触发重组，若只按 openLogin 这个布尔值，
+    // 处理完第一条通知后它一直是 true，再点第二条通知 effect 不会重启，账号 B 就被忽略。
+    LaunchedEffect(openLogin, resumeTick) {
         if (openLogin) {
             val ref = openLoginRef
             if (ref != null) {
@@ -483,7 +486,9 @@ private fun App(
         debuggable && activity?.intent?.getBooleanExtra("preview_ready", false) == true
     }
     // 就绪页本身是否在显示；previewReady 额外负责绕过首启说明与登录页
-    var readyActive by remember { mutableStateOf(previewReady) }
+    // 首启引导的中间态要跨旋转保存：Activity 重建后若落回 false，
+    // 就会跳过就绪页——自动签到没开、权限也没引导，用户以为装完就能用
+    var readyActive by rememberSaveable { mutableStateOf(previewReady) }
     // 就绪页要试跑的那个账号：首账号可能是任意平台，不能假定小黑盒槽位 0
     var readyRef by remember { mutableStateOf<AccountRef?>(null) }
     var noticeAccepted by remember { mutableStateOf(store.acceptedNotice() >= NOTICE_VERSION) }

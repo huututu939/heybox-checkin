@@ -234,7 +234,26 @@ internal class SklandClient(
         if (oauth.isBlank()) return first
 
         onStage("正在刷新森空岛凭据…")
-        val fresh = runCatching { exchangeCred(oauth) }.getOrNull() ?: return first
+        val fresh = try {
+            exchangeCred(oauth)
+        } catch (e: IOException) {
+            // 换证时网络不通不是掉登录：这一趟按网络失败重试，别把账号标成过期
+            return PlatformRunResult.failure("刷新森空岛凭据失败：${e.message}", FailureKind.NETWORK)
+        } catch (e: HeyboxHttpException) {
+            if (e.status in 500..599 || e.status == 429) {
+                return PlatformRunResult.failure(
+                    "刷新森空岛凭据失败：HTTP ${e.status}",
+                    if (e.status == 429) FailureKind.RATE_LIMIT else FailureKind.SERVER,
+                )
+            }
+            // 4xx 才算「这张 oauth 换不了」，交给下面的 first（标记过期）
+            return first
+        } catch (e: Exception) {
+            return PlatformRunResult.failure(
+                "刷新森空岛凭据失败：${e.message ?: "请求失败"}",
+                FailureKind.SERVER,
+            )
+        } ?: return first
         val refreshed = cookies.toMutableMap().apply {
             put("cred", fresh.cred)
             put("token", fresh.signToken)

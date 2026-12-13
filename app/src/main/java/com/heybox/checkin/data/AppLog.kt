@@ -167,6 +167,11 @@ object AppLog {
         "phone", "phone_num", "mobile", "code", "password",
         // 米游社的社区票据 / 扫码票据
         "stoken", "stoken_v2", "login_ticket", "ticket",
+        // 其他平台的会话凭据：不少响应体里直接带这些键，按精确键名匹配会漏掉
+        "access_token", "accessToken", "refresh_token", "refreshToken",
+        "oauth_token", "cred", "cred_token", "cookie_token", "cookie_token_v2",
+        "ltoken", "ltoken_v2", "sessdata", "bili_jct", "bduss",
+        "music_u", "musickey", "unikey", "device_token", "deviceToken",
     )
 
     /** 这些键在接口里可能是纯数字，字符串正则盖不住。 */
@@ -179,11 +184,15 @@ object AppLog {
 
     /**
      * 响应体太长时截断，但保留头尾：JSON 的结构信息通常在两头。
+     *
+     * 先整体脱敏再截断：反过来的话截断点正好劈开某个凭据值，缺了收尾引号
+     * 正则就匹配不上，密钥前缀会原样留在日志里。
      */
     internal fun summarizeBody(body: String): String {
-        if (body.length <= MAX_BODY_CHARS) return redact(body)
-        val head = body.take(MAX_BODY_CHARS * 2 / 3)
-        val tail = body.takeLast(MAX_BODY_CHARS / 3)
-        return redact("$head\n…（已省略 ${body.length - MAX_BODY_CHARS} 字）…\n$tail")
+        val safe = redact(body)
+        if (safe.length <= MAX_BODY_CHARS) return safe
+        val head = safe.take(MAX_BODY_CHARS * 2 / 3)
+        val tail = safe.takeLast(MAX_BODY_CHARS / 3)
+        return "$head\n…（已省略 ${safe.length - MAX_BODY_CHARS} 字）…\n$tail"
     }
 }

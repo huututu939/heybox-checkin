@@ -347,7 +347,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
      */
     fun updateCheckedAt(): Long = prefs.getLong(KEY_UPDATE_CHECKED_AT, 0L)
 
-    /** 上次自动检查是否成功：失败只等一小时就重试，成功等十二小时。 */
+    /** 上次自动检查是否成功：失败只等一小时就重试，成功等六小时。 */
     fun updateCheckOk(): Boolean = prefs.getBoolean(KEY_UPDATE_CHECK_OK, true)
 
     /** 上次自动检查时的 versionCode；装了新版本要立刻重查，不能被旧时间戳挡住。 */
@@ -362,6 +362,18 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         .putBoolean(KEY_UPDATE_CHECK_OK, ok)
         .putInt(KEY_UPDATE_CHECKED_VERSION, versionCode)
         .apply()
+
+    /**
+     * 已知的新版本（[UpdateInfo.encode] 的 JSON）。
+     *
+     * 存在本地而不是只放内存里：进程被杀后重新打开 App，预下载和「已下好」的
+     * 安装提示还能接着来，不用等下一次六小时检查。
+     */
+    internal fun pendingUpdate(): String? = prefs.getString(KEY_PENDING_UPDATE, null)
+
+    internal fun setPendingUpdate(value: String?) = prefs.edit().apply {
+        if (value == null) remove(KEY_PENDING_UPDATE) else putString(KEY_PENDING_UPDATE, value)
+    }.apply()
 
     /** 收件箱最近一次成功拉取的原始 JSON；拉取失败时继续用旧缓存。 */
     internal fun inboxCache(): String? = prefs.getString(KEY_INBOX_CACHE, null)
@@ -709,6 +721,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_UPDATE_CHECKED_AT = "update_checked_at"
         private const val KEY_UPDATE_CHECK_OK = "update_check_ok"
         private const val KEY_UPDATE_CHECKED_VERSION = "update_checked_version"
+        private const val KEY_PENDING_UPDATE = "pending_update"
         private const val KEY_INBOX_CACHE = "inbox_cache"
         private const val KEY_INBOX_READ = "inbox_read"
         private const val KEY_INBOX_CHECKED_AT = "inbox_checked_at"

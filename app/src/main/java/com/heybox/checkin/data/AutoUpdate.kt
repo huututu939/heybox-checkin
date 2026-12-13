@@ -43,7 +43,11 @@ internal object AutoUpdate {
      *
      * [force] 忽略网络类型（用户自己点的）；自动调用时移动网络直接跳过。
      * 同一个版本已在下载时不会重复起任务；换了更新的版本会把旧任务作废。
+     *
+     * 除了页面里的 resume，网络回调（连上 Wi-Fi）也会从别的线程调进来，
+     * 所以这里加锁，避免两次 start 各起一个下载任务。
      */
+    @Synchronized
     fun start(context: Context, info: UpdateInfo, force: Boolean = false) {
         val app = context.applicationContext
         val url = info.apkUrl ?: return
@@ -82,6 +86,7 @@ internal object AutoUpdate {
     }
 
     /** 用户点了「跳过这个版本」：正在下的包也没必要留着，停掉就好。 */
+    @Synchronized
     fun cancel(tag: String) {
         if (_state.value.tag != tag) return
         job?.cancel()

@@ -6,6 +6,7 @@ import com.heybox.checkin.core.Transport
 import com.heybox.checkin.core.TransportResponse
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.sonkwo.SonkwoClient
+import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -283,6 +284,130 @@ class SonkwoClientTest {
 
         assertTrue(result.sessionExpired)
         assertNull(result.refreshedCookies)
+    }
+
+    @Test
+    fun `刷新时网络断了不算掉登录`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") ->
+                    throw HeyboxHttpException(401, """{"success":false,"errorCode":1000}""")
+                request.url.endsWith("/refresh") -> throw java.io.IOException("连接超时")
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("access_token" to "stale", "id" to "42", "refresh_token" to "rt"),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(!result.success)
+        // 只是这一趟网络不通，refresh_token 还是好的：不能标成过期让用户重登
+        assertTrue(!result.sessionExpired)
+        assertEquals(FailureKind.NETWORK, result.errorKind)
+        assertNull(result.refreshedCookies)
+    }
+
+    @Test
+    fun `主动刷新遇到网络故障不算掉登录，也不再空打一次时钟接口`() {
+        val fake = Fake { request ->
+            when {
+                request.url.endsWith("/refresh") -> throw java.io.IOException("连接被重置")
+                else -> """{"success":true,"data":{"lastClockInAt":"2026-12-10 23:00:00"}}"""
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf(
+                "access_token" to "stale",
+                "refresh_token" to "rt",
+                // 已经过期：会先走主动刷新
+                "access_token_expires_in" to (System.currentTimeMillis() - 60_000L).toString(),
+            ),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(!result.success)
+        assertTrue(!result.sessionExpired)
+        assertEquals(FailureKind.NETWORK, result.errorKind)
+        assertTrue(fake.requests.none { it.url.contains("clockInfo") })
+    }
+
+    @Test
+    fun `刷新时服务端 500 不算掉登录`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") ->
+                    throw HeyboxHttpException(401, """{"success":false,"errorCode":1000}""")
+                request.url.endsWith("/refresh") ->
+                    throw HeyboxHttpException(500, """{"success":false}""")
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("access_token" to "stale", "id" to "42", "refresh_token" to "rt"),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(!result.success)
+        assertTrue(!result.sessionExpired)
+        assertEquals(FailureKind.SERVER, result.errorKind)
+    }
+
+    @Test
+    fun `刷新返回网页时不算掉登录`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") ->
+                    throw HeyboxHttpException(401, """{"success":false,"errorCode":1000}""")
+                request.url.endsWith("/refresh") -> "<html><body>502 Bad Gateway</body></html>"
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("access_token" to "stale", "id" to "42", "refresh_token" to "rt"),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(!result.success)
+        // 风控/网关回的 HTML 不是「令牌无效」的证据
+        assertTrue(!result.sessionExpired)
+        assertEquals(FailureKind.SERVER, result.errorKind)
+    }
+
+    @Test
+    fun `刷新响应没有时间字段时清掉旧的过期时间`() {
+        var infoCalls = 0
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") -> {
+                    infoCalls++
+                    if (infoCalls == 1) {
+                        throw HeyboxHttpException(401, """{"success":false,"errorCode":1000}""")
+                    }
+                    """{"success":true,"data":{"lastClockInAt":"2026-12-10 23:00:00"}}"""
+                }
+                request.url.endsWith("/refresh") ->
+                    """{"success":true,"data":{"token":"tok-2"}}"""
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf(
+                "access_token" to "stale",
+                "refresh_token" to "rt",
+                "access_token_expires_in" to "1",
+            ),
+            PlatformOptions(),
+        ) {}
+
+        assertEquals("tok-2", result.refreshedCookies?.get("access_token"))
+        // 旧戳已经过期；响应没给新时间就删掉，免得之后每次都白刷一遍
+        assertNull(result.refreshedCookies?.get("access_token_expires_in"))
     }
 
     @Test

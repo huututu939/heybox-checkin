@@ -168,7 +168,9 @@ internal fun describeBoard(
     val nextAt = earliest?.nextAt ?: 0L
     val nextKind = earliest?.nextKind ?: com.heybox.checkin.data.NextKind.NONE
     val pending = active.filter { !it.signed }
-    val runRefId = if (pending.size == 1) pending.first().refId else null
+    // 有账号要登录时按钮文案是「去登录」，点击必须打开 App；
+    // 不能挂另一个待执行账号的 runRefId 让它直接去签到。
+    val runRefId = if (needsLogin == 0 && pending.size == 1) pending.first().refId else null
 
     val status = when {
         needsLogin > 0 -> "$needsLogin 个登录过期"

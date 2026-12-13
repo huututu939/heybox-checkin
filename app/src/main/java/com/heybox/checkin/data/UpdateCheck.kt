@@ -5,6 +5,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -28,6 +29,54 @@ data class UpdateInfo(
     val notes: String? = null,
     val changes: List<NoteItem> = emptyList(),
 )
+
+/**
+ * 把「已知新版本」存进本地：进程被系统杀掉后，重新打开 App 还能接着预下载，
+ * 已经下好的包也能直接提示安装，不用再等一次 6 小时的检查。
+ */
+internal fun UpdateInfo.encode(): String = JSONObject().apply {
+    put("tag", tag)
+    put("url", url)
+    apkUrl?.let { put("apk_url", it) }
+    apkSize?.let { put("apk_size", it) }
+    shaUrl?.let { put("sha_url", it) }
+    notes?.let { put("notes", it) }
+    put("changes", JSONArray().apply {
+        changes.forEach { item ->
+            put(JSONObject().put("section", item.section).put("text", item.text))
+        }
+    })
+}.toString()
+
+/** [encode] 的逆过程；内容不完整或被改坏时返回 null，当作没有缓存。 */
+internal fun decodeUpdateInfo(raw: String?): UpdateInfo? {
+    if (raw.isNullOrBlank()) return null
+    return runCatching {
+        val json = JSONObject(raw)
+        val tag = json.optString("tag").trim()
+        if (tag.isEmpty()) return@runCatching null
+        val changes = json.optJSONArray("changes")?.let { array ->
+            (0 until minOf(array.length(), 20)).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val text = item.optString("text").trim()
+                if (text.isEmpty()) {
+                    null
+                } else {
+                    NoteItem(item.optString("section").trim().ifEmpty { "新增" }, text)
+                }
+            }
+        }.orEmpty()
+        UpdateInfo(
+            tag = tag,
+            url = json.optString("url").trim().ifEmpty { UpdateCheck.RELEASES_URL },
+            apkUrl = json.optString("apk_url").trim().takeIf { it.isNotEmpty() },
+            apkSize = json.optLong("apk_size", 0L).takeIf { it > 0L },
+            shaUrl = json.optString("sha_url").trim().takeIf { it.isNotEmpty() },
+            notes = json.optString("notes").takeIf { it.isNotEmpty() },
+            changes = changes,
+        )
+    }.getOrNull()
+}
 
 /**
  * 版本自检：每次打开 App 查一次，外加「关于 → 检查更新」手动查；不后台轮询。

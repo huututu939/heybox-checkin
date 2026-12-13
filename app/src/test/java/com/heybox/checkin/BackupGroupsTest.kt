@@ -7,7 +7,6 @@ import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.historyJson
 import java.util.Calendar
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -81,17 +80,15 @@ class BackupGroupsTest {
     }
 
     @Test
-    fun `写备份时丢弃空账号分组`() {
-        val parsed = HistoryBackup.parseGroups(
-            HistoryBackup.groupsJson(
-                mapOf(
-                    "" to listOf(done(1)),
-                    "111" to listOf(done(2)),
-                ),
-            ),
+    fun `还没被认领的旧备份不会因为别的账号先写就丢失`() {
+        // 模拟：设备上是 schema 1 旧备份，某个新平台账号先跑完写了一次
+        val legacy = HistoryBackup.parseGroups(historyJson(listOf(done(1))))
+        val written = HistoryBackup.parseGroups(
+            HistoryBackup.groupsJson(legacy + ("bilibili:123" to listOf(done(2)))),
         )
 
-        assertFalse(parsed.containsKey(""))
-        assertEquals(setOf("111"), parsed.keys)
+        // 旧记录要原样留着，等小黑盒槽位 0 第一次写入时再认领
+        assertEquals(setOf("", "bilibili:123"), written.keys)
+        assertEquals(1, written.getValue("").size)
     }
 }

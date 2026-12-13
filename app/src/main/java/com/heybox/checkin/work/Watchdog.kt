@@ -49,6 +49,9 @@ object Watchdog {
     )
 
     fun schedule(context: Context) {
+        // 同一个 JOB_ID 再 schedule 会替换旧任务，4 小时周期从「现在」重新计时。
+        // 排闹钟和每次 resume 都会走到这里，用户常开 App 的话兜底任务就永远不会到点。
+        if (runCatching { jobs(context).getPendingJob(JOB_ID) }.getOrNull() != null) return
         val info = JobInfo.Builder(JOB_ID, ComponentName(context, WatchdogJobService::class.java))
             .setPeriodic(INTERVAL_MS)
             .setPersisted(true)

@@ -82,14 +82,25 @@ class CheckInService : Service() {
         val acquired = RunLock.acquire(ref)
         if (acquired == null) {
             defer(ref)
+            // 本实例没有任务在跑（上面的 job 不活跃），这一步排完就不会再有人来停服务：
+            // 不 stop 的话前台通知会一直挂着。
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
             return START_NOT_STICKY
         }
         // 触发时刻就是本次任务的归属时刻：23:58 排的任务跨到 00:02 结束，
         // 记录、已跑标记、增量合并都要算回 23:58 那一天，不能全按结束时的时间算
         job = scope.launch {
-            runDaily(ref, force, System.currentTimeMillis(), acquired)
-            // 队列里还有就接着跑完，不要等下一个闹钟
-            drainQueue()
+            try {
+                runDaily(ref, force, System.currentTimeMillis(), acquired)
+                // 队列里还有就接着跑完，不要等下一个闹钟
+                drainQueue()
+            } finally {
+                // 等队列跑完再停服务。finish() 里停会把 drainQueue 一起取消，
+                // 多账号同时到点时剩下的人只能各自绕一次短闹钟。
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
@@ -231,7 +242,8 @@ class CheckInService : Service() {
         acquireWakeLock()
         AccountRegistry.setLastResult(this, ref, "")
         RunState.start(ref, "检查今日状态…")
-        val label = accountLabel(ref)
+        // 读 prefs 理论上会失败（存储异常）；它要是抛在 try 外面，锁和运行态就永远不释放了
+        val label = runCatching { accountLabel(ref) }.getOrElse { ref.platform.label }
         AppLog.info(this, "run", "开始执行 账号=$label 平台=${ref.platform.id} 手动=$force 归属日=${dayKey(runDay)}")
         // 空闲预算：被系统挂起时协程停在 delay 里出不来，没有预算就会一直挂着，
         // 连带把其它账号也堵死。卡住超过上限会在下一次网络往返时被察觉并干净退出。
@@ -287,7 +299,10 @@ class CheckInService : Service() {
      *
      * @return 成功时给记录的一句话摘要；确认不了就返回 null，交给调用方记失败。
      */
-    private suspend fun recoverFromTimeout(ref: AccountRef, runDay: Long): String? {
+    private suspend fun recoverFromTimeout(
+        ref: AccountRef,
+        runDay: Long,
+    ): String? {
         if (ref.platform != Platform.HEYBOX) {
             // 新平台没有统一的「查今天签没签」接口，只能按失败记
             return null
@@ -295,9 +310,16 @@ class CheckInService : Service() {
         return try {
             val store = SessionStore(this, ref.slot)
             val config = store.load() ?: return null
-            val client = HeyboxClient(config, RetryingTransport(LoggingTransport(this)))
+            // 复查也要过预算：超时本来就是进程被冻结造成的，这一次请求同样可能挂住。
+            // 原来的预算已经判过超时，复用会在第一个请求前立刻再抛——这里另起一个计时，
+            // 只负责兜住「复查期间又被冻结」。
+            val recovery = RunBudget(idleLimitMs = IDLE_LIMIT_MS)
+            val client = HeyboxClient(
+                config,
+                RetryingTransport(BudgetTransport(recovery, LoggingTransport(this))),
+            )
             val state = TaskParser.signState(client.signStateResult())
-            if (!TaskParser.signedToday(state)) return null
+            if (!TaskParser.signedToday(state, runDay)) return null
             val summary = "超时后确认已签到"
             store.markRanToday(dayKey(runDay))
             store.clearSessionExpired()
@@ -309,6 +331,9 @@ class CheckInService : Service() {
             // 别把「上次执行拿到的奖励」冲成 0。
             store.saveRun(mergeBalance(ref, fresh, runDay))
             summary
+        } catch (e: CancellationException) {
+            // 服务被回收：取消不是「复查失败」，别让它落成一条失败记录
+            throw e
         } catch (e: Exception) {
             AppLog.warn(this, "run", "超时后复查状态失败 账号=${ref.id} ${e.javaClass.simpleName}")
             null
@@ -460,6 +485,8 @@ class CheckInService : Service() {
             },
             enabledShares = store.enabledShares(),
             budget = budget,
+            // 跨零点的任务：签到轮询要按触发那天判断 signed_date，不然会把已签认成没签
+            dayAnchorMs = runDay,
         )
 
         try {
@@ -540,8 +567,6 @@ class CheckInService : Service() {
         if (AccountRegistry.all(this).none { it.ref == ref }) {
             AppLog.warn(this, "run", "账号已删除，丢弃本次结果 账号=${ref.id}")
             RunState.finish(ref)
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
             return
         }
         val label = accountLabel(ref)
@@ -604,12 +629,8 @@ class CheckInService : Service() {
             }
         }
         // 推送放最后：闹钟、小组件、备份都已经落定，墙外网络卡满 10 秒也拖不到它们。
-        // finally 里 stopSelf：服务若在这一步被系统回收，也不能留着一个不走的服务
-        try {
-            pushAll(resultMessage(success, text, failure?.hint, streak, label))
-        } finally {
-            stopSelf()
-        }
+        // 服务不在这里停：队列里可能还有别的账号要跑，停服务会把接续循环一起取消。
+        pushAll(resultMessage(success, text, failure?.hint, streak, label))
     }
 
     /** 当天重试预算；小黑盒用自己那份，新平台借同一套逻辑。 */

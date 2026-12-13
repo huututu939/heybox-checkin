@@ -260,8 +260,13 @@ internal class PlatformStore(context: Context) {
             }
         }.getOrNull()
         if (parsed == null) {
-            // 解析失败时留一份原文：下一次写入不能把用户的历史直接抹掉
-            prefs.edit().putString(key(ref, KEY_RUN_HISTORY_BROKEN), raw.take(32_000)).apply()
+            // 解析失败时留一份原文：下一次写入不能把用户的历史直接抹掉。
+            // 不能截断——一年记录上百 KB，砍掉的部分正是找不回来的那些；
+            // 同时清掉坏键，免得每次读都重新失败、反复重写这份副本。
+            prefs.edit()
+                .putString(key(ref, KEY_RUN_HISTORY_BROKEN), raw)
+                .remove(key(ref, KEY_RUN_HISTORY))
+                .apply()
             return emptyList()
         }
         return parsed

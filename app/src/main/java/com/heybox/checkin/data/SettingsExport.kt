@@ -1,6 +1,7 @@
 package com.heybox.checkin.data
 
 import android.content.Context
+import java.util.Locale
 
 /**
  * 可以在设备之间搬走的偏好设置：定时窗口、分享开关、最近任务隐藏、外观，
@@ -58,7 +59,7 @@ object SettingsExport {
     fun encode(settings: SharedSettings): String = buildString {
         appendLine(HEADER)
         appendLine("daily=${if (settings.scheduled) "on" else "off"}")
-        appendLine("window=${"%02d:00".format(settings.startHour)}-${"%02d:00".format(settings.endHour)}")
+        appendLine("window=${hour(settings.startHour)}-${hour(settings.endHour)}")
         appendLine("windowBias=${settings.windowBias}")
         appendLine("shares=${settings.shares.sorted().joinToString(",")}")
         appendLine("hideRecent=${if (settings.hideFromRecents) "on" else "off"}")
@@ -144,4 +145,12 @@ object SettingsExport {
             settings.platformOptions[summary.ref.id]?.let { platformStore.setOptions(summary.ref, it) }
         }
     }
+
+    /**
+     * 时段写成 `08:00`。
+     *
+     * 必须显式指定 Locale：`String.format` 默认跟随系统区域，阿拉伯语等区域的
+     * 数字不是 ASCII，导出后再导入会解析失败，时段被静默退回默认值。
+     */
+    private fun hour(value: Int): String = String.format(Locale.CHINA, "%02d:00", value)
 }

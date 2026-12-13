@@ -56,11 +56,14 @@ object Diagnostics {
             }
         }
         sb.appendLine("定时: " + if (store.scheduledEnabled()) {
-            // 逐账号看排程：全局只有一个 next_trigger 时，第二个账号有没有排上看不出来
+            // 逐账号看排程：全局只有一个 next_trigger 时，第二个账号有没有排上看不出来。
+            // 只统计「真的会跑」的账号——过期账号也会被排到明天，算进 armed 会把
+            // 真正没排上的账号盖掉。
             val now = System.currentTimeMillis()
-            val armed = entries.filter { AccountRegistry.nextTrigger(context, it.ref) > now }
             val idle = entries.filter { !it.paused && !it.expired && it.hasCredentials }
+            val armed = idle.filter { AccountRegistry.nextTrigger(context, it.ref) > now }
             when {
+                idle.isEmpty() -> "开启，没有可执行的账号"
                 armed.isEmpty() -> "开启，所有账号都未排定"
                 armed.size < idle.size -> "开启，${armed.size}/${idle.size} 个账号已排定"
                 else -> "开启，${armed.size} 个账号已排定"

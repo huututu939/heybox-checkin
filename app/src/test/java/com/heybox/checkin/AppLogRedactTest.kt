@@ -107,6 +107,27 @@ class AppLogRedactTest {
     }
 
     @Test
+    fun `其他平台的会话凭据也要脱敏`() {
+        // 森空岛换凭据的响应带 cred；杉果刷新带 refreshToken；这些以前都按原样进日志
+        val text = """{"cred":"cred-secret","token":"sign-secret","refreshToken":"refresh-secret","access_token":"access-secret","oauth_token":"oauth-secret"}"""
+        val redacted = AppLog.redact(text)
+
+        listOf("cred-secret", "sign-secret", "refresh-secret", "access-secret", "oauth-secret")
+            .forEach { assertFalse(it, redacted.contains(it)) }
+        assertTrue(redacted.contains("<脱敏>"))
+    }
+
+    @Test
+    fun `截断点劈开凭据值时也不会漏出片段`() {
+        // 旧实现先截断再脱敏：切点落在值中间，缺了收尾引号，正则匹配不上
+        val body = "A".repeat(1_300) + """"token":"secret-token-123"""" + "B".repeat(1_300)
+        val summary = AppLog.summarizeBody(body)
+
+        assertTrue(summary.contains("已省略"))
+        assertFalse(summary.contains("secret-token-123"))
+    }
+
+    @Test
     fun `短响应体原样保留但仍脱敏`() {
         val summary = AppLog.summarizeBody("""{"pkey":"secret","status":"ok"}""")
         assertFalse(summary.contains("secret"))

@@ -102,7 +102,9 @@ internal fun DashboardTab(
 
         Spacer(Modifier.height(14.dp))
 
-        val done = accounts.count { states[it.ref]?.kind == AccountState.DONE }
+        // 暂停的账号不参与进度：它今天不会跑，算进分母会出现「已完成 0/1 + 全部已完成」
+        val counted = accounts.filter { states[it.ref]?.kind != AccountState.PAUSED }
+        val done = counted.count { states[it.ref]?.kind == AccountState.DONE }
         // 可重跑的账号：有凭据、没暂停、登录没过期（过期的只能先重登）
         val runnable = accounts.count { it.hasCredentials && !it.paused && !it.expired }
         val actionLabel = todayActionLabel(
@@ -117,7 +119,7 @@ internal fun DashboardTab(
         }
         ProgressHeader(
             done = done,
-            total = accounts.size,
+            total = counted.size,
             nextText = nextText,
             actionLabel = actionLabel,
             onAction = action,
