@@ -5,10 +5,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,9 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,9 +37,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.BuildConfig
@@ -47,7 +58,11 @@ import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.ui.theme.NumberSmall
+import com.heybox.checkin.ui.theme.NumberTiny
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 private const val URL_DAILY = "https://github.com/Cansiny0320/heybox-daily"
 private const val URL_CORE = "https://github.com/XiaHouSheng/heybox-core"
@@ -55,6 +70,8 @@ private const val URL_CHECKIN = "https://github.com/Sitoi/dailycheckin"
 private const val URL_GENSHIN = "https://github.com/seriaati/genshin.py"
 private const val URL_SKLAND = "https://github.com/GuGuMur/nonebot-plugin-skland-arksign"
 private const val URL_BROWSER_CHECKIN = "https://github.com/NameHitherto/browser-checkin"
+private const val URL_REPO_GITHUB = "https://github.com/huututu939/heybox-checkin"
+private const val URL_REPO_GITEE = "https://gitee.com/hututu00/heybox-checkin"
 
 /**
  * 「关于」页：只放三件事——这是什么、参考了谁、别拿它干什么。
@@ -65,6 +82,14 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
     var showLicenses by remember { mutableStateOf(false) }
     if (showLicenses) {
         LicensesScreen(onBack = { showLicenses = false })
+        return
+    }
+    var showReferences by remember { mutableStateOf(false) }
+    if (showReferences) {
+        ReferencesScreen(
+            onBack = { showReferences = false },
+            onOpenLicenses = { showLicenses = true },
+        )
         return
     }
     var showLog by remember { mutableStateOf(false) }
@@ -108,7 +133,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            "盒签 · 小黑盒 / B 站 / 贴吧 / 网易云 / 米游社 / 森空岛 / 库街区 / 杉果",
+            "盒签 · 小黑盒 / B 站 / 贴吧 / 网易云 / 米游社 / 森空岛 / 库街区 / 杉果 / 微博",
             style = MaterialTheme.typography.bodyMedium,
             color = Ink.muted,
         )
@@ -132,87 +157,20 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         }
 
         Spacer(Modifier.height(14.dp))
-        AboutCard(title = "参考项目") {
-            Text(
-                "heybox-daily",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
+        SupportCard()
+
+        Spacer(Modifier.height(14.dp))
+        Card {
+            ChevronRow(
+                text = "参考项目",
+                note = "6 个开源项目 · 均以 MIT License 授权",
+                onClick = { showReferences = true },
             )
-            LinkLine("github.com/Cansiny0320/heybox-daily", URL_DAILY)
-            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "heybox-core",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
-            )
-            LinkLine("github.com/XiaHouSheng/heybox-core", URL_CORE)
-            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-            Spacer(Modifier.height(8.dp))
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "dailycheckin",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
-            )
-            LinkLine("github.com/Sitoi/dailycheckin", URL_CHECKIN)
-            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "genshin.py",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
-            )
-            LinkLine("github.com/seriaati/genshin.py", URL_GENSHIN)
-            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "nonebot-plugin-skland-arksign",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
-            )
-            LinkLine("github.com/GuGuMur/nonebot-plugin-skland-arksign", URL_SKLAND)
-            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "browser-checkin",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
-            )
-            LinkLine("github.com/NameHitherto/browser-checkin", URL_BROWSER_CHECKIN)
-            Text("MIT License", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "小黑盒的签到 / 分享流程、请求签名与设备指纹实现移植自前两个项目；" +
-                    "贴吧与网易云音乐的登录态判定、签到流程参考 dailycheckin；" +
-                    "米游社的 DS 签名与 luna 签到接口参考 genshin.py；社区打卡的 BBS 接口与 DS 参考 MihoyoBBSTools 与 MiyoQian；" +
-                    "森空岛的 cred / sign 流程与库街区的鸣潮活动签到分别参考后两个项目；" +
-                    "杉果的签到按官网任务中心的公开请求实现。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-            )
-            Spacer(Modifier.height(6.dp))
-            TextButton(
-                onClick = { showLicenses = true },
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-            ) {
-                Text(
-                    "查看完整开源许可 →",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                )
-            }
         }
 
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "免责声明") {
-            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果官方均无任何关联或授权。")
+            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博官方均无任何关联或授权。")
             Disclaimer("仅供个人学习，请勿用于代签、售卖等商业行为。")
             Disclaimer("因使用本工具产生的账号风险或数据异常，由使用者自行承担。")
         }
@@ -348,18 +306,218 @@ private fun LicensesScreen(onBack: () -> Unit) {
     }
 }
 
+/**
+ * 参考项目二级页：六个项目的入口和「分别参考了什么」都收在这里，
+ * 关于页只留一行入口，不再占一整屏。
+ */
 @Composable
-private fun LinkLine(label: String, url: String) {
+private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
+    BackHandler { onBack() }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp),
+    ) {
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            onClick = onBack,
+            contentPadding = PaddingValues(0.dp),
+        ) {
+            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Text("参考项目", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "这些项目让盒签少走了很多弯路，均以 MIT License 授权。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Ink.muted,
+        )
+
+        Spacer(Modifier.height(20.dp))
+        Card {
+            ReferenceRepo("heybox-daily", "github.com/Cansiny0320/heybox-daily", URL_DAILY)
+            RepoDivider()
+            ReferenceRepo("heybox-core", "github.com/XiaHouSheng/heybox-core", URL_CORE)
+            RepoDivider()
+            ReferenceRepo("dailycheckin", "github.com/Sitoi/dailycheckin", URL_CHECKIN)
+            RepoDivider()
+            ReferenceRepo("genshin.py", "github.com/seriaati/genshin.py", URL_GENSHIN)
+            RepoDivider()
+            ReferenceRepo(
+                "nonebot-plugin-skland-arksign",
+                "github.com/GuGuMur/nonebot-plugin-skland-arksign",
+                URL_SKLAND,
+            )
+            RepoDivider()
+            ReferenceRepo("browser-checkin", "github.com/NameHitherto/browser-checkin", URL_BROWSER_CHECKIN)
+        }
+
+        Spacer(Modifier.height(14.dp))
+        AboutCard(title = "分别参考了什么") {
+            ReferenceBullet("小黑盒", "签到 / 分享流程、请求签名与设备指纹实现，移植自 heybox-daily 与 heybox-core。")
+            ReferenceBullet("贴吧、网易云", "登录态判定与签到流程参考 dailycheckin。")
+            ReferenceBullet(
+                "米游社",
+                "DS 签名与 luna 签到接口参考 genshin.py；社区打卡的 BBS 接口与 DS 参考 MihoyoBBSTools 与 MiyoQian。",
+            )
+            ReferenceBullet("森空岛、库街区", "cred / sign 流程与鸣潮活动签到分别参考后两个项目。")
+            ReferenceBullet("杉果", "按官网任务中心的公开请求实现。")
+            ReferenceBullet("微博", "超话列表与签到按网页端公开请求实现。")
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Card {
+            LinkAction("查看完整开源许可 →", onOpenLicenses)
+        }
+
+        Spacer(Modifier.height(40.dp))
+    }
+}
+
+@Composable
+private fun RepoDivider() {
+    HorizontalDivider(color = Ink.line, thickness = 1.dp)
+}
+
+@Composable
+private fun ReferenceRepo(name: String, url: String, link: String) {
     val context = LocalContext.current
-    Text(
-        label,
-        style = MaterialTheme.typography.bodySmall,
-        color = Ink.accent,
-        textDecoration = TextDecoration.Underline,
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { openUrl(context, url) },
+            .clickable { openUrl(context, link) }
+            .padding(vertical = 10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                name,
+                style = MaterialTheme.typography.bodyLarge,
+                color = Ink.ink,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(url, style = NumberTiny, color = Ink.accent)
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "MIT License",
+                style = MaterialTheme.typography.labelSmall,
+                color = Ink.muted,
+                fontSize = 10.5.sp,
+                letterSpacing = 0.sp,
+            )
+        }
+        Text("›", style = MaterialTheme.typography.titleMedium, color = Ink.muted)
+    }
+}
+
+@Composable
+private fun ReferenceBullet(label: String, text: String) {
+    Text(
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = Ink.ink, fontWeight = FontWeight.SemiBold)) { append(label) }
+            append("：")
+            append(text)
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = Ink.muted,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        modifier = Modifier.padding(vertical = 5.dp),
     )
+}
+
+/** 「支持仓库」卡片：一个 Star 徽标、一句说明、两个入口。 */
+@Composable
+private fun SupportCard() {
+    val context = LocalContext.current
+    AboutCard(title = "支持仓库") {
+        Row(verticalAlignment = Alignment.Top) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Ink.accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                StarGlyph(22.dp, Ink.accent)
+            }
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(
+                    "给盒签点个 Star",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Ink.ink,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.5.sp,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "如果它确实帮到了你，去仓库点个 Star 就是最好的支持，也能让更多人找到它。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    StarPill("GitHub 点 Star", primary = true) { openUrl(context, URL_REPO_GITHUB) }
+                    StarPill("Gitee 镜像", primary = false) { openUrl(context, URL_REPO_GITEE) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StarPill(text: String, primary: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(999.dp)
+    Row(
+        modifier = Modifier
+            .height(34.dp)
+            .clip(shape)
+            .background(if (primary) Ink.ink else Color.Transparent)
+            .then(if (primary) Modifier else Modifier.border(1.dp, Ink.line, shape))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (primary) {
+            StarGlyph(14.dp, Ink.onInk)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (primary) Ink.onInk else Ink.ink,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.5.sp,
+        )
+    }
+}
+
+/** 五角星：不引图标库，按点画一个就够用。 */
+@Composable
+private fun StarGlyph(dimension: Dp, tint: Color) {
+    Canvas(Modifier.size(dimension)) {
+        val outer = size.minDimension / 2f
+        val inner = outer * 0.45f
+        val path = Path()
+        for (i in 0 until 10) {
+            val angle = (-90.0 + i * 36.0) * PI / 180.0
+            val radius = if (i % 2 == 0) outer else inner
+            val x = size.width / 2f + (radius * cos(angle)).toFloat()
+            val y = size.height / 2f + (radius * sin(angle)).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        path.close()
+        drawPath(path, tint)
+    }
 }
 
 /** 「检查更新」的四种结果，避免用一堆布尔量互相打架。 */
