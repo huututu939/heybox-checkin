@@ -137,6 +137,11 @@ internal fun PlatformLoginScreen(
             WebLoginPane(
                 platform = platform,
                 onLoggedIn = onLoggedIn,
+                note = if (platform == Platform.WEIBO) {
+                    "短信验证码提示系统错误时，改用「扫码登录」；也可以点下方「粘贴 Cookie」"
+                } else {
+                    null
+                },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -837,19 +842,31 @@ private fun WebLoginPane(
     var hint by remember { mutableStateOf<String?>(null) }
     var pasteOpen by remember { mutableStateOf(false) }
     var pasteText by remember { mutableStateOf("") }
+    // 同一个 Cookie 只解析一次：微博等平台未登录也可能带 SUB，反复解析会每秒打一遍接口
+    var lastAttempt by remember { mutableStateOf<String?>(null) }
 
-    fun submit(found: Pair<Map<String, String>, String>) {
+    fun signature(found: Pair<Map<String, String>, String>): String =
+        found.second + "|" + (found.first["SUB"] ?: "")
+
+    fun submit(found: Pair<Map<String, String>, String>, force: Boolean = false) {
         if (finished) return
+        val sig = signature(found)
+        if (!force && lastAttempt == sig) return
+        lastAttempt = sig
         finished = true
         verifying = true
         scope.launch {
             val cookies = found.first
             val resolved = auth.resolve(platform, cookies)
-            // 网易云的 userId 只能查接口拿；查不到就别把 MUSIC_U 当账号 id 存进去
-            if (resolved == null && platform == Platform.NETEASE) {
+            // 网易云的 userId / 微博的 uid 只能查接口拿；查不到就别把 Cookie 当账号 id 存进去
+            if (resolved == null && (platform == Platform.NETEASE || platform == Platform.WEIBO)) {
                 verifying = false
                 finished = false
-                hint = "登录成功但读取账号失败，稍等再点「我已登录」"
+                hint = if (platform == Platform.WEIBO) {
+                    "还没读到微博登录态，先在网页里完成登录"
+                } else {
+                    "登录成功但读取账号失败，稍等再点「我已登录」"
+                }
                 return@launch
             }
             onLoggedIn(
@@ -879,7 +896,7 @@ private fun WebLoginPane(
             hint = "还没读到登录凭据，先在页面里完成登录"
             return
         }
-        submit(found)
+        submit(found, force = true)
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -895,8 +912,12 @@ private fun WebLoginPane(
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             LoginWebView(
                 url = auth.webLoginUrl(platform),
-                // 网易云/米游社会把 WebView 默认 UA 里的 "wv" 当成风险环境，用干净的手机 Chrome UA
-                userAgent = if (platform == Platform.NETEASE || platform == Platform.MIHOYO) {
+                // 网易云/米游社会把 WebView 默认 UA 里的 "wv" 当成风险环境，用干净的手机 Chrome UA；
+                // 微博的短信登录也会因为 WebView 标记报 system error，统一用干净 UA
+                userAgent = if (platform == Platform.NETEASE ||
+                    platform == Platform.MIHOYO ||
+                    platform == Platform.WEIBO
+                ) {
                     UA_MOBILE_CHROME
                 } else {
                     null
@@ -971,6 +992,7 @@ private fun WebLoginPane(
                         Platform.NETEASE -> "MUSIC_U"
                         Platform.MIHOYO -> "ltoken 和 ltuid"
                         Platform.SONKWO -> "access_token 和 id"
+                        Platform.WEIBO -> "SUB"
                         else -> "SESSDATA 和 DedeUserID"
                     } + " 就行。" +
                     if (platform == Platform.NETEASE) "\nMUSIC_U 是 HttpOnly，要从请求头里复制。" else "",
@@ -988,6 +1010,7 @@ private fun WebLoginPane(
                             Platform.NETEASE -> "MUSIC_U=...; __csrf=..."
                             Platform.MIHOYO -> "ltoken=...; ltuid=...; cookie_token=..."
                             Platform.SONKWO -> "access_token=...; id=...; refresh_token=..."
+                            Platform.WEIBO -> "SUB=...; SUBP=..."
                             else -> "SESSDATA=...; bili_jct=...; DedeUserID=..."
                         },
                         style = NumberTiny,
@@ -1028,12 +1051,13 @@ private fun WebLoginPane(
                         }
                         Platform.SONKWO -> cookies.containsKey("access_token") &&
                             cookies.containsKey("id")
+                        Platform.WEIBO -> cookies.containsKey("SUB")
                         else -> cookies.containsKey("SESSDATA") && cookies.containsKey("DedeUserID")
                     }
                     if (!ok) {
                         pasteError = "没找到关键 Cookie，检查是否复制完整"
-                    } else if (platform == Platform.NETEASE) {
-                        // MUSIC_U 不能当账号 id：先查 userId，再交给上层落库
+                    } else if (platform == Platform.NETEASE || platform == Platform.WEIBO) {
+                        // MUSIC_U / SUB 不能当账号 id：先查 userId / uid，再交给上层落库
                         scope.launch {
                             val resolved = auth.resolve(platform, cookies)
                             if (resolved == null) {

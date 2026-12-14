@@ -15,6 +15,7 @@ import com.heybox.checkin.core.platform.skland.SklandClient
 import com.heybox.checkin.core.platform.skland.SklandDevice
 import com.heybox.checkin.core.platform.sonkwo.SonkwoClient
 import com.heybox.checkin.core.platform.tieba.TiebaClient
+import com.heybox.checkin.core.platform.weibo.WeiboClient
 import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.Platform
@@ -69,6 +70,7 @@ internal object Platforms {
                     .runDaily(cookies, options, onStage)
                 Platform.KURO -> KuroClient(http).runDaily(cookies, options, onStage)
                 Platform.SONKWO -> SonkwoClient(http).runDaily(cookies, options, onStage)
+                Platform.WEIBO -> WeiboClient(http).runDaily(cookies, options, onStage)
                 Platform.HEYBOX -> PlatformRunResult.failure(
                     "小黑盒不走平台通道",
                     FailureKind.OTHER,

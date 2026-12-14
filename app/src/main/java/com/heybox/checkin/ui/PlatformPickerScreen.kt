@@ -100,6 +100,7 @@ internal fun PlatformPickerScreen(
                             Platform.SKLAND -> "扫码或网页 · 明日方舟/终末地"
                             Platform.KURO -> "网页登录 · 鸣潮/战双"
                             Platform.SONKWO -> "网页登录 · 每日签到"
+                            Platform.WEIBO -> "网页登录 · 超话签到"
                         },
                         style = NumberTiny,
                         color = Ink.muted,

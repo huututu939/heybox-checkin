@@ -306,6 +306,12 @@ internal fun AccountDetailScreen(
                     SonkwoTaskRows(record = record)
                 }
             }
+            Platform.WEIBO -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("今日任务") {
+                    WeiboTaskRows(record = record)
+                }
+            }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -642,6 +648,40 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
                             color = Ink.muted,
                             fontSize = 12.sp,
                         )
+                    }
+                }
+            }
+            Platform.WEIBO -> {
+                val topics = record?.rewards?.get("topics")
+                val signed = record?.rewards?.get("signed")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        when {
+                            signed != null -> "$signed 个超话"
+                            record?.signed == true -> "已签到"
+                            else -> "—"
+                        },
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (record?.signed == true) "微博 今日已签" else "微博 今日未签",
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                        if (topics != null) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "关注 $topics 个超话",
+                                style = NumberTiny,
+                                color = Ink.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
                     }
                 }
             }
@@ -1006,6 +1046,31 @@ private fun SonkwoTaskRows(record: RunRecord?) {
                 else -> "待执行"
             },
             note = "每天领一次果豆",
+            trailing = null,
+        )
+    }
+}
+
+@Composable
+private fun WeiboTaskRows(record: RunRecord?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp), raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "超话签到",
+            state = when {
+                record == null -> "—"
+                record.signed -> "已完成"
+                else -> "待执行"
+            },
+            note = when {
+                record == null -> "逐个签到自己关注的超话"
+                record.signed -> record.rewards["signed"]?.let { "已签 $it 个" } ?: "今日已签"
+                else -> "逐个签到自己关注的超话"
+            },
             trailing = null,
         )
     }

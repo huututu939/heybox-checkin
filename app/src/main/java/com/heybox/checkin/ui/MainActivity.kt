@@ -267,6 +267,15 @@ private fun previewAccountEntries(): List<AccountEntry> = listOf(
         hasCredentials = true,
     ),
     AccountEntry(
+        ref = AccountRef(Platform.WEIBO, 0),
+        label = "冲浪选手",
+        platform = Platform.WEIBO,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
         ref = AccountRef(Platform.HEYBOX, 1),
         label = "备用号",
         platform = Platform.HEYBOX,

@@ -322,6 +322,24 @@ internal fun PlatformIcon(platform: Platform, iconSize: Int = 38) {
                         )
                     }
                 }
+                // 微博：一只眼睛，呼应它家 logo 的轮廓
+                Platform.WEIBO -> {
+                    val eye = Path().apply {
+                        moveTo(w * 0.08f, w * 0.50f)
+                        quadraticBezierTo(w * 0.28f, w * 0.20f, w * 0.50f, w * 0.20f)
+                        quadraticBezierTo(w * 0.72f, w * 0.20f, w * 0.92f, w * 0.50f)
+                        quadraticBezierTo(w * 0.72f, w * 0.80f, w * 0.50f, w * 0.80f)
+                        quadraticBezierTo(w * 0.28f, w * 0.80f, w * 0.08f, w * 0.50f)
+                        close()
+                    }
+                    drawPath(eye, tint, style = stroke)
+                    drawCircle(
+                        color = tint,
+                        radius = w * 0.13f,
+                        center = Offset(w * 0.50f, w * 0.50f),
+                        style = stroke,
+                    )
+                }
             }
         }
     }
@@ -338,6 +356,7 @@ internal fun Platform.tint(): Color = when (this) {
     Platform.SKLAND -> Color(0xFF7FA88A)
     Platform.KURO -> Color(0xFF6E93B8)
     Platform.SONKWO -> Color(0xFFD08A4E)
+    Platform.WEIBO -> Color(0xFFD46F6F)
 }
 
 @Composable

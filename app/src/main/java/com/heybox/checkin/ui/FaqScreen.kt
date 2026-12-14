@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
@@ -142,6 +143,13 @@ private val SECTIONS = listOf(
                     "每天只在任务中心签到领果豆，不做抽奖、下单或其他任务。",
             ),
             Faq(
+                "微博怎么登录",
+                "在微博官方网页里用短信验证码、账号密码或扫码登录，登录成功后自动读取凭据。\n\n" +
+                    "如果短信验证码提示「系统错误（-479）」，是微博对当前环境的登录风控，不是盒签的报错：" +
+                    "改用「扫码登录」最稳；也可以在电脑浏览器登录 weibo.com 后，复制 Cookie 点「粘贴 Cookie」。" +
+                    "每天会把你关注列表里的超话逐个签一遍，不发微博、不评论、不点赞。",
+            ),
+            Faq(
                 "登录会把手机端小黑盒挤下线",
                 "这是官方的「新设备」机制，每个账号只会发生一次。重新登录手机端小黑盒即可。",
             ),
@@ -179,7 +187,7 @@ private val SECTIONS = listOf(
         items = listOf(
             Faq(
                 "怎么加账号",
-                "今天页底部的「添加平台」，或「设置 → 账号与登录 → 添加平台」。每个平台最多 2 个账号，总共 16 个位置。",
+                "今天页底部的「添加平台」，或「设置 → 账号与登录 → 添加平台」。每个平台最多 2 个账号，总共 $MAX_ACCOUNTS_TOTAL 个位置。",
             ),
             Faq(
                 "多个账号会同时签到吗",

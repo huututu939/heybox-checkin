@@ -39,7 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 备份文件体积上限：一年 16 个账号的记录也就一两 MB，超过这个数肯定不是备份。 */
+/** 备份文件体积上限：一年 18 个账号的记录也就一两 MB，超过这个数肯定不是备份。 */
 private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
 
 /**

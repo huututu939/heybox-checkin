@@ -78,7 +78,7 @@ data class PlatformOptions(
         fun defaultFor(platform: Platform): PlatformOptions = when (platform) {
             Platform.BILIBILI -> PlatformOptions()
             Platform.TIEBA -> PlatformOptions(maxForums = 30)
-            Platform.HEYBOX, Platform.NETEASE, Platform.SONKWO -> PlatformOptions()
+            Platform.HEYBOX, Platform.NETEASE, Platform.SONKWO, Platform.WEIBO -> PlatformOptions()
             Platform.MIHOYO -> PlatformOptions(games = MIHOYO_GAMES)
             Platform.SKLAND -> PlatformOptions(games = SKLAND_GAMES)
             Platform.KURO -> PlatformOptions(games = KURO_GAMES)

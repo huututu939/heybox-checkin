@@ -12,6 +12,7 @@ import com.heybox.checkin.core.platform.netease.NeteaseClient
 import com.heybox.checkin.core.platform.skland.SklandClient
 import com.heybox.checkin.core.platform.skland.SklandDevice
 import com.heybox.checkin.core.platform.tieba.TiebaClient
+import com.heybox.checkin.core.platform.weibo.WeiboClient
 import com.heybox.checkin.data.Platform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -105,6 +106,11 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.SKLAND -> "https://www.skland.com/"
         Platform.KURO -> "https://www.kurobbs.com/"
         Platform.SONKWO -> "https://www.sonkwo.cn/mobile/sign_in"
+        // 微博的 login.php 在手机 UA 下会跳到 m.weibo.cn，Cookie 落在 .weibo.cn，
+        // 网页接口在 .weibo.com 就看不到登录态；直接走 passport 的 SSO 登录页
+        Platform.WEIBO ->
+            "https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog" +
+                "&url=https%3A%2F%2Fweibo.com%2F"
         Platform.HEYBOX -> "https://www.xiaoheihe.cn/"
     }
 
@@ -121,6 +127,7 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.SKLAND -> emptyList()
         Platform.KURO -> emptyList()
         Platform.SONKWO -> listOf("https://www.sonkwo.cn/", "https://api.sonkwo.cn/")
+        Platform.WEIBO -> listOf("https://weibo.com/", "https://passport.weibo.com/")
         Platform.HEYBOX -> emptyList()
     }
 
@@ -151,6 +158,8 @@ internal class PlatformAuthenticator(private val context: Context) {
             Platform.SONKWO ->
                 if (main["access_token"].isNullOrBlank() || main["id"].isNullOrBlank()) null
                 else main["id"]
+            // 微博的 SUB 就是登录态；账号 id 由 resolve() 查 uid，查不到再用哈希兜底
+            Platform.WEIBO -> main["SUB"]?.takeIf { it.isNotBlank() }
             Platform.HEYBOX -> null
         } ?: return null
 
@@ -236,6 +245,23 @@ internal class PlatformAuthenticator(private val context: Context) {
                         displayName = sonkwoName(cookies),
                     )
                 }
+                Platform.WEIBO -> {
+                    // uid 在首页 CONFIG 里；实在拿不到就交给 accountId 用 SUB 哈希兜底
+                    val profile = WeiboClient(http).profile(cookies)
+                    // 只记结果和键名，不记凭据值；排查「登上了但读不到账号」时够用
+                    com.heybox.checkin.data.AppLog.info(
+                        context,
+                        "weibo",
+                        "登录解析 keys=${cookies.keys.sorted().joinToString(",")} " +
+                            "结果=${if (profile != null) "成功" else "失败"}",
+                    )
+                    if (profile == null) return@withContext null
+                    PlatformAuth(
+                        cookies = cookies.filterValues { value -> value.isNotBlank() },
+                        accountId = profile.uid,
+                        displayName = profile.name,
+                    )
+                }
             }
         }
 
@@ -251,6 +277,7 @@ internal class PlatformAuthenticator(private val context: Context) {
                     Platform.SKLAND -> null
                     Platform.KURO -> null
                     Platform.SONKWO -> sonkwoName(cookies)
+                    Platform.WEIBO -> WeiboClient(http).profile(cookies)?.name
                     Platform.HEYBOX -> null
                 }
             }.getOrNull()
@@ -265,6 +292,8 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.BILIBILI -> cookies["DedeUserID"]?.takeIf { it.isNotBlank() }
         Platform.MIHOYO -> mihoyoUid(cookies)
         Platform.SONKWO -> cookies["id"]?.takeIf { it.isNotBlank() }
+        // 微博 uid 不挂在 Cookie 上：用 SUB 哈希保证不把登录令牌当账号 id
+        Platform.WEIBO -> cookies["SUB"]?.takeIf { it.isNotBlank() }?.let { hashAccount(it) }
         else -> null
     }
 
