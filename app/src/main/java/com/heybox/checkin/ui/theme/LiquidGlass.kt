@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui.theme
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -383,5 +385,22 @@ fun Modifier.liquidGlass(
         highlight = { Highlight(alpha = 0f) },
         shadow = { Shadow(alpha = 0f) },
     )
-    return this.then(layer)
+    // Android 13 以下没有 RuntimeShader：折射、色散、rim 全都做不了，
+    // 但玻璃的「面」不能没有——不然底栏在 Android 12 上会变成页面上的一个洞。
+    // 用一层半透明表面 + 描边兜住（和旧版 glass() 的做法一样）。
+    // Android 12 连模糊都没有时再压实一点，免得看着像块空气。
+    val legacy = if (com.kyant.backdrop.isRuntimeShaderSupported()) {
+        Modifier
+    } else {
+        val boost = if (com.kyant.backdrop.isRenderEffectSupported()) 0f else 0.12f
+        val veil = if (themed.tint.alpha > 0f) {
+            themed.tint.copy(alpha = (themed.tint.alpha + boost).coerceAtMost(1f))
+        } else {
+            Ink.surface.copy(alpha = 0.28f + boost)
+        }
+        Modifier
+            .background(veil)
+            .border(1.dp, Ink.line, shape)
+    }
+    return this.then(layer).then(legacy)
 }
