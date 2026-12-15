@@ -234,7 +234,7 @@ private fun NoticeBlock(index: String, title: String, body: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp))
+            .glass(24.dp)
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row {

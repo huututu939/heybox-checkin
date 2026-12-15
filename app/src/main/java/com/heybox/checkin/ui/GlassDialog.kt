@@ -1,5 +1,6 @@
 package com.heybox.checkin.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -25,20 +26,37 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.heybox.checkin.ui.theme.Glass
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.dialogSurface
+import com.heybox.checkin.ui.theme.LiquidGlassSpecs
+import com.heybox.checkin.ui.theme.LocalBackdrop
+import com.heybox.checkin.ui.theme.liquidGlass
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 
 /**
- * 和 App 其他卡片同一套语言的弹窗：圆角玻璃卡、渐变描边、主按钮是墨色实心块。
- * 弹窗在独立窗口里，拿不到页面后景，所以只保留表面色相和高光（见 [dialogSurface]）。
+ * 和 App 其他卡片同一套语言的弹窗：圆角玻璃卡、主按钮是墨色实心块。
+ *
+ * 弹窗现在画在**同一个窗口**里（见 [DialogOverlayHost]），不再是独立窗口：
+ * 独立窗口是另一个 Window，采不到页面后景，玻璃只能画成静态表面；
+ * 放进同一个窗口后，卡片才能折射背后的页面。
  *
  * [scrollable] 给内容可能超出屏幕的弹窗（表单、长文本）：卡片限高后可滚动，
  * 大字体或键盘弹起时底部的按钮不会直接被裁掉。
@@ -49,12 +67,89 @@ internal fun GlassDialog(
     scrollable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val host = LocalDialogOverlay.current
+    if (host == null) {
+        // 没有宿主（比如单独预览某个页面）：退回独立窗口，功能不残
+        WindowGlassDialog(onDismissRequest, scrollable, content)
+        return
+    }
+    val dismiss by rememberUpdatedState(onDismissRequest)
+    val slot = remember { DialogOverlayHost.Slot() }
+    // 每次重组都把最新内容交给宿主：父层里不是 state 的值变了，弹窗也得跟上
+    SideEffect {
+        slot.content = {
+            DialogCard(
+                onDismissRequest = { dismiss() },
+                scrollable = scrollable,
+                content = content,
+            )
+        }
+    }
+    DisposableEffect(host, slot) {
+        host.add(slot)
+        onDispose { host.remove(slot) }
+    }
+}
+
+/** 同窗口里的弹窗：遮罩 + 卡片，由顶层宿主绘制。 */
+@Composable
+private fun DialogCard(
+    onDismissRequest: () -> Unit,
+    scrollable: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    // 返回键：宿主在页面之后注册，这里的回调比「回今天页」优先
+    BackHandler { onDismissRequest() }
+    Box(Modifier.fillMaxSize()) {
+        // 遮罩单独一层，点它才关；卡片自己吃掉点击，别穿透
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.32f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismissRequest,
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 26.dp)
+                .fillMaxWidth()
+                .widthIn(max = 420.dp)
+                .then(
+                    if (scrollable) {
+                        Modifier
+                            .heightIn(max = 560.dp)
+                            .verticalScroll(rememberScrollState())
+                    } else {
+                        Modifier
+                    },
+                )
+                .dialogGlass()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {}
+                .padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp),
+            content = content,
+        )
+    }
+}
+
+/** 没有宿主时的退路：还是独立窗口，玻璃只保留静态表面。 */
+@Composable
+private fun WindowGlassDialog(
+    onDismissRequest: () -> Unit,
+    scrollable: Boolean,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Box(Modifier.fillMaxSize()) {
-            // 遮罩单独一层，点它才关；卡片自己吃掉点击，别穿透
             Box(
                 Modifier
                     .fillMaxSize()
@@ -80,7 +175,7 @@ internal fun GlassDialog(
                             Modifier
                         },
                     )
-                    .dialogSurface()
+                    .dialogGlass()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -90,6 +185,39 @@ internal fun GlassDialog(
             )
         }
     }
+}
+
+/**
+ * 弹窗卡片：真玻璃——模糊 + 凸起折射 + rim 暗线 + 均匀色散。
+ *
+ * 和页面上那些卡片是同一套光学，只是弹窗现在能采到背后的页面，
+ * 所以边缘的折射是真的把内容掰弯，不是画上去的。
+ */
+@Composable
+private fun Modifier.dialogGlass(shape: Shape = RoundedCornerShape(26.dp)): Modifier {
+    val g = Glass.palette
+    val backdrop = LocalBackdrop.current
+    val glassLayer = if (backdrop != null) {
+        drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = {
+                // 弹窗预设：厚玻璃，保证文字压得住背后的内容
+                liquidGlass(
+                    LiquidGlassSpecs.Alert.copy(tint = g.glassTint.copy(alpha = LiquidGlassSpecs.Alert.tint.alpha)),
+                    26.dp.toPx(),
+                )
+            },
+            highlight = { Highlight(alpha = 0f) },
+            shadow = { Shadow.Default },
+        )
+    } else {
+        Modifier
+    }
+    return this
+        .shadow(24.dp, shape, clip = false, ambientColor = g.shadow, spotColor = g.shadow)
+        .clip(shape)
+        .then(glassLayer)
 }
 
 @Composable

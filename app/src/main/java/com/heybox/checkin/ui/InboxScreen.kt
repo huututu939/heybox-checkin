@@ -230,7 +230,7 @@ private fun InboxCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(20.dp), raised = false)
+            .glass(20.dp, raised = false)
             .clickable(onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {

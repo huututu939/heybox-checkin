@@ -55,7 +55,7 @@ val DarkPalette = Palette(
  * 强调色压到青铜 #A05A12，浅底上做小字号仍能过 5:1。
  */
 val LightPalette = Palette(
-    canvas = Color(0xFFF4F3F0),
+    canvas = Color(0xFFEFEDE7),
     surface = Color(0xFFFFFFFF),
     raised = Color(0xFFECEAE5),
     line = Color(0xFFE4E1DA),

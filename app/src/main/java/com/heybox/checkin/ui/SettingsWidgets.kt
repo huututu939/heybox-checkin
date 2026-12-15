@@ -70,7 +70,7 @@ internal fun Card(content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp))
+            .glass(24.dp)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         content = content,
     )

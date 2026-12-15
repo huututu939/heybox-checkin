@@ -13,6 +13,8 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -103,6 +105,33 @@ internal data class Permissions(val notify: Boolean, val battery: Boolean, val e
 }
 
 /**
+ * 首页的二级页。
+ *
+ * 一次只显示一个；切换时用 [AnimatedContent] 过渡，
+ * [order] 决定是「推进下一层」还是「退回上一层」。
+ */
+private sealed interface HomePage {
+    data object Main : HomePage
+    data object Inbox : HomePage
+    data class Detail(val entry: AccountEntry) : HomePage
+    data object Accounts : HomePage
+    data object About : HomePage
+    data object Faq : HomePage
+    data object Data : HomePage
+    data object Picker : HomePage
+    data class Login(val platform: Platform) : HomePage
+}
+
+/** 层级：数字大的更深，用来判断切换方向。 */
+private fun HomePage.order(): Int = when (this) {
+    HomePage.Main -> 0
+    HomePage.Inbox, is HomePage.Detail, HomePage.Accounts,
+    HomePage.About, HomePage.Faq, HomePage.Data -> 1
+    HomePage.Picker -> 2
+    is HomePage.Login -> 3
+}
+
+/**
  * 首页：今天 / 记录 / 设置三个页签。
  *
  * 今天页是统一签到看板——所有平台的所有账号平铺在一屏；
@@ -116,6 +145,8 @@ internal fun HomeScreen(
     appearance: String,
     darkTheme: Boolean,
     resumeTick: Int,
+    /** 页面内容的后景，由 App 层创建：弹窗也要折射它，所以不在这儿另开一份。 */
+    pageBackdrop: com.kyant.backdrop.backdrops.LayerBackdrop,
     previewHistory: List<RunRecord>? = null,
     previewUpdate: UpdateInfo? = null,
     previewInbox: List<InboxMessage>? = null,
@@ -439,230 +470,8 @@ internal fun HomeScreen(
         inboxReadIds = store.inboxReadIds()
     }
 
-    if (inboxOpen) {
-        InboxScreen(
-            messages = inbox,
-            readIds = inboxReadIds,
-            syncing = inboxSyncing,
-            lastCheckedAt = inboxCheckedAt,
-            lastCheckOk = inboxCheckOk,
-            onBack = { inboxOpen = false },
-            onRefresh = refreshInbox,
-            onMarkRead = markInboxRead,
-            onMarkAllRead = markAllInboxRead,
-            onOpenLink = { url -> openUrl(context, url) },
-        )
-        return
-    }
+        val detail = detailRef?.let { ref -> accounts.firstOrNull { it.ref == ref } }
 
-    if (showPicker) {
-        PlatformPickerScreen(
-            used = accounts.groupingBy { it.platform }.eachCount(),
-            onBack = { showPicker = false },
-            onPick = { platform ->
-                showPicker = false
-                reloginRef = null
-                if (platform == Platform.HEYBOX) {
-                    // 小黑盒只走手机号验证码登录：交给宿主切到原生登录页，
-                    // 千万别落到 PlatformLoginScreen 里变成网页登录
-                    onAddPlatform(platform)
-                } else {
-                    loginPlatform = platform
-                }
-            },
-        )
-        return
-    }
-
-    loginPlatform?.let { platform ->
-        PlatformLoginScreen(
-            platform = platform,
-            onBack = {
-                loginPlatform = null
-                reloginRef = null
-            },
-            onLoggedIn = { cookies, accountId, displayName ->
-                val target = reloginRef
-                if (target != null) {
-                    // 重登：写回原账号，别新开一个槽位
-                    val store = com.heybox.checkin.data.PlatformStore(context)
-                    // 重登可能换了账号：把元数据一起更新，别一直挂着旧昵称/旧 ID
-                    store.updateIdentity(target, accountId, displayName)
-                    store.saveCookies(target, cookies, displayName)
-                    store.clearExpired(target)
-                    if (!AccountRegistry.ranToday(context, target) && SessionStore(context).scheduledEnabled()) {
-                        Scheduler.scheduleNext(context, target)
-                    }
-                    onAccountsChanged()
-                } else {
-                    onLoggedInPlatform(platform, cookies, accountId, displayName)
-                }
-                loginPlatform = null
-                reloginRef = null
-            },
-        )
-        return
-    }
-
-    val detail = detailRef?.let { ref -> accounts.firstOrNull { it.ref == ref } }
-    if (detail != null) {
-        val history = if (previewHistory != null) previewHistory else AccountRegistry.history(context, detail.ref)
-        val record = history.firstOrNull { AccountRegistry.sameLocalDay(it.at, System.currentTimeMillis()) }
-        val cells = remember(history, dayTick) { weekCells(history, System.currentTimeMillis()) }
-        // 开关状态放在这里：只写存储不刷新状态的话，点完开关要等下一次重组才有反应
-        var detailOptions by remember(detail.ref, dataTick) {
-            mutableStateOf(AccountRegistry.options(context, detail.ref))
-        }
-        // 走查用：假数据里的 B 站账号固定显示「执行中」，方便看进度反馈
-        val previewRunning = previewHistory != null && detail.ref == AccountRef(Platform.BILIBILI, 0)
-        // 分享开关跟随当前打开的小黑盒账号，而不是固定的 0 号槽
-        val detailShares = remember(detail.ref, sharesRevision, enabledShares) {
-            when {
-                detail.platform != Platform.HEYBOX -> emptySet()
-                previewHistory != null -> enabledShares
-                else -> SessionStore(context, detail.slot).enabledShares()
-            }
-        }
-        AccountDetailScreen(
-            entry = detail,
-            record = record,
-            options = detailOptions,
-            cells = cells,
-            enabledShares = detailShares,
-            running = previewRunning || (running && runningRef == detail.ref),
-            busy = running,
-            stage = if (previewRunning) "正在观看视频…" else stage,
-            onBack = { detailRef = null },
-            onRun = {
-                runCatching { CheckInService.start(context, detail.ref, force = true) }
-                    .onSuccess { error = null }
-                    .onFailure { reportStartFailure(it) }
-            },
-            onRelogin = {
-                if (detail.platform == Platform.HEYBOX) {
-                    onReloginAccount(detail.ref)
-                } else {
-                    reloginRef = detail.ref
-                    loginPlatform = detail.platform
-                }
-            },
-            onTogglePause = { paused ->
-                AccountRegistry.setPaused(context, detail.ref, paused)
-                if (paused) {
-                    Scheduler.cancel(context, detail.ref)
-                } else if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, detail.ref)) {
-                    Scheduler.scheduleNext(context, detail.ref)
-                }
-                onAccountsChanged()
-            },
-            onDelete = {
-                onLogoutAccount(detail.ref)
-                detailRef = null
-            },
-            onToggleShare = { id ->
-                val shareStore = SessionStore(context, detail.slot)
-                shareStore.setShareTaskEnabled(id, !shareStore.shareTaskEnabled(id))
-                sharesRevision++
-            },
-            onToggleOption = { key, on ->
-                val next = when (key) {
-                    "watch" -> detailOptions.copy(watch = on)
-                    "share" -> detailOptions.copy(share = on)
-                    "manga" -> detailOptions.copy(manga = on)
-                    "vip" -> detailOptions.copy(vip = on)
-                    "genshin", "hkrpg", "zzz", "bh3", "arknights", "endfield",
-                    "wuthering", "pgr",
-                    -> detailOptions.copy(
-                        games = if (on) detailOptions.games + key else detailOptions.games - key,
-                    )
-                    "bbs" -> detailOptions.copy(bbsSign = on)
-                    else -> detailOptions
-                }
-                detailOptions = next
-                AccountRegistry.setOptions(context, detail.ref, next)
-            },
-            onCoinChange = { value ->
-                detailOptions = detailOptions.copy(coin = value)
-                AccountRegistry.setOptions(context, detail.ref, detailOptions)
-            },
-            onMaxForumsChange = { value ->
-                detailOptions = detailOptions.copy(maxForums = value)
-                AccountRegistry.setOptions(context, detail.ref, detailOptions)
-            },
-        )
-        return
-    }
-
-    if (showAccounts) {
-        AccountScreen(
-            accounts = accounts,
-            onBack = { showAccounts = false },
-            onAdd = { reloginRef = null; showPicker = true },
-            onRelogin = { ref ->
-                showAccounts = false
-                if (ref.platform == Platform.HEYBOX) {
-                    onReloginAccount(ref)
-                } else {
-                    reloginRef = ref
-                    loginPlatform = ref.platform
-                }
-            },
-            onTogglePause = { ref, paused ->
-                AccountRegistry.setPaused(context, ref, paused)
-                if (paused) {
-                    Scheduler.cancel(context, ref)
-                } else if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, ref)) {
-                    Scheduler.scheduleNext(context, ref)
-                }
-                onAccountsChanged()
-            },
-            onLogout = { ref ->
-                showAccounts = false
-                onLogoutAccount(ref)
-            },
-        )
-        return
-    }
-    if (showAbout) {
-        AboutScreen(onBack = { showAbout = false }, resumeTick = resumeTick)
-        return
-    }
-    if (showFaq) {
-        FaqScreen(onBack = { showFaq = false })
-        return
-    }
-    if (showData) {
-        DataScreen(
-            store = store,
-            onBack = { showData = false },
-            onImport = { cfg ->
-                SettingsExport.save(context, store, cfg)
-                hideRecent = store.hideFromRecents()
-                successNotify = cfg.successNotify
-                nightQuiet = cfg.nightQuiet
-                windowBias = cfg.windowBias
-                enabledShares = store.enabledShares()
-                onAppearanceChange(cfg.appearance)
-                // scheduleAll 会重排所有账号，只能调一次；关掉定时则要真的把闹钟撤掉，
-                // 否则导入后闹钟仍在，和设置页开关的行为对不上
-                val next = if (cfg.scheduled) {
-                    scheduleAll()
-                } else {
-                    Scheduler.cancelAll(context)
-                    (0L to com.heybox.checkin.data.NextKind.NONE)
-                }
-                plan = plan.copy(
-                    scheduled = cfg.scheduled,
-                    startHour = cfg.startHour,
-                    endHour = cfg.endHour,
-                    nextAt = next.first,
-                    nextKind = next.second,
-                )
-            },
-            onHistoryChanged = { onAccountsChanged() },
-        )
-        return
-    }
 
     LaunchedEffect(resumeTick) {
         if (previewHistory != null) return@LaunchedEffect
@@ -712,10 +521,14 @@ internal fun HomeScreen(
         Widgets.refresh(context)
     }
 
-    // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
-    BackHandler(enabled = tab != HomeTab.Today) { tab = HomeTab.Today }
+    // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
+    val secondaryVisible = inboxOpen || showPicker || loginPlatform != null ||
+        detailRef != null || showAccounts || showAbout || showFaq || showData
 
-    val pageBackdrop = rememberLayerBackdrop()
+    // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
+    BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
+
+    // 页面层的后景由 App 层传进来（弹窗也要折射它）
     // 底栏要同时折射「页面内容」和「背景光斑」：只取页面层的话，空白处是透明的，玻璃会发灰
     val rootBackdrop = LocalBackdrop.current
     val barBackdrop = if (rootBackdrop != null) {
@@ -779,168 +592,424 @@ internal fun HomeScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .layerBackdrop(pageBackdrop),
-        ) {
-            when (tab) {
-                HomeTab.Today -> DashboardTab(
-                    accounts = accounts,
-                    states = states,
-                    runningRef = runningRef,
-                    running = running || startingAll,
-                    dayStamp = dayTick,
-                    nextText = nextText,
-                    pendingCount = pendingCount,
-                    inboxUnread = inboxUnread,
-                    onOpenAccount = { detailRef = it },
-                    onAddPlatform = { reloginRef = null; showPicker = true },
-                    onRunAll = {
-                        // 只跑没完成的；已经完成的账号不打扰
-                        runAccounts(
-                            accounts.filter {
-                                val kind = states[it.ref]?.kind
-                                kind == AccountState.PENDING || kind == AccountState.FAILED
-                            }.map { it.ref },
-                        )
-                    },
-                    onRunAllForce = {
-                        // 一键执行：所有能跑的账号都重跑一遍（过期的先重登，暂停的跳过）
-                        runAccounts(
-                            accounts.filter { it.hasCredentials && !it.paused && !it.expired }
-                                .map { it.ref },
-                        )
-                    },
-                    onRelogin = { ref ->
-                        if (ref.platform == Platform.HEYBOX) {
-                            onReloginAccount(ref)
-                        } else {
-                            reloginRef = ref
-                            loginPlatform = ref.platform
-                        }
-                    },
-                    onResume = { ref ->
-                        AccountRegistry.setPaused(context, ref, false)
-                        if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, ref)) {
-                            Scheduler.scheduleNext(context, ref)
+    // 页面：一次只显示一个。切换用动画过渡，返回时才有滑出——
+    // 直接 return 的话页面会「啪」地换掉，看着生硬。
+    val login = loginPlatform
+    val page: HomePage = when {
+        inboxOpen -> HomePage.Inbox
+        showPicker -> HomePage.Picker
+        login != null -> HomePage.Login(login)
+        detail != null -> HomePage.Detail(detail)
+        showAccounts -> HomePage.Accounts
+        showAbout -> HomePage.About
+        showFaq -> HomePage.Faq
+        showData -> HomePage.Data
+        else -> HomePage.Main
+    }
+
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            // 往下一层是推进（新的从右进），回上一层是退出（旧的往右出）
+            val forward = targetState.order() > initialState.order()
+            if (forward) {
+                Motion.pushEnter() togetherWith Motion.pushExit()
+            } else {
+                Motion.popEnter() togetherWith Motion.popExit()
+            }
+        },
+        modifier = Modifier.fillMaxSize(),
+        label = "page",
+    ) { p ->
+        when (p) {
+            HomePage.Inbox -> {
+            InboxScreen(
+                messages = inbox,
+                readIds = inboxReadIds,
+                syncing = inboxSyncing,
+                lastCheckedAt = inboxCheckedAt,
+                lastCheckOk = inboxCheckOk,
+                onBack = { inboxOpen = false },
+                onRefresh = refreshInbox,
+                onMarkRead = markInboxRead,
+                onMarkAllRead = markAllInboxRead,
+                onOpenLink = { url -> openUrl(context, url) },
+            )
+            }
+            HomePage.Picker -> {
+            PlatformPickerScreen(
+                used = accounts.groupingBy { it.platform }.eachCount(),
+                onBack = { showPicker = false },
+                onPick = { platform ->
+                    showPicker = false
+                    reloginRef = null
+                    if (platform == Platform.HEYBOX) {
+                        // 小黑盒只走手机号验证码登录：交给宿主切到原生登录页，
+                        // 千万别落到 PlatformLoginScreen 里变成网页登录
+                        onAddPlatform(platform)
+                    } else {
+                        loginPlatform = platform
+                    }
+                },
+            )
+            }
+            is HomePage.Login -> {
+                val platform = p.platform
+                PlatformLoginScreen(
+                platform = platform,
+                onBack = {
+                    loginPlatform = null
+                    reloginRef = null
+                },
+                onLoggedIn = { cookies, accountId, displayName ->
+                    val target = reloginRef
+                    if (target != null) {
+                        // 重登：写回原账号，别新开一个槽位
+                        val store = com.heybox.checkin.data.PlatformStore(context)
+                        // 重登可能换了账号：把元数据一起更新，别一直挂着旧昵称/旧 ID
+                        store.updateIdentity(target, accountId, displayName)
+                        store.saveCookies(target, cookies, displayName)
+                        store.clearExpired(target)
+                        if (!AccountRegistry.ranToday(context, target) && SessionStore(context).scheduledEnabled()) {
+                            Scheduler.scheduleNext(context, target)
                         }
                         onAccountsChanged()
+                    } else {
+                        onLoggedInPlatform(platform, cookies, accountId, displayName)
+                    }
+                    loginPlatform = null
+                    reloginRef = null
+                },
+            )
+            }
+            is HomePage.Detail -> {
+                val detail = p.entry
+            val history = if (previewHistory != null) previewHistory else AccountRegistry.history(context, detail.ref)
+            val record = history.firstOrNull { AccountRegistry.sameLocalDay(it.at, System.currentTimeMillis()) }
+            val cells = remember(history, dayTick) { weekCells(history, System.currentTimeMillis()) }
+            // 开关状态放在这里：只写存储不刷新状态的话，点完开关要等下一次重组才有反应
+            var detailOptions by remember(detail.ref, dataTick) {
+                mutableStateOf(AccountRegistry.options(context, detail.ref))
+            }
+            // 走查用：假数据里的 B 站账号固定显示「执行中」，方便看进度反馈
+            val previewRunning = previewHistory != null && detail.ref == AccountRef(Platform.BILIBILI, 0)
+            // 分享开关跟随当前打开的小黑盒账号，而不是固定的 0 号槽
+            val detailShares = remember(detail.ref, sharesRevision, enabledShares) {
+                when {
+                    detail.platform != Platform.HEYBOX -> emptySet()
+                    previewHistory != null -> enabledShares
+                    else -> SessionStore(context, detail.slot).enabledShares()
+                }
+            }
+            AccountDetailScreen(
+                entry = detail,
+                record = record,
+                options = detailOptions,
+                cells = cells,
+                enabledShares = detailShares,
+                running = previewRunning || (running && runningRef == detail.ref),
+                busy = running,
+                stage = if (previewRunning) "正在观看视频…" else stage,
+                onBack = { detailRef = null },
+                onRun = {
+                    runCatching { CheckInService.start(context, detail.ref, force = true) }
+                        .onSuccess { error = null }
+                        .onFailure { reportStartFailure(it) }
+                },
+                onRelogin = {
+                    if (detail.platform == Platform.HEYBOX) {
+                        onReloginAccount(detail.ref)
+                    } else {
+                        reloginRef = detail.ref
+                        loginPlatform = detail.platform
+                    }
+                },
+                onTogglePause = { paused ->
+                    AccountRegistry.setPaused(context, detail.ref, paused)
+                    if (paused) {
+                        Scheduler.cancel(context, detail.ref)
+                    } else if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, detail.ref)) {
+                        Scheduler.scheduleNext(context, detail.ref)
+                    }
+                    onAccountsChanged()
+                },
+                onDelete = {
+                    onLogoutAccount(detail.ref)
+                    detailRef = null
+                },
+                onToggleShare = { id ->
+                    val shareStore = SessionStore(context, detail.slot)
+                    shareStore.setShareTaskEnabled(id, !shareStore.shareTaskEnabled(id))
+                    sharesRevision++
+                },
+                onToggleOption = { key, on ->
+                    val next = when (key) {
+                        "watch" -> detailOptions.copy(watch = on)
+                        "share" -> detailOptions.copy(share = on)
+                        "manga" -> detailOptions.copy(manga = on)
+                        "vip" -> detailOptions.copy(vip = on)
+                        "genshin", "hkrpg", "zzz", "bh3", "arknights", "endfield",
+                        "wuthering", "pgr",
+                        -> detailOptions.copy(
+                            games = if (on) detailOptions.games + key else detailOptions.games - key,
+                        )
+                        "bbs" -> detailOptions.copy(bbsSign = on)
+                        else -> detailOptions
+                    }
+                    detailOptions = next
+                    AccountRegistry.setOptions(context, detail.ref, next)
+                },
+                onCoinChange = { value ->
+                    detailOptions = detailOptions.copy(coin = value)
+                    AccountRegistry.setOptions(context, detail.ref, detailOptions)
+                },
+                onMaxForumsChange = { value ->
+                    detailOptions = detailOptions.copy(maxForums = value)
+                    AccountRegistry.setOptions(context, detail.ref, detailOptions)
+                },
+            )
+            }
+            HomePage.Accounts -> {
+            AccountScreen(
+                accounts = accounts,
+                onBack = { showAccounts = false },
+                onAdd = { reloginRef = null; showPicker = true },
+                onRelogin = { ref ->
+                    showAccounts = false
+                    if (ref.platform == Platform.HEYBOX) {
+                        onReloginAccount(ref)
+                    } else {
+                        reloginRef = ref
+                        loginPlatform = ref.platform
+                    }
+                },
+                onTogglePause = { ref, paused ->
+                    AccountRegistry.setPaused(context, ref, paused)
+                    if (paused) {
+                        Scheduler.cancel(context, ref)
+                    } else if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, ref)) {
+                        Scheduler.scheduleNext(context, ref)
+                    }
+                    onAccountsChanged()
+                },
+                onLogout = { ref ->
+                    showAccounts = false
+                    onLogoutAccount(ref)
+                },
+            )
+            }
+            HomePage.About -> {
+            AboutScreen(onBack = { showAbout = false }, resumeTick = resumeTick)
+            }
+            HomePage.Faq -> {
+            FaqScreen(onBack = { showFaq = false })
+            }
+            HomePage.Data -> {
+            DataScreen(
+                store = store,
+                onBack = { showData = false },
+                onImport = { cfg ->
+                    SettingsExport.save(context, store, cfg)
+                    hideRecent = store.hideFromRecents()
+                    successNotify = cfg.successNotify
+                    nightQuiet = cfg.nightQuiet
+                    windowBias = cfg.windowBias
+                    enabledShares = store.enabledShares()
+                    onAppearanceChange(cfg.appearance)
+                    // scheduleAll 会重排所有账号，只能调一次；关掉定时则要真的把闹钟撤掉，
+                    // 否则导入后闹钟仍在，和设置页开关的行为对不上
+                    val next = if (cfg.scheduled) {
+                        scheduleAll()
+                    } else {
+                        Scheduler.cancelAll(context)
+                        (0L to com.heybox.checkin.data.NextKind.NONE)
+                    }
+                    plan = plan.copy(
+                        scheduled = cfg.scheduled,
+                        startHour = cfg.startHour,
+                        endHour = cfg.endHour,
+                        nextAt = next.first,
+                        nextKind = next.second,
+                    )
+                },
+                onHistoryChanged = { onAccountsChanged() },
+            )
+            }
+            HomePage.Main -> {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .layerBackdrop(pageBackdrop),
+            ) {
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = {
+                        // 跟着页签顺序横移：点右边的新页从右进，点左边的从左进
+                        val forward = targetState.ordinal > initialState.ordinal
+                        Motion.tabEnter(forward) togetherWith Motion.tabExit(forward)
                     },
-                    onInbox = { inboxOpen = true },
-                )
+                    label = "tab",
+                ) { current ->
+        when (current) {
+                        HomeTab.Today -> DashboardTab(
+                            accounts = accounts,
+                            states = states,
+                            runningRef = runningRef,
+                            running = running || startingAll,
+                            dayStamp = dayTick,
+                            nextText = nextText,
+                            pendingCount = pendingCount,
+                            inboxUnread = inboxUnread,
+                            onOpenAccount = { detailRef = it },
+                            onAddPlatform = { reloginRef = null; showPicker = true },
+                            onRunAll = {
+                                // 只跑没完成的；已经完成的账号不打扰
+                                runAccounts(
+                                    accounts.filter {
+                                        val kind = states[it.ref]?.kind
+                                        kind == AccountState.PENDING || kind == AccountState.FAILED
+                                    }.map { it.ref },
+                                )
+                            },
+                            onRunAllForce = {
+                                // 一键执行：所有能跑的账号都重跑一遍（过期的先重登，暂停的跳过）
+                                runAccounts(
+                                    accounts.filter { it.hasCredentials && !it.paused && !it.expired }
+                                        .map { it.ref },
+                                )
+                            },
+                            onRelogin = { ref ->
+                                if (ref.platform == Platform.HEYBOX) {
+                                    onReloginAccount(ref)
+                                } else {
+                                    reloginRef = ref
+                                    loginPlatform = ref.platform
+                                }
+                            },
+                            onResume = { ref ->
+                                AccountRegistry.setPaused(context, ref, false)
+                                if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, ref)) {
+                                    Scheduler.scheduleNext(context, ref)
+                                }
+                                onAccountsChanged()
+                            },
+                            onInbox = { inboxOpen = true },
+                        )
 
-                HomeTab.Record -> RecordsTab(
-                    accounts = accounts,
-                    dayStamp = dayTick,
-                    refreshTick = dataTick,
-                    previewHistory = previewHistory,
-                    onOpenAccount = { detailRef = it },
-                )
+                        HomeTab.Record -> RecordsTab(
+                            accounts = accounts,
+                            dayStamp = dayTick,
+                            refreshTick = dataTick,
+                            previewHistory = previewHistory,
+                            onOpenAccount = { detailRef = it },
+                        )
 
-                HomeTab.Settings -> SettingsTab(
-                    plan = plan,
-                    accounts = accounts,
+                        HomeTab.Settings -> SettingsTab(
+                            plan = plan,
+                            accounts = accounts,
+                            permissions = permissions,
+                            hideRecent = hideRecent,
+                            appearance = appearance,
+                            successNotify = successNotify,
+                            nightQuiet = nightQuiet,
+                            windowBias = windowBias,
+                            error = error,
+                            scroll = settingsScroll,
+                            onToggleScheduled = { enabled ->
+                                store.setScheduled(enabled)
+                                val next = if (enabled) {
+                                    scheduleAll()
+                                } else {
+                                    Scheduler.cancelAll(context)
+                                    0L to com.heybox.checkin.data.NextKind.NONE
+                                }
+                                plan = plan.copy(
+                                    scheduled = enabled,
+                                    nextAt = next.first,
+                                    nextKind = next.second,
+                                )
+                            },
+                            onWindow = { newStart, newEnd ->
+                                store.setWindow(newStart, newEnd)
+                                val next = if (plan.scheduled) scheduleAll() else (plan.nextAt to plan.nextKind)
+                                plan = plan.copy(
+                                    startHour = newStart,
+                                    endHour = newEnd,
+                                    nextAt = next.first,
+                                    nextKind = next.second,
+                                )
+                            },
+                            onWindowBias = { style ->
+                                store.setWindowBias(style)
+                                windowBias = style
+                                val next = if (plan.scheduled) scheduleAll() else (plan.nextAt to plan.nextKind)
+                                plan = plan.copy(
+                                    nextAt = next.first,
+                                    nextKind = next.second,
+                                )
+                            },
+                            onToggleHideRecent = { enabled ->
+                                if (enabled) {
+                                    askHideRecent = true
+                                } else {
+                                    store.setHideFromRecents(false)
+                                    hideRecent = false
+                                }
+                            },
+                            onSuccessNotify = { enabled ->
+                                store.setSuccessNotify(enabled)
+                                successNotify = enabled
+                            },
+                            onNightQuiet = { enabled ->
+                                store.setNightQuiet(enabled)
+                                nightQuiet = enabled
+                            },
+                            onFix = { target ->
+                                when (target) {
+                                    "notify" -> openAppSettings(context)
+                                    "battery" -> requestIgnoreBattery(context)
+                                    "alarm" -> requestExactAlarm(context)
+                                }
+                            },
+                            onAutostart = { startupHelp = true },
+                            onAppearanceChange = onAppearanceChange,
+                            onFaq = { showFaq = true },
+                            onAbout = { showAbout = true },
+                            onManageAccounts = { showAccounts = true },
+                            onData = { showData = true },
+                            store = store,
+                        )
+                    }
+                }
+            }
+
+            LiquidBottomBar(
+                modifier = Modifier.align(Alignment.BottomCenter),
+                backdrop = barBackdrop,
+                tab = tab,
+                darkTheme = darkTheme,
+                onTab = { tab = it },
+            )
+
+            if (showPermissionHelp) {
+                PermissionHelpDialog(
                     permissions = permissions,
-                    hideRecent = hideRecent,
-                    appearance = appearance,
-                    successNotify = successNotify,
-                    nightQuiet = nightQuiet,
-                    windowBias = windowBias,
-                    error = error,
-                    scroll = settingsScroll,
-                    onToggleScheduled = { enabled ->
-                        store.setScheduled(enabled)
-                        val next = if (enabled) {
-                            scheduleAll()
-                        } else {
-                            Scheduler.cancelAll(context)
-                            0L to com.heybox.checkin.data.NextKind.NONE
-                        }
-                        plan = plan.copy(
-                            scheduled = enabled,
-                            nextAt = next.first,
-                            nextKind = next.second,
-                        )
+                    onGoSettings = {
+                        showPermissionHelp = false
+                        store.markPermissionHelpSeen()
+                        tab = HomeTab.Settings
                     },
-                    onWindow = { newStart, newEnd ->
-                        store.setWindow(newStart, newEnd)
-                        val next = if (plan.scheduled) scheduleAll() else (plan.nextAt to plan.nextKind)
-                        plan = plan.copy(
-                            startHour = newStart,
-                            endHour = newEnd,
-                            nextAt = next.first,
-                            nextKind = next.second,
-                        )
+                    onDismiss = {
+                        showPermissionHelp = false
+                        store.markPermissionHelpSeen()
                     },
-                    onWindowBias = { style ->
-                        store.setWindowBias(style)
-                        windowBias = style
-                        val next = if (plan.scheduled) scheduleAll() else (plan.nextAt to plan.nextKind)
-                        plan = plan.copy(
-                            nextAt = next.first,
-                            nextKind = next.second,
-                        )
-                    },
-                    onToggleHideRecent = { enabled ->
-                        if (enabled) {
-                            askHideRecent = true
-                        } else {
-                            store.setHideFromRecents(false)
-                            hideRecent = false
-                        }
-                    },
-                    onSuccessNotify = { enabled ->
-                        store.setSuccessNotify(enabled)
-                        successNotify = enabled
-                    },
-                    onNightQuiet = { enabled ->
-                        store.setNightQuiet(enabled)
-                        nightQuiet = enabled
-                    },
-                    onFix = { target ->
-                        when (target) {
-                            "notify" -> openAppSettings(context)
-                            "battery" -> requestIgnoreBattery(context)
-                            "alarm" -> requestExactAlarm(context)
-                        }
-                    },
-                    onAutostart = { startupHelp = true },
-                    onAppearanceChange = onAppearanceChange,
-                    onFaq = { showFaq = true },
-                    onAbout = { showAbout = true },
-                    onManageAccounts = { showAccounts = true },
-                    onData = { showData = true },
-                    store = store,
                 )
             }
         }
-
-        LiquidBottomBar(
-            modifier = Modifier.align(Alignment.BottomCenter),
-            backdrop = barBackdrop,
-            tab = tab,
-            darkTheme = darkTheme,
-            onTab = { tab = it },
-        )
-
-        if (showPermissionHelp) {
-            PermissionHelpDialog(
-                permissions = permissions,
-                onGoSettings = {
-                    showPermissionHelp = false
-                    store.markPermissionHelpSeen()
-                    tab = HomeTab.Settings
-                },
-                onDismiss = {
-                    showPermissionHelp = false
-                    store.markPermissionHelpSeen()
-                },
-            )
+            }
         }
     }
-
     if (askHideRecent) {
         GlassDialog(onDismissRequest = { askHideRecent = false }) {
             DialogTitle("先在最近任务里锁定盒签")

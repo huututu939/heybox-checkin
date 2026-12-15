@@ -49,6 +49,8 @@ import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.ui.theme.Ink
+import com.heybox.checkin.ui.theme.LiquidGlassSpecs
+import com.heybox.checkin.ui.theme.liquidGlass
 import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.work.CheckInService
 import com.heybox.checkin.work.RunLock
@@ -209,7 +211,7 @@ internal fun ReadyScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .glass(RoundedCornerShape(24.dp))
+                .liquidGlass(LiquidGlassSpecs.Regular, RoundedCornerShape(24.dp), 24.dp)
                 .padding(horizontal = 18.dp, vertical = 6.dp),
         ) {
             ReadyRow(
@@ -275,7 +277,7 @@ internal fun ReadyScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glass(RoundedCornerShape(20.dp), raised = false)
+                    .glass(20.dp, raised = false)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.Top,
             ) {

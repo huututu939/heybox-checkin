@@ -52,7 +52,7 @@ internal fun BalanceTrend(history: List<RunRecord>) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp))
+            .glass(24.dp)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(

@@ -27,7 +27,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.glass
+import com.heybox.checkin.ui.theme.LiquidGlassSpecs
+import com.heybox.checkin.ui.theme.liquidGlass
 
 /** 今日页右上角的收件箱入口；有未读时挂一个小红点，条数在收件箱页里看。 */
 @Composable
@@ -37,12 +38,10 @@ internal fun InboxButton(unread: Int, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .size(42.dp)
-                .glass(
+                .liquidGlass(
+                    spec = LiquidGlassSpecs.Regular,
                     shape = RoundedCornerShape(15.dp),
-                    raised = false,
-                    blurRadius = 10.dp,
-                    lensRadius = 16.dp,
-                    lensDepth = 40.dp,
+                    radius = 15.dp,
                 )
                 .semantics { contentDescription = label }
                 .clickable(role = Role.Button, onClick = onClick),

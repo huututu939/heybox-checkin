@@ -1540,7 +1540,7 @@ private fun KuroPhoneForm(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .glass(RoundedCornerShape(24.dp))
+                .glass(24.dp)
                 .padding(horizontal = 16.dp, vertical = 18.dp),
         ) {
             OutlinedTextField(

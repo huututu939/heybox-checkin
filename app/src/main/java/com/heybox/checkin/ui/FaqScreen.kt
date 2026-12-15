@@ -304,7 +304,7 @@ private fun FaqCard(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(20.dp), raised = false)
+            .glass(20.dp, raised = false)
             .clickable(onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 13.dp),
     ) {

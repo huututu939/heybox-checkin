@@ -57,15 +57,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heybox.checkin.ui.theme.Glass
 import com.heybox.checkin.ui.theme.Ink
+import com.heybox.checkin.ui.theme.LiquidGlassSpecs
+import com.heybox.checkin.ui.theme.liquidGlass
+import com.heybox.checkin.ui.theme.withThemeTint
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
@@ -283,10 +284,16 @@ internal fun LiquidBottomBar(
     val beadBackdrop = rememberCombinedBackdrop(backdrop, barGlassBackdrop, tabsBackdrop)
 
     val press = drag.press.value
+    // 珠子此刻盖住的是哪一格：盖住的那份可见副本要隐去（珠子是透明的，两份会叠成重影）。
+    // 必须按「珠子盖住谁」算，不能按「谁被选中」——长按拖动时珠子已经挪到别的页签上，
+    // 还按选中项藏的话，起始的那个页签会凭空消失。
+    val beadIndex = drag.value.value.roundToInt().coerceIn(0, tabs.lastIndex)
     // 静止时保留一层浅玻璃（比上游的 10% 黑更贴合这套配色），按下再淡出
     val surface = Ink.surface.copy(alpha = 0.42f)
     val pressedShade = (if (darkTheme) Color.White else Color.Black).copy(alpha = 0.03f * press)
     val accent = Ink.accent
+    // 内联调用不过 Modifier 那层，直通色要自己按明暗取
+    val barGlass = LiquidGlassSpecs.Pill.withThemeTint()
     // Android 12 以下连模糊都没有，栏体只剩一层透明壳子；
     // 垫一层实底，才像块玻璃而不是空气
     val barSurface = if (com.kyant.backdrop.isRenderEffectSupported()) {
@@ -324,12 +331,13 @@ internal fun LiquidBottomBar(
                         backdrop = backdrop,
                         shape = { pill },
                         effects = {
-                            vibrancy()
-                            blur(8.dp.toPx())
-                            lens(24.dp.toPx(), 24.dp.toPx())
+                            // 栏体：上游的 pill 预设（只有暗线没有高光）；
+                            // 直通色按明暗取，深色主题不能是白底
+                            liquidGlass(barGlass, 32.dp.toPx())
                         },
-                        // 上沿要够亮：珠子的色散就是靠这条线分出彩虹的
-                        highlight = { Highlight.Default.copy(alpha = 0.34f) },
+                        // rim 暗线在 shader 里做；上沿那道亮线改由隐形图标层提供，
+                        // 珠子折射它才分得出彩虹
+                        highlight = { Highlight(alpha = 0f) },
                         shadow = { Shadow.Default },
                         onDrawSurface = { drawRect(barSurface) },
                     ),
@@ -359,7 +367,7 @@ internal fun LiquidBottomBar(
             ) {
                 // 高光线：没有实体，只给玻璃珠折射用。
                 // 珠子顶角那道彩虹弧，就是这条线被色散分成红绿蓝三份的结果。
-                // 按下才显形——静止时珠子干干净净，一碰才「亮」起来。
+                // 静止也留着一点：珠子常驻折射，没有这条线顶角就干巴巴的。
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -370,7 +378,7 @@ internal fun LiquidBottomBar(
                             Brush.verticalGradient(
                                 listOf(
                                     Color.Transparent,
-                                    Color.White.copy(alpha = 0.8f * press),
+                                    Color.White.copy(alpha = 0.26f + 0.34f * press),
                                     Color.Transparent,
                                 ),
                             ),
@@ -394,12 +402,18 @@ internal fun LiquidBottomBar(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HomeTab.entries.forEach { item ->
-                        TabItem(item.label, tab == item, item.icon, press) { onTabNow(item) }
+                    HomeTab.entries.forEachIndexed { index, item ->
+                        TabItem(
+                            label = item.label,
+                            selected = tab == item,
+                            covered = index == beadIndex,
+                            icon = item.icon,
+                            press = press,
+                        ) { onTabNow(item) }
                     }
                 }
 
-                // 选中块：静止时只是一层淡影，按下去才长成会折射的玻璃珠
+                // 选中块：静止就是一颗会折射的玻璃珠，按下去再浮起一点、折射更强
                 Box(
                     modifier = Modifier
                         .width(TabWidth)
@@ -411,30 +425,34 @@ internal fun LiquidBottomBar(
                             val v = drag.velocity.value / 10f
                             scaleX = drag.scaleX.value / (1f - (v * 0.75f).coerceIn(-0.12f, 0.12f))
                             scaleY = drag.scaleY.value * (1f - (v * 0.25f).coerceIn(-0.10f, 0.10f))
+                            // 静止必须在栏里居中：珠子跟栏同高，往上抬就会顶出栏外、看着偏心。
+                            // 「浮起」只做按下的 1.5dp，配合放大与阴影，读作被按起来
+                            translationY = -(1.5f * press).dp.toPx()
                         }
                         .drawBackdrop(
                             // 页面 + 底栏玻璃 + 图标三层一起折射，珠子里才有东西可弯
                             backdrop = beadBackdrop,
                             shape = { pill },
                             effects = {
-                                // 静止时也留一点折射，选中的页签才有玻璃感；
-                                // 按下去再加强，连同色散一起拉满。
-                                // refractionHeight 要够到图标（图标离上沿约 18dp），
-                                // 否则中间那块原样透过去，看着还是「一块贴片」。
-                                lens(
-                                    14.dp.toPx() + 4.dp.toPx() * press,
-                                    10.dp.toPx() + 6.dp.toPx() * press,
-                                    depthEffect = true,
-                                    chromaticAberration = true,
+                                // 透镜：上游的 lens 预设。静止就常驻折射，
+                                // 按下把折射和色散再推一点
+                                liquidGlass(
+                                    LiquidGlassSpecs.Lens.copy(
+                                        refraction = LiquidGlassSpecs.Lens.refraction - 1.2f * press,
+                                        dispersion = LiquidGlassSpecs.Lens.dispersion + 1.5f * press,
+                                    ),
+                                    32.dp.toPx(),
                                 )
                             },
-                            // 高光走上游那套方向性描边：左上亮、右下淡，比一圈白边自然
-                            highlight = { Highlight.Default.copy(alpha = 0.55f + 0.35f * press) },
+                            // rim 暗线在 shader 里做，不要 kyant 那圈亮描边
+                            highlight = { Highlight(alpha = 0f) },
                             // 静止时不挂阴影，否则珠子周围一圈暗影，看着像个洞
                             shadow = { Shadow(alpha = press) },
                             innerShadow = { InnerShadow(radius = 8.dp * press, alpha = press) },
                                 onDrawSurface = {
-                                drawRect(surface, alpha = 1f - press)
+                                // 珠子得透：以前铺一层 42% 的白，看着像块白板；
+                                // 现在只留一点点底色，透出下面的图标
+                                drawRect(surface, alpha = (1f - press) * 0.10f)
                                 drawRect(pressedShade)
                             },
                         ),
@@ -450,6 +468,8 @@ internal enum class TabIcon { Today, Record, Settings }
 private fun TabItem(
     label: String,
     selected: Boolean,
+    /** 玻璃珠此刻盖住了这一格：可见的那份要让位给珠子里的副本。 */
+    covered: Boolean,
     icon: TabIcon,
     press: Float,
     onClick: () -> Unit,
@@ -457,6 +477,9 @@ private fun TabItem(
     // 按下时选中的页签往强调色偏一点，跟高光一起「亮起来」
     val color = if (selected) lerp(Ink.ink, Ink.accent, 0.35f * press) else Ink.muted
     val canvasColor = Ink.canvas
+    // 有透镜时，珠子盖住的那一格不再画可见的一份：珠子是透明的，两份会叠成重影；
+    // 没有折射的机型（API < 33）必须留着，否则那一格会凭空消失
+    val lensActive = com.kyant.backdrop.isRuntimeShaderSupported()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -471,19 +494,21 @@ private fun TabItem(
             .clip(RoundedCornerShape(percent = 50))
             .clickable(interactionSource = null, indication = null, role = Role.Tab, onClick = onClick),
     ) {
-        Canvas(Modifier.size(19.dp)) {
-            drawTabIcon(icon, color, holeColor = canvasColor)
+        if (!(covered && lensActive)) {
+            Canvas(Modifier.size(19.dp)) {
+                drawTabIcon(icon, color, holeColor = canvasColor)
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                fontSize = 10.5.sp,
+                lineHeight = 12.sp,
+                letterSpacing = 0.sp,
+                maxLines = 1,
+            )
         }
-        Spacer(Modifier.height(3.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = color,
-            fontSize = 10.5.sp,
-            lineHeight = 12.sp,
-            letterSpacing = 0.sp,
-            maxLines = 1,
-        )
     }
 }
 
@@ -510,11 +535,11 @@ private fun GhostTabItem(label: String, icon: TabIcon, accent: Color, press: Flo
             drawTabIcon(icon, accent, holeColor = null)
         }
         Spacer(Modifier.height(3.dp))
-        // 文字只留一层很淡的影：玻璃珠里看得见一点颜色就行，糊成一团反而脏
+        // 这份副本是珠子里的主角：可见那份已经在选中时隐去
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
-            color = accent.copy(alpha = 0.5f),
+            color = accent.copy(alpha = 0.85f),
             fontSize = 10.5.sp,
             lineHeight = 12.sp,
             letterSpacing = 0.sp,

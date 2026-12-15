@@ -93,7 +93,7 @@ internal fun AccountScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glass(RoundedCornerShape(20.dp), raised = false)
+                    .glass(20.dp, raised = false)
                     .clickable(onClick = onAdd)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -143,7 +143,7 @@ private fun AccountRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(20.dp), raised = false)
+            .glass(20.dp, raised = false)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

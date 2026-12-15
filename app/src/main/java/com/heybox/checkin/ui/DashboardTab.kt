@@ -123,10 +123,8 @@ internal fun DashboardTab(
             nextText = nextText,
             actionLabel = actionLabel,
             onAction = action,
+            segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
         )
-        if (accounts.isNotEmpty()) {
-            SegmentedBar(accounts.map { states[it.ref]?.kind ?: AccountState.NONE })
-        }
 
         Spacer(Modifier.height(14.dp))
 
@@ -176,7 +174,7 @@ private fun EmptyBoard(onAddPlatform: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(androidx.compose.foundation.shape.RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(vertical = 28.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

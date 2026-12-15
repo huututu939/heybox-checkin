@@ -68,7 +68,7 @@ internal fun AccountCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 76.dp)
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .clickable(onClick = onClick)
             .padding(horizontal = 15.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -459,11 +459,13 @@ internal fun ProgressHeader(
     nextText: String,
     actionLabel: String?,
     onAction: (() -> Unit)?,
+    /** 每个账号一格的状态条：放在卡片里，和上面的数字是一件事。 */
+    segments: List<AccountState> = emptyList(),
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -501,6 +503,11 @@ internal fun ProgressHeader(
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                 )
             }
+        }
+        // 分段条放进卡片里：它和上面的数字讲的是同一件事，
+        // 放在卡片外面会像一条游离的装饰条
+        if (segments.isNotEmpty()) {
+            SegmentedBar(segments)
         }
     }
 }
