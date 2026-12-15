@@ -284,6 +284,10 @@ internal fun LiquidBottomBar(
     val beadBackdrop = rememberCombinedBackdrop(backdrop, barGlassBackdrop, tabsBackdrop)
 
     val press = drag.press.value
+    // 珠子此刻盖住的是哪一格：盖住的那份可见副本要隐去（珠子是透明的，两份会叠成重影）。
+    // 必须按「珠子盖住谁」算，不能按「谁被选中」——长按拖动时珠子已经挪到别的页签上，
+    // 还按选中项藏的话，起始的那个页签会凭空消失。
+    val beadIndex = drag.value.value.roundToInt().coerceIn(0, tabs.lastIndex)
     // 静止时保留一层浅玻璃（比上游的 10% 黑更贴合这套配色），按下再淡出
     val surface = Ink.surface.copy(alpha = 0.42f)
     val pressedShade = (if (darkTheme) Color.White else Color.Black).copy(alpha = 0.03f * press)
@@ -398,8 +402,14 @@ internal fun LiquidBottomBar(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    HomeTab.entries.forEach { item ->
-                        TabItem(item.label, tab == item, item.icon, press) { onTabNow(item) }
+                    HomeTab.entries.forEachIndexed { index, item ->
+                        TabItem(
+                            label = item.label,
+                            selected = tab == item,
+                            covered = index == beadIndex,
+                            icon = item.icon,
+                            press = press,
+                        ) { onTabNow(item) }
                     }
                 }
 
@@ -458,6 +468,8 @@ internal enum class TabIcon { Today, Record, Settings }
 private fun TabItem(
     label: String,
     selected: Boolean,
+    /** 玻璃珠此刻盖住了这一格：可见的那份要让位给珠子里的副本。 */
+    covered: Boolean,
     icon: TabIcon,
     press: Float,
     onClick: () -> Unit,
@@ -465,8 +477,8 @@ private fun TabItem(
     // 按下时选中的页签往强调色偏一点，跟高光一起「亮起来」
     val color = if (selected) lerp(Ink.ink, Ink.accent, 0.35f * press) else Ink.muted
     val canvasColor = Ink.canvas
-    // 有透镜时选中项不再画可见的一份：珠子是透明的，两份会叠成重影；
-    // 没有折射的机型（API < 33）必须留着，否则选中项会凭空消失
+    // 有透镜时，珠子盖住的那一格不再画可见的一份：珠子是透明的，两份会叠成重影；
+    // 没有折射的机型（API < 33）必须留着，否则那一格会凭空消失
     val lensActive = com.kyant.backdrop.isRuntimeShaderSupported()
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -482,7 +494,7 @@ private fun TabItem(
             .clip(RoundedCornerShape(percent = 50))
             .clickable(interactionSource = null, indication = null, role = Role.Tab, onClick = onClick),
     ) {
-        if (!(selected && lensActive)) {
+        if (!(covered && lensActive)) {
             Canvas(Modifier.size(19.dp)) {
                 drawTabIcon(icon, color, holeColor = canvasColor)
             }
