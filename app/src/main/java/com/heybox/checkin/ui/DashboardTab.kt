@@ -123,10 +123,8 @@ internal fun DashboardTab(
             nextText = nextText,
             actionLabel = actionLabel,
             onAction = action,
+            segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
         )
-        if (accounts.isNotEmpty()) {
-            SegmentedBar(accounts.map { states[it.ref]?.kind ?: AccountState.NONE })
-        }
 
         Spacer(Modifier.height(14.dp))
 
