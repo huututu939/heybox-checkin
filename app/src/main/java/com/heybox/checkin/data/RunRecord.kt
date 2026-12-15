@@ -38,6 +38,13 @@ data class RunRecord(
     val summary: String? = null,
     /** 新平台的当日收益，key 由平台定义（exp / coin / forums 等）。 */
     val rewards: Map<String, Long> = emptyMap(),
+    /**
+     * 平台自己的余额（B 站是 B 币）。
+     *
+     * 小黑盒的余额在 [coin] 里（它每天签到就发 H 币）；别的平台没有余额概念就留空。
+     * 记录页据此决定画「余额走势」还是「每日收益」。
+     */
+    val balance: Long? = null,
 ) {
     companion object {
         fun from(snapshot: TaskSnapshot, signed: Boolean, report: RunReport? = null): RunRecord =
@@ -90,6 +97,8 @@ data class RunRecord(
             error: String? = null,
             errorKind: FailureKind? = null,
             signUnpaid: Boolean = false,
+            /** 平台自己的余额；记录页画余额走势时用。 */
+            balance: Long? = null,
         ): RunRecord = RunRecord(
             at = at,
             executed = true,
@@ -109,6 +118,7 @@ data class RunRecord(
             summary = summary.take(200),
             rewards = rewards,
             signUnpaid = signUnpaid,
+            balance = balance,
         )
     }
 
@@ -128,6 +138,10 @@ data class RunRecord(
         expDelta = sumNullable(expDelta, later.expDelta),
         coinDelta = coinDelta + later.coinDelta,
         batteryDelta = sumNullable(batteryDelta, later.batteryDelta),
+        // 奖励按 key 合并，不整块替换：
+        // B站当天第二次跑没投币，rewards 里就没有 coin 了——整块替换会让第一次的投币消失，
+        // 记录页的明细里就少一项。后来的那次覆盖同名 key，没提到的保留。
+        rewards = this.rewards + later.rewards,
         // 「未入账」怎么合并，看这一次有没有重新判定：
         // 平台账号每跑一次都会重做任务、重读账本（断网补跑、手动重跑都一样），
         // 以新结论为准——不然经验后来到账了，记录还一直挂着「未入账」。
@@ -151,6 +165,9 @@ data class RunRecord(
         expDelta = expDelta ?: later.expDelta,
         coinDelta = coinDelta.takeIf { it != 0L } ?: later.coinDelta,
         batteryDelta = batteryDelta ?: later.batteryDelta,
+        // 同上：这次只是刷新余额，奖励沿用已经记下的那一份，
+        // 别让一个空字典把当天已经拿到的奖励抹掉。
+        rewards = this.rewards + later.rewards,
         // 同 [withAnotherRun]：只刷新余额时保留当天已经下过的「未入账」结论
         signUnpaid = signUnpaid || later.signUnpaid,
     )

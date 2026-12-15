@@ -3,6 +3,9 @@ package com.heybox.checkin.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,11 +39,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 记录页：全部账号总览 + 单账号明细。
@@ -53,150 +60,177 @@ internal fun RecordsTab(
     dayStamp: Int,
     /** 每次执行结束 +1：停在记录页时也能立刻看到新记录 */
     refreshTick: Int = 0,
-    previewHistory: List<RunRecord>? = null,
+    previewHistory: Map<Platform, List<RunRecord>>? = null,
     onOpenAccount: (com.heybox.checkin.data.AccountRef) -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember { mutableStateOf<com.heybox.checkin.data.AccountRef?>(null) }
     var dayDetail by remember { mutableStateOf<WeekCell?>(null) }
-    val scroll = rememberScrollState()
+    val scroll = rememberLazyListState()
 
     // 全部账号：每个账号今天与本月完成情况
     val now = remember(dayStamp) { System.currentTimeMillis() }
-    // preview 模式给每个账号一份假历史，记录页才能看到真实排版
-    val histories = remember(accounts, dayStamp, refreshTick, previewHistory) {
-        if (previewHistory != null) {
-            accounts.associate { entry -> entry.ref to previewHistory }
-        } else {
-            accounts.associate { entry -> entry.ref to AccountRegistry.history(context, entry.ref) }
+    // 全部账号的历史：整年 JSON 有几百 KB，解析要放在后台。
+    // 缓存命中时先显示缓存（不闪），后台解析完再换新的。
+    val histories by produceState(
+        accounts.associate { entry ->
+            entry.ref to if (previewHistory != null) {
+                // 走查数据按平台分开造：要看的正是「这个平台自己的口径」
+                previewHistory[entry.platform].orEmpty()
+            } else {
+                AccountRegistry.cachedHistory(context, entry.ref).orEmpty()
+            }
+        },
+        accounts, dayStamp, refreshTick, previewHistory,
+    ) {
+        if (previewHistory == null) {
+            value = withContext(Dispatchers.IO) {
+                accounts.associate { entry -> entry.ref to AccountRegistry.history(context, entry.ref) }
+            }
         }
     }
     val selectedEntry = selected?.let { ref -> accounts.firstOrNull { it.ref == ref } }
 
-    Column(
+    // 选中某个账号时的月历与走势：先算好，列表项里只管画。
+    // （remember 只能在 @Composable 的作用域里调，列表项内部不行。）
+    val selectedHistory = selectedEntry?.let { histories[it.ref].orEmpty() } ?: emptyList()
+    val selectedMonths = remember(selectedHistory, dayStamp, refreshTick) {
+        if (selectedEntry == null) emptyList()
+        else monthGrids(selectedHistory, now, com.heybox.checkin.data.SessionStore.HISTORY_DAYS)
+    }
+    var month by remember(selectedMonths) { mutableStateOf(selectedMonths.firstOrNull()?.monthKey) }
+    val selectedGrid = selectedMonths.firstOrNull { it.monthKey == month } ?: selectedMonths.firstOrNull()
+    val selectedSummary = remember(selectedGrid) { monthSummary(selectedGrid?.days.orEmpty()) }
+
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scroll)
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = TAB_BOTTOM),
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp),
+        state = scroll,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column {
-                Text(
-                    "记录",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Ink.ink,
-                    fontSize = 22.sp,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    selectedEntry?.let { "${it.platform.label} · ${it.label}" } ?: "全部账号",
-                    style = NumberTiny,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // 账号筛选：横向一排，选中哪个看哪个
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                label = "全部账号",
-                selected = selected == null,
-                onClick = { selected = null },
-            )
-            accounts.forEach { entry ->
-                FilterChip(
-                    label = entry.label,
-                    selected = selected == entry.ref,
-                    onClick = { selected = entry.ref },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        if (selectedEntry == null) {
-            // 总览：每个账号一行，本月完成天数与最近一次结果
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                accounts.forEach { entry ->
-                    val history = histories[entry.ref].orEmpty()
-                    // 这里写的是「本月完成」，就得按整月算，不能用最近 7 天
-                    val cells = remember(history, dayStamp, refreshTick) {
-                        currentMonthCells(history, now, com.heybox.checkin.data.SessionStore.HISTORY_DAYS)
-                    }
-                    val summary = remember(cells) { monthSummary(cells) }
-                    OverviewRow(
-                        entry = entry,
-                        done = summary.done,
-                        failed = summary.failed,
-                        last = history.firstOrNull(),
-                        onClick = { onOpenAccount(entry.ref) },
-                    )
-                }
-            }
-            if (accounts.isEmpty()) {
-                Text(
-                    "还没有账号",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Ink.muted,
-                    fontSize = 13.sp,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-            }
-        } else {
-            val history = histories[selectedEntry.ref].orEmpty()
-            val months = remember(history, dayStamp, refreshTick) {
-                monthGrids(history, now, com.heybox.checkin.data.SessionStore.HISTORY_DAYS)
-            }
-            var month by remember(months) { mutableStateOf(months.firstOrNull()?.monthKey) }
-            val grid = months.firstOrNull { it.monthKey == month } ?: months.firstOrNull()
-            val summary = remember(grid) { monthSummary(grid?.days.orEmpty()) }
-
+        item(key = "title") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.Top,
             ) {
-                Text(
-                    "本月完成 ${summary.done} 天",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Ink.ink,
-                    fontSize = 15.sp,
-                )
-                if (summary.failed > 0) {
+                Column {
                     Text(
-                        "${summary.failed} 天失败",
+                        "记录",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Ink.ink,
+                        fontSize = 22.sp,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        selectedEntry?.let { "${it.platform.label} · ${it.label}" } ?: "全部账号",
                         style = NumberTiny,
-                        color = Ink.error,
-                        fontSize = 12.sp,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            MonthGrid(
-                grid = grid,
-                onSelect = { dayDetail = it },
-            )
-            // 小黑盒才有 H 币余额；其它平台的历史里没有可画的余额曲线
-            if (selectedEntry.platform == com.heybox.checkin.data.Platform.HEYBOX) {
-                BalanceTrend(history)
+            Spacer(Modifier.height(14.dp))
+        }
+
+        item(key = "chips") {
+            // 账号筛选：横向一排，选中哪个看哪个
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    label = "全部账号",
+                    selected = selected == null,
+                    onClick = { selected = null },
+                )
+                accounts.forEach { entry ->
+                    FilterChip(
+                        label = entry.label,
+                        selected = selected == entry.ref,
+                        onClick = { selected = entry.ref },
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        if (selectedEntry == null) {
+            // 总览：每个账号一行，本月完成天数与最近一次结果
+            itemsIndexed(
+                items = accounts,
+                key = { _, entry -> entry.ref.id },
+            ) { index, entry ->
+                if (index > 0) Spacer(Modifier.height(10.dp))
+                val history = histories[entry.ref].orEmpty()
+                // 这里写的是「本月完成」，就得按整月算，不能用最近 7 天
+                val cells = remember(history, dayStamp, refreshTick) {
+                    currentMonthCells(history, now)
+                }
+                val summary = remember(cells) { monthSummary(cells) }
+                OverviewRow(
+                    entry = entry,
+                    done = summary.done,
+                    failed = summary.failed,
+                    last = history.firstOrNull(),
+                    onClick = { onOpenAccount(entry.ref) },
+                )
+            }
+            if (accounts.isEmpty()) {
+                item(key = "empty") {
+                    Text(
+                        "还没有账号",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ink.muted,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
+        } else {
+            item(key = "summary") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Text(
+                        "本月完成 ${selectedSummary.done} 天",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Ink.ink,
+                        fontSize = 15.sp,
+                    )
+                    if (selectedSummary.failed > 0) {
+                        Text(
+                            "${selectedSummary.failed} 天失败",
+                            style = NumberTiny,
+                            color = Ink.error,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
             }
+            item(key = "grid") {
+                MonthGrid(
+                    grid = selectedGrid,
+                    onSelect = { dayDetail = it },
+                )
+            }
+            // 这个账号攒下来的东西：
+            // 有余额的画余额线（小黑盒 H 币、B 站 B 币），其余画每天拿到多少。
+            rewardTrend(selectedEntry.platform, selectedHistory)?.let { trend ->
+                item(key = "trend") {
+                    RewardTrendCard(trend)
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
         }
+        // 底栏是浮在内容上面的玻璃：留白放在列表末尾（而不是列表容器的 padding），
+        // 这样内容才能滑到栏底下去——那正是玻璃该有的样子。
+        item(key = "tail") { Spacer(Modifier.height(TAB_BOTTOM)) }
     }
 
     dayDetail?.let { cell ->
@@ -214,20 +248,26 @@ internal fun RecordsTab(
                         },
                     )
                     cell.time?.let { append(" · $it") }
-                    cell.expDelta?.let { append("\n经验 ${if (it >= 0) "+" else ""}$it") }
-                    if (cell.coinDelta != 0L) {
-                        append("\nH币 ${if (cell.coinDelta > 0) "+" else ""}${cell.coinDelta}")
-                    }
-                    cell.batteryDelta?.let { append("\n电池 ${if (it > 0) "+" else ""}$it") }
-                    // 平台账号没有 H 币/电池，结果看平台自己的摘要；
-                    // 失败时 summary 就是错误文案，别和下面的原因重复
-                    if (cell.error.isNullOrBlank()) {
-                        cell.summary?.takeIf { it.isNotBlank() }?.let { append("\n$it") }
-                    }
-                    if (cell.signUnpaid) append("\n签到奖励暂未入账")
-                    cell.error?.takeIf { it.isNotBlank() }?.let { append("\n$it") }
                 },
             )
+            // 明细：各平台自己的口径，一行一项。
+            // 小黑盒是经验/盒币/电池，别的平台是它自己的收益（经验、成长值、果豆…）。
+            // 摘要里明细之外的信息（失败几个吧、游戏名单、奖励物品）跟着摘要走；
+            // 失败时摘要就是错误文案，别和下面的原因重复。
+            RewardRows.lines(cell.platform, cell)
+                .filter { cell.error.isNullOrBlank() || it.detail }
+                .forEach { line ->
+                    Spacer(Modifier.height(4.dp))
+                    DialogBody(line.text, color = if (line.detail) Ink.ink else Ink.muted)
+                }
+            if (cell.signUnpaid) {
+                Spacer(Modifier.height(4.dp))
+                DialogBody("签到奖励暂未入账", color = Ink.accent)
+            }
+            cell.error?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(4.dp))
+                DialogBody(it, color = Ink.error)
+            }
             DialogActions(
                 primary = "关闭",
                 onPrimary = { dayDetail = null },
@@ -237,11 +277,19 @@ internal fun RecordsTab(
     }
 }
 
-/** 当前自然月的格子，用于「本月完成 N 天」的统计。 */
-internal fun currentMonthCells(history: List<RunRecord>, now: Long, days: Int): List<WeekCell> {
-    val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
-    val key = calendar.get(java.util.Calendar.YEAR) * 100 + calendar.get(java.util.Calendar.MONTH) + 1
-    return weekCells(history, now, days).filter { it.monthKey == key }
+/**
+ * 当前自然月的格子，用于「本月完成 N 天」的统计。
+ *
+ * 只要当月：以前摊满 365 天再过滤，十几个账号就是一万多格白算——
+ * 而这一格是每个账号都要算一遍的。
+ */
+internal fun currentMonthCells(history: List<RunRecord>, now: Long): List<WeekCell> {
+    val base = java.time.LocalDateTime.ofInstant(
+        java.time.Instant.ofEpochMilli(now),
+        LocalZone,
+    )
+    val today = base.toLocalDate()
+    return weekCellsFrom(history, today.withDayOfMonth(1), today.dayOfMonth, base)
 }
 
 /** 总览里的一行：一个账号本月做了多少天、最近一次结果。 */

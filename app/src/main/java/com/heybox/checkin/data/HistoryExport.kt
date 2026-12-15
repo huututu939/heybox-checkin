@@ -172,6 +172,7 @@ internal fun RunRecord.toJsonObject(): org.json.JSONObject {
         // 旧的小黑盒记录不写平台字段，文件格式保持最小变化；新平台必须写。
         if (platform != Platform.HEYBOX.id) put("platform", platform)
         summary?.let { put("summary", it) }
+        balance?.let { put("balance", it) }
         if (rewards.isNotEmpty()) {
             val obj = org.json.JSONObject()
             rewards.forEach { (name, value) -> obj.put(name, value) }
@@ -236,6 +237,7 @@ internal fun runRecordFromJson(json: org.json.JSONObject, rejectFuture: Boolean 
         errorKind = json.optString("error_kind").takeIf { it.isNotEmpty() }?.take(ERROR_MAX),
         platform = platformId,
         summary = json.optString("summary").takeIf { it.isNotEmpty() }?.take(ERROR_MAX),
+        balance = if (json.has("balance")) json.optLong("balance").coerceAtLeast(0L) else null,
         rewards = rewards,
     )
 }

@@ -110,15 +110,15 @@ internal fun missBreakdown(history: List<RunRecord>, days: List<WeekCell>): List
  *
  * 失败直接给记录里的原文：它本身已经说清是哪一类（「连接超时」「要求人机验证」），
  * 再缀一个分类标签只会变成「服务：小黑盒服务器 500」这种重复。
+ *
+ * 成功时走 [RewardRows]：明细与记录页日历弹窗共用同一份，两处口径一致
+ * （这里是一行用「 · 」连起来，弹窗里是一行一项）。
  */
 internal fun detailText(cell: WeekCell): String = when (cell.state) {
-    DayState.DONE -> buildString {
-        append("经验 ")
-        append(cell.expDelta?.let { if (it >= 0) "+$it" else "$it" } ?: "—")
-        append(" · H 币 +${cell.coinDelta}")
-        cell.batteryDelta?.let { append(" · 电池 +$it") }
-        if (cell.signUnpaid) append(" · 签到奖励暂未入账")
-    }
+    DayState.DONE -> buildList {
+        addAll(RewardRows.lines(cell.platform, cell).map { it.text })
+        if (cell.signUnpaid) add("签到奖励暂未入账")
+    }.joinToString(" · ")
 
     DayState.SKIPPED -> "已在其它入口完成，没有重复请求"
     DayState.FAILED -> cell.error ?: "没有留下失败原因"
