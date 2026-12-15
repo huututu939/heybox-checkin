@@ -20,6 +20,14 @@
       "image": "https://gitee.com/hututu00/heybox-checkin/raw/master/docs/sponsor-qr.png"
     },
     {
+      "id": "release-2.3.0",
+      "title": "v2.3.0 已更新",
+      "body": "界面重做：换成白底风格，底栏与弹窗真的会折射背后的内容，页面切换也加上了转场。\n\n另外修了两个老问题：B 站经验到账后仍提示「未入账」，以及断网导致没签上的部分不会自动补跑。\n\n覆盖安装即可，无需卸载。",
+      "published_at": "2026-12-15T15:08:27+08:00",
+      "level": "important",
+      "pinned": false
+    },
+    {
       "id": "release-2.2.3",
       "title": "v2.2.3 已更新",
       "body": "新增微博平台：网页登录后，每天自动签到关注的超话。\n\n关于页也换了新样子：参考项目收进二级页，并新增「支持仓库」，可以去 GitHub 点个 Star。\n\n覆盖安装即可，无需卸载。",
