@@ -85,11 +85,14 @@ object LiquidGlassSpecs {
         hairline = 0.42f,
         hairlineSide = 0.42f,
         endShade = 0.045f,
+        rimBlur = 1.5.dp,
         blur = 0f,
     )
 
     /** 胶囊：底栏本体。偏白、强饱和、无高光，只留一圈暗线。 */
     val Pill = LiquidGlassSpec(
+        // 上游的胶囊是凹陷厚玻璃（refraction 正值），不是凸起透镜：
+        // 边缘往里拉，把最外一圈的内容挤着映出来，栏体像一块有厚度的玻璃
         refraction = 60f,
         bevel = 20f,
         dispersion = 0f,
