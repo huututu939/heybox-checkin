@@ -92,11 +92,12 @@ object AccountRegistry {
         all(context).count { it.platform == platform }
 
     /** 某平台下一个空槽位；满了返回 null。 */
-    fun freeSlot(context: Context, platform: Platform): Int? =
-        (0 until MAX_ACCOUNTS_PER_PLATFORM)
-            .firstOrNull { slot ->
-                all(context).none { it.platform == platform && it.slot == slot }
-            }
+    fun freeSlot(context: Context, platform: Platform): Int? {
+        // 以前每个槽位都把账号表重读一遍：槽位数 × 账号数 = 十几次 JSON 解析。
+        // 读一次就够。
+        val used = all(context).filter { it.platform == platform }.map { it.slot }.toSet()
+        return (0 until MAX_ACCOUNTS_PER_PLATFORM).firstOrNull { it !in used }
+    }
 
     /* ------------------------------------------------------------ 读写代理 */
 
@@ -106,9 +107,38 @@ object AccountRegistry {
         else -> PlatformStore(context).history(ref)
     }
 
-    /** 当天那条记录。 */
+    /**
+     * 当天那条记录。
+     *
+     * 走各平台单独存的那份（`KEY_TODAY_RECORD`），不再把整年历史翻一遍。
+     */
     fun todayRecord(context: Context, ref: AccountRef, now: Long = System.currentTimeMillis()): RunRecord? =
-        history(context, ref).firstOrNull { sameLocalDay(it.at, now) }
+        when (ref.platform) {
+            Platform.HEYBOX -> SessionStore(context, ref.slot).todayRecord(now)
+            else -> PlatformStore(context).todayRecord(ref, now)
+        }
+
+    /**
+     * 已经解析过的历史；没解析过是 null。
+     *
+     * 界面用它决定是「直接显示」还是「先显示个空的、等后台解析」。
+     */
+    fun cachedHistory(context: Context, ref: AccountRef): List<RunRecord>? =
+        when (ref.platform) {
+            Platform.HEYBOX -> SessionStore(context, ref.slot).cachedHistory()
+            else -> PlatformStore(context).cachedHistory(ref)
+        }
+
+    /**
+     * 预热历史缓存：把各账号的历史先在后台解析好。
+     *
+     * 记录页、详情页、导出都要整年历史。以前是「打开页面时在主线程解析」，
+     * 一次 365 条 × 十几个账号，冷启动后第一眼就是卡一下。
+     * 挪到后台预热，之后再问就是零成本。
+     */
+    suspend fun warmHistories(context: Context) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        all(context).forEach { history(context, it.ref) }
+    }
 
     fun saveRun(context: Context, ref: AccountRef, record: RunRecord) = when (ref.platform) {
         Platform.HEYBOX -> SessionStore(context, ref.slot).saveRun(record)

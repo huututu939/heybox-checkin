@@ -14,8 +14,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -69,88 +70,95 @@ internal fun DashboardTab(
     onResume: (AccountRef) -> Unit,
     onInbox: () -> Unit,
 ) {
-    val scroll = rememberScrollState()
-    Column(
+    val scroll = rememberLazyListState()
+    // 用 LazyColumn：以前是 Column + verticalScroll，屏外的账号卡也全部组合一遍，
+    // 账号一多就白花时间。列表长的时候只有看得见的那些会被组合。
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            // 账号多了以后一屏放不下，必须能滚
-            .verticalScroll(scroll)
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = TAB_BOTTOM),
+            .padding(start = 20.dp, end = 20.dp, top = 6.dp),
+        state = scroll,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column {
-                Text(
-                    "今天",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Ink.ink,
-                    fontSize = 22.sp,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    remember(dayStamp) { formatDay(System.currentTimeMillis()) },
-                    style = NumberTiny,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
-                )
-            }
-            InboxButton(unread = inboxUnread, onClick = onInbox)
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        // 暂停的账号不参与进度：它今天不会跑，算进分母会出现「已完成 0/1 + 全部已完成」
-        val counted = accounts.filter { states[it.ref]?.kind != AccountState.PAUSED }
-        val done = counted.count { states[it.ref]?.kind == AccountState.DONE }
-        // 可重跑的账号：有凭据、没暂停、登录没过期（过期的只能先重登）
-        val runnable = accounts.count { it.hasCredentials && !it.paused && !it.expired }
-        val actionLabel = todayActionLabel(
-            running = running,
-            pendingCount = pendingCount,
-            runnable = runnable,
-        )
-        val action = when {
-            actionLabel == null -> null
-            pendingCount > 0 -> onRunAll
-            else -> onRunAllForce
-        }
-        ProgressHeader(
-            done = done,
-            total = counted.size,
-            nextText = nextText,
-            actionLabel = actionLabel,
-            onAction = action,
-            segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
-        )
-
-        Spacer(Modifier.height(14.dp))
-
-        if (accounts.isEmpty()) {
-            EmptyBoard(onAddPlatform)
-        } else {
-            Column(
+        item(key = "header") {
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top,
             ) {
-                accounts.forEach { entry ->
-                    val state = states[entry.ref] ?: AccountCardState(AccountState.NONE, "—")
-                    AccountCard(
-                        entry = entry,
-                        state = state,
-                        onClick = { onOpenAccount(entry.ref) },
-                        onRelogin = { onRelogin(entry.ref) },
-                        onResume = { onResume(entry.ref) },
+                Column {
+                    Text(
+                        "今天",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Ink.ink,
+                        fontSize = 22.sp,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        remember(dayStamp) { formatDay(System.currentTimeMillis()) },
+                        style = NumberTiny,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
                     )
                 }
+                InboxButton(unread = inboxUnread, onClick = onInbox)
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        item(key = "progress") {
+            // 暂停的账号不参与进度：它今天不会跑，算进分母会出现「已完成 0/1 + 全部已完成」
+            val counted = accounts.filter { states[it.ref]?.kind != AccountState.PAUSED }
+            val done = counted.count { states[it.ref]?.kind == AccountState.DONE }
+            // 可重跑的账号：有凭据、没暂停、登录没过期（过期的只能先重登）
+            val runnable = accounts.count { it.hasCredentials && !it.paused && !it.expired }
+            val actionLabel = todayActionLabel(
+                running = running,
+                pendingCount = pendingCount,
+                runnable = runnable,
+            )
+            val action = when {
+                actionLabel == null -> null
+                pendingCount > 0 -> onRunAll
+                else -> onRunAllForce
+            }
+            ProgressHeader(
+                done = done,
+                total = counted.size,
+                nextText = nextText,
+                actionLabel = actionLabel,
+                onAction = action,
+                segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
+            )
+            Spacer(Modifier.height(14.dp))
+        }
+
+        if (accounts.isEmpty()) {
+            item(key = "empty") { EmptyBoard(onAddPlatform) }
+        } else {
+            itemsIndexed(
+                items = accounts,
+                key = { _, entry -> entry.ref.id },
+            ) { index, entry ->
+                if (index > 0) Spacer(Modifier.height(10.dp))
+                val state = states[entry.ref] ?: AccountCardState(AccountState.NONE, "—")
+                AccountCard(
+                    entry = entry,
+                    state = state,
+                    onClick = { onOpenAccount(entry.ref) },
+                    onRelogin = { onRelogin(entry.ref) },
+                    onResume = { onResume(entry.ref) },
+                )
             }
             if (accounts.size < MAX_ACCOUNTS_TOTAL) {
-                Spacer(Modifier.height(2.dp))
-                AddPlatformRow(onAddPlatform)
+                item(key = "add") {
+                    Spacer(Modifier.height(2.dp))
+                    AddPlatformRow(onAddPlatform)
+                }
             }
         }
+        // 底栏是浮在内容上面的玻璃：留白放在列表末尾（而不是列表容器的 padding），
+        // 这样内容才能滑到栏底下去——那正是玻璃该有的样子。
+        item(key = "tail") { Spacer(Modifier.height(TAB_BOTTOM)) }
     }
 }
 

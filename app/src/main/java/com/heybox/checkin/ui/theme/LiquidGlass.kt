@@ -63,8 +63,6 @@ data class LiquidGlassSpec(
     val haze: Float = 0f,
     /** 宽模糊的半径（dp）。 */
     val hazeBlur: Dp = 0.dp,
-    /** 边缘再糊一点（dp）：rim 那一圈多糊一层，边缘看着更柔。 */
-    val rimBlur: Dp = 0.dp,
 )
 
 /**
@@ -87,7 +85,6 @@ object LiquidGlassSpecs {
         hairline = 0.42f,
         hairlineSide = 0.42f,
         endShade = 0.045f,
-        rimBlur = 1.5.dp,
         blur = 0f,
     )
 
@@ -106,11 +103,12 @@ object LiquidGlassSpecs {
         hairlineSide = 0.35f,
         // 上游的胶囊是 blur 0 + haze 0.72：28% 清晰 + 72% 宽模糊。
         // 他们的底栏后面是均匀的列表，所以干净；咱们后面是白卡片和卡片间隙，
-        // 清晰的那份会把卡片文字露出来（看着脏），所以改成先糊 8dp 再混一点宽模糊。
-        blur = 8f,
+        // 清晰的那份会把卡片文字露出来（看着脏），所以改成先糊 5dp 再混一点宽模糊。
+        //
+        // 模糊半径 8 → 5：底栏是常驻控件，这层模糊每帧都要铺满整条栏。
+        blur = 5f,
         haze = 0.4f,
-        hazeBlur = 16.dp,
-        rimBlur = 1.5.dp,
+        hazeBlur = 12.dp,
     )
 
     /** 弹窗：比常规玻璃厚得多。读文字优先，模糊给足。 */
@@ -118,13 +116,15 @@ object LiquidGlassSpecs {
         refraction = 60f,
         bevel = 20f,
         dispersion = 0f,
-        tint = Color(0xD6F9F9F9),
+        // 模糊 8 → 4：弹窗是全 App 最大的一块玻璃（能占掉半屏），
+        // 模糊半径减一半，直通色补一点，文字照样压得住。
+        tint = Color(0xE0F9F9F9),
         saturation = 1.35f,
         brightness = 1.1f,
         rim = 0f,
         hairline = 0.2f,
         hairlineSide = 0.2f,
-        blur = 8f,
+        blur = 4f,
     )
 
     /** 常规玻璃：弹窗、面板。偏白、有饱和度、细暗线加一点顶高光。 */
@@ -144,6 +144,21 @@ object LiquidGlassSpecs {
         blur = 2.5f,
     )
 }
+
+/**
+ * 降级档：形状不变，光学链路砍一半。
+ *
+ * 砍掉的是最贵的两处：宽模糊（haze，每像素多 4 次取样）和色散（再 2 次）。
+ * 模糊半径收一半——模糊一少，背后的内容就透得更明显，
+ * 所以直通色要补实一点（+0.28），不然底栏下面的字会清清楚楚地露出来。
+ */
+fun LiquidGlassSpec.lite(): LiquidGlassSpec = copy(
+    dispersion = dispersion * 0.5f,
+    haze = 0f,
+    hazeBlur = 0.dp,
+    blur = (blur * 0.5f).coerceAtLeast(0f),
+    tint = if (tint.alpha > 0f) tint.copy(alpha = (tint.alpha + 0.28f).coerceAtMost(1f)) else tint,
+)
 
 /**
  * 液态玻璃 shader（AGSL）。
@@ -172,7 +187,6 @@ uniform float hairlinePx;     // 暗线宽度(px)
 uniform float texel;          // 1 个设备像素折合多少 shader 坐标
 uniform float hazeAmount;     // 宽模糊的混合比例
 uniform float hazeRadius;     // 宽模糊半径(px)
-uniform float rimBlurPx;      // 边缘额外模糊(px)
 
 const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
 
@@ -190,16 +204,18 @@ float2 gradRoundRect(float2 p, float2 halfSize, float r) {
     return sign(p) * float2(gx, 1.0 - gx);
 }
 
-// 宽模糊：黄金角螺旋上取样，分布和上游的 Vogel disc 一样，
-// 只是点数少一些（我们的面板小，8 点足够）。
+// 宽模糊：黄金角螺旋上取样，分布和上游的 Vogel disc 一样。
+//
+// 点数是 4 不是 8：底栏的玻璃每帧要铺满整条栏，这一层每多一个点就是多一遍全屏取样。
+// 我们的背景是近白的中性底，4 个点已经看不出星芒。
 half4 wideBlur(float2 coord, float radius) {
     if (radius <= 0.5) return content.eval(coord);
     half4 sum = content.eval(coord);
     float total = 1.0;
     float angle = 2.39996322973;
     vec2 ray = vec2(1.0, 0.0);
-    for (int i = 0; i < 8; i++) {
-        float t = (float(i) + 0.5) / 8.0;
+    for (int i = 0; i < 4; i++) {
+        float t = (float(i) + 0.5) / 4.0;
         sum += content.eval(coord + ray * (radius * sqrt(t)));
         total += 1.0;
         ray = vec2(
@@ -278,17 +294,6 @@ half4 main(float2 coord) {
         glass += (vec3(coverage) - (1.0 - rim.x) * glass) * shine;
     }
 
-    // 边缘再糊一层：rim 附近多取几处，边缘的过渡更柔（上游的 rimBlur）
-    if (rimBlurPx > 0.5 && inset < rimBlurPx * 4.0) {
-        float k = rimBlurPx * 0.6;
-        half4 soft = base
-            + content.eval(coord + shift + vec2(k, 0.0))
-            + content.eval(coord + shift - vec2(k, 0.0))
-            + content.eval(coord + shift + vec2(0.0, k))
-            + content.eval(coord + shift - vec2(0.0, k));
-        base = mix(base, soft / 5.0, 1.0 - inset / (rimBlurPx * 4.0));
-    }
-
     // ---- 7. 暗线：画在「没折射过的背景」上，侧边更狠，留有下限
     if (edge.x > 0.0 || rim.y > 0.0) {
         float line = clamp((hairlinePx - inset) / max(texel, 1e-4) + 0.5, 0.0, 1.0);
@@ -346,7 +351,6 @@ fun BackdropEffectScope.liquidGlass(spec: LiquidGlassSpec, radiusPx: Float) {
         setFloatUniform("texel", texel)
         setFloatUniform("hazeAmount", spec.haze)
         setFloatUniform("hazeRadius", spec.hazeBlur.toPx())
-        setFloatUniform("rimBlurPx", spec.rimBlur.toPx())
     }
 }
 
@@ -374,7 +378,9 @@ fun Modifier.liquidGlass(
 ): Modifier {
     val backdrop = LocalBackdrop.current
     if (backdrop == null) return this
-    val themed = spec.withThemeTint()
+    // 机器扛不住的时候自动换便宜的玻璃（见 [ProvideGlassQuality]）
+    val quality = LocalGlassQuality.current
+    val themed = (if (quality == GlassQuality.Lite) spec.lite() else spec).withThemeTint()
     val layer = drawBackdrop(
         backdrop = backdrop,
         shape = { shape },

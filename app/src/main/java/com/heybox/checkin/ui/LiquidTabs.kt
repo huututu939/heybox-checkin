@@ -28,11 +28,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,8 +60,11 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.ui.theme.Glass
+import com.heybox.checkin.ui.theme.GlassQuality
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.LiquidGlassSpecs
+import com.heybox.checkin.ui.theme.LocalGlassQuality
+import com.heybox.checkin.ui.theme.lite
 import com.heybox.checkin.ui.theme.liquidGlass
 import com.heybox.checkin.ui.theme.withThemeTint
 import com.kyant.backdrop.Backdrop
@@ -75,6 +80,7 @@ import kotlin.math.roundToInt
 import kotlin.math.tanh
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private val BarHeight = 64.dp
@@ -238,7 +244,10 @@ internal class DampedTabDrag(
 @Composable
 internal fun LiquidBottomBar(
     modifier: Modifier = Modifier,
+    /** 静态背景层（光斑）。一直都在。 */
     backdrop: Backdrop,
+    /** 页面内容层。可能为空——为空时底栏只折射背景。 */
+    pageBackdrop: Backdrop? = null,
     tab: HomeTab,
     darkTheme: Boolean,
     onTab: (HomeTab) -> Unit,
@@ -249,6 +258,16 @@ internal fun LiquidBottomBar(
     val tabs = HomeTab.entries
     val barWidth = TabWidth * tabs.size + BarInset * 2
     val tabWidthPx = with(density) { TabWidth.toPx() }
+
+    /**
+     * 底栏平时只折射静态背景层。
+     *
+     * 页面层每帧要把整页重录一遍（等于整页画两遍），滚动时那一半的开销全在它身上。
+     * 只有弹窗打开时才用页面层——那时弹窗的玻璃要折射背后的内容，页面反正也不动。
+     */
+    val dialogOpen = LocalDialogOverlay.current?.hasDialogs == true
+    val combined = rememberCombinedBackdrop(backdrop, pageBackdrop ?: backdrop)
+    val barBackdrop = if (dialogOpen && pageBackdrop != null) combined else backdrop
 
     val currentTab by rememberUpdatedState(tab)
     val onTabNow by rememberUpdatedState(onTab)
@@ -281,19 +300,30 @@ internal fun LiquidBottomBar(
     // 玻璃珠的色散才能把它分成红绿蓝三份，在珠子顶角画出一道彩虹弧
     val barGlassBackdrop = rememberLayerBackdrop()
     // 三层一起折射：页面 → 底栏玻璃（磨砂底）→ 页签图标（最上，保持清晰）
-    val beadBackdrop = rememberCombinedBackdrop(backdrop, barGlassBackdrop, tabsBackdrop)
+    val beadBackdrop = rememberCombinedBackdrop(barBackdrop, barGlassBackdrop, tabsBackdrop)
 
     val press = drag.press.value
     // 珠子此刻盖住的是哪一格：盖住的那份可见副本要隐去（珠子是透明的，两份会叠成重影）。
     // 必须按「珠子盖住谁」算，不能按「谁被选中」——长按拖动时珠子已经挪到别的页签上，
     // 还按选中项藏的话，起始的那个页签会凭空消失。
-    val beadIndex = drag.value.value.roundToInt().coerceIn(0, tabs.lastIndex)
+    //
+    // 不能在组合期直接读 drag.value：拖动时它每帧都在变，一变就重组整条底栏，
+    // 两套玻璃效果链都要重建。改成只在「跨格」时才写状态，
+    // 而且这个状态只被页签项读——重组范围就只剩那几个小件。
+    val beadIndex = remember { mutableIntStateOf(tabs.indexOf(tab).coerceAtLeast(0)) }
+    LaunchedEffect(drag) {
+        snapshotFlow { drag.value.value.roundToInt() }
+            .distinctUntilChanged()
+            .collect { round -> beadIndex.value = round.coerceIn(0, tabs.lastIndex) }
+    }
     // 静止时保留一层浅玻璃（比上游的 10% 黑更贴合这套配色），按下再淡出
     val surface = Ink.surface.copy(alpha = 0.42f)
     val pressedShade = (if (darkTheme) Color.White else Color.Black).copy(alpha = 0.03f * press)
     val accent = Ink.accent
+    // 机器扛不住的时候自动换便宜的玻璃（见 ProvideGlassQuality）
+    val lite = LocalGlassQuality.current == GlassQuality.Lite
     // 内联调用不过 Modifier 那层，直通色要自己按明暗取
-    val barGlass = LiquidGlassSpecs.Pill.withThemeTint()
+    val barGlass = (if (lite) LiquidGlassSpecs.Pill.lite() else LiquidGlassSpecs.Pill).withThemeTint()
     // Android 12 以下连模糊都没有，栏体只剩一层透明壳子；
     // 垫一层实底，才像块玻璃而不是空气
     val barSurface = if (com.kyant.backdrop.isRenderEffectSupported()) {
@@ -328,7 +358,7 @@ internal fun LiquidBottomBar(
                     .matchParentSize()
                     .layerBackdrop(barGlassBackdrop)
                     .drawBackdrop(
-                        backdrop = backdrop,
+                        backdrop = barBackdrop,
                         shape = { pill },
                         effects = {
                             // 栏体：上游的 pill 预设（只有暗线没有高光）；
@@ -406,7 +436,7 @@ internal fun LiquidBottomBar(
                         TabItem(
                             label = item.label,
                             selected = tab == item,
-                            covered = index == beadIndex,
+                            covered = { beadIndex.value == index },
                             icon = item.icon,
                             press = press,
                         ) { onTabNow(item) }
@@ -436,11 +466,12 @@ internal fun LiquidBottomBar(
                             effects = {
                                 // 透镜：上游的 lens 预设。静止就常驻折射，
                                 // 按下把折射和色散再推一点
+                                val lens = LiquidGlassSpecs.Lens.copy(
+                                    refraction = LiquidGlassSpecs.Lens.refraction - 1.2f * press,
+                                    dispersion = LiquidGlassSpecs.Lens.dispersion + 1.5f * press,
+                                )
                                 liquidGlass(
-                                    LiquidGlassSpecs.Lens.copy(
-                                        refraction = LiquidGlassSpecs.Lens.refraction - 1.2f * press,
-                                        dispersion = LiquidGlassSpecs.Lens.dispersion + 1.5f * press,
-                                    ),
+                                    if (lite) lens.lite() else lens,
                                     32.dp.toPx(),
                                 )
                             },
@@ -468,8 +499,12 @@ internal enum class TabIcon { Today, Record, Settings }
 private fun TabItem(
     label: String,
     selected: Boolean,
-    /** 玻璃珠此刻盖住了这一格：可见的那份要让位给珠子里的副本。 */
-    covered: Boolean,
+    /**
+     * 玻璃珠此刻盖住了这一格：可见的那份要让位给珠子里的副本。
+     *
+     * 用函数而不是布尔值：状态在页签项自己身上读，重组范围才只到这里。
+     */
+    covered: () -> Boolean,
     icon: TabIcon,
     press: Float,
     onClick: () -> Unit,
@@ -480,6 +515,7 @@ private fun TabItem(
     // 有透镜时，珠子盖住的那一格不再画可见的一份：珠子是透明的，两份会叠成重影；
     // 没有折射的机型（API < 33）必须留着，否则那一格会凭空消失
     val lensActive = com.kyant.backdrop.isRuntimeShaderSupported()
+    val hidden = covered() && lensActive
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -494,7 +530,7 @@ private fun TabItem(
             .clip(RoundedCornerShape(percent = 50))
             .clickable(interactionSource = null, indication = null, role = Role.Tab, onClick = onClick),
     ) {
-        if (!(covered && lensActive)) {
+        if (!hidden) {
             Canvas(Modifier.size(19.dp)) {
                 drawTabIcon(icon, color, holeColor = canvasColor)
             }

@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +69,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 internal const val SHARE_POST = "1"
 internal const val SHARE_GAME = "19"
@@ -147,7 +147,7 @@ internal fun HomeScreen(
     resumeTick: Int,
     /** 页面内容的后景，由 App 层创建：弹窗也要折射它，所以不在这儿另开一份。 */
     pageBackdrop: com.kyant.backdrop.backdrops.LayerBackdrop,
-    previewHistory: List<RunRecord>? = null,
+    previewHistory: Map<Platform, List<RunRecord>>? = null,
     previewUpdate: UpdateInfo? = null,
     previewInbox: List<InboxMessage>? = null,
     /** 走查用：直接落在指定页签，不点也能看。 */
@@ -263,9 +263,9 @@ internal fun HomeScreen(
         if (PlatformRecordSync.refreshToday(context)) dataTick++
     }
     // 运行态：哪个账号在跑、跑到哪一步。放在 states 之前，卡片要用它。
-    val runningAny by RunState.running.collectAsState()
-    val runningRef by RunState.account.collectAsState()
-    val stage by RunState.stage.collectAsState()
+    val runningAny by RunState.running.collectAsStateWithLifecycle()
+    val runningRef by RunState.account.collectAsStateWithLifecycle()
+    val stage by RunState.stage.collectAsStateWithLifecycle()
     val running = runningAny && runningRef != null
 
     // 每个账号今天的状态；平台差异在 [accountState] 里消化
@@ -412,6 +412,13 @@ internal fun HomeScreen(
         foundBackup = plan
     }
 
+    // 历史预热：记录页、详情页、导出都要整年历史。
+    // 以前是「打开页面时在主线程解析」，第一次打开记录页就是一次可见的卡顿；
+    // 现在提前在后台解析好，之后界面再问就是零成本。
+    LaunchedEffect(Unit) {
+        if (previewHistory == null) AccountRegistry.warmHistories(context)
+    }
+
     update?.let { info ->
         UpdateDialog(
             info = info,
@@ -478,22 +485,27 @@ internal fun HomeScreen(
         permissions = readPermissions(context)
         val scheduledNow = store.scheduledEnabled()
         val pausedNow = detailRef?.let { AccountRegistry.paused(context, it) } ?: false
-        if (scheduledNow && !(RunLock.isBusy() || RunState.running.value)) {
-            val now = System.currentTimeMillis()
-            // 逐个账号确认闹钟：被 ROM 清掉的重新落一次，时间已过的重新抽。
-            // 只按 0 号槽的 next_trigger 操作会把这个号的时间写到别的账号上。
-            accounts.forEach { entry ->
-                val ref = entry.ref
-                if (AccountRegistry.paused(context, ref) || !entry.hasCredentials) return@forEach
-                val at = AccountRegistry.nextTrigger(context, ref)
-                when {
-                    entry.expired -> Scheduler.scheduleNext(context, ref, skipToday = true)
-                    at <= 0L || at <= now -> Scheduler.scheduleNext(context, ref)
-                    else -> Scheduler.rearm(context, at, ref)
+        // 逐个账号确认闹钟：被 ROM 清掉的重新落一次，时间已过的重新抽。
+        // 只按 0 号槽的 next_trigger 操作会把这个号的时间写到别的账号上。
+        //
+        // 每个账号要两次 AlarmManager binder 往返 + 一次 prefs 写，还有 JobScheduler 查询，
+        // 十几个账号就是几十次 binder 往返——挪到后台，别把「回到前台」那一帧卡住。
+        val next = withContext(Dispatchers.IO) {
+            if (scheduledNow && !(RunLock.isBusy() || RunState.running.value)) {
+                val now = System.currentTimeMillis()
+                accounts.forEach { entry ->
+                    val ref = entry.ref
+                    if (AccountRegistry.paused(context, ref) || !entry.hasCredentials) return@forEach
+                    val at = AccountRegistry.nextTrigger(context, ref)
+                    when {
+                        entry.expired -> Scheduler.scheduleNext(context, ref, skipToday = true)
+                        at <= 0L || at <= now -> Scheduler.scheduleNext(context, ref)
+                        else -> Scheduler.rearm(context, at, ref)
+                    }
                 }
             }
+            if (scheduledNow) earliestNext(context, accounts) else (0L to com.heybox.checkin.data.NextKind.NONE)
         }
-        val next = if (scheduledNow) earliestNext(context, accounts) else (0L to com.heybox.checkin.data.NextKind.NONE)
         plan = AutoPlan(
             scheduled = scheduledNow,
             nextAt = next.first,
@@ -505,12 +517,13 @@ internal fun HomeScreen(
         // 上面可能刚重抽/补写了各账号的 next_trigger。卡片是在这个 effect 之前算的，
         // 不递增就还显示修正前的旧时刻，得等下一次重组才刷新。
         dataTick++
-        Widgets.refresh(context)
+        // 小组件刷新要读各账号的历史（以前是整年 365 条），放后台
+        withContext(Dispatchers.IO) { Widgets.refresh(context) }
     }
     LaunchedEffect(running) {
         if (previewHistory != null) return@LaunchedEffect
         if (running) return@LaunchedEffect
-        val next = earliestNext(context, accounts)
+        val next = withContext(Dispatchers.IO) { earliestNext(context, accounts) }
         plan = plan.copy(
             scheduled = store.scheduledEnabled(),
             nextAt = next.first,
@@ -518,7 +531,7 @@ internal fun HomeScreen(
             endHour = store.windowEnd(),
             nextKind = next.second,
         )
-        Widgets.refresh(context)
+        withContext(Dispatchers.IO) { Widgets.refresh(context) }
     }
 
     // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
@@ -529,13 +542,10 @@ internal fun HomeScreen(
     BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
 
     // 页面层的后景由 App 层传进来（弹窗也要折射它）
-    // 底栏要同时折射「页面内容」和「背景光斑」：只取页面层的话，空白处是透明的，玻璃会发灰
+    // 底栏平时只折射静态背景层：页面层每帧要把整页重录一遍（等于整页画两遍），
+    // 滚动时那一半的开销全在它身上。弹窗打开时才用页面层，那时页面也不动。
     val rootBackdrop = LocalBackdrop.current
-    val barBackdrop = if (rootBackdrop != null) {
-        rememberCombinedBackdrop(rootBackdrop, pageBackdrop)
-    } else {
-        pageBackdrop
-    }
+    val barBackdrop = rootBackdrop ?: pageBackdrop
 
     val pendingCount = accounts.count {
         val kind = states[it.ref]?.kind
@@ -576,13 +586,16 @@ internal fun HomeScreen(
             runScope.launch {
                 try {
                     for (ref in targets) {
-                        while (RunLock.isBusy()) delay(400)
+                        // 等上一次真正跑完。
+                        // 放在后台等：原来在主线程上每 400ms 醒一次，
+                        // 一次签到十几秒就是几十次唤醒，每次都要重组一遍卡片。
+                        withContext(Dispatchers.IO) { while (RunLock.isBusy()) delay(400) }
                         runCatching { CheckInService.start(context, ref, force = true) }
                             .onSuccess { error = null }
                             .onFailure { reportStartFailure(it) }
                         // 等服务真正接住这次执行，再等它跑完
                         delay(700)
-                        while (RunLock.isBusy()) delay(400)
+                        withContext(Dispatchers.IO) { while (RunLock.isBusy()) delay(400) }
                         dataTick++
                     }
                 } finally {
@@ -684,7 +697,12 @@ internal fun HomeScreen(
             }
             is HomePage.Detail -> {
                 val detail = p.entry
-            val history = if (previewHistory != null) previewHistory else AccountRegistry.history(context, detail.ref)
+            // 历史要记着：以前每次重组都重新取一次，下面那个按 history 记的
+            // remember 每次都不命中，365 天的格子跟着重算一遍
+            val history = remember(detail.ref, previewHistory, dataTick) {
+                if (previewHistory != null) previewHistory[detail.platform].orEmpty()
+                else AccountRegistry.history(context, detail.ref)
+            }
             val record = history.firstOrNull { AccountRegistry.sameLocalDay(it.at, System.currentTimeMillis()) }
             val cells = remember(history, dayTick) { weekCells(history, System.currentTimeMillis()) }
             // 开关状态放在这里：只写存储不刷新状态的话，点完开关要等下一次重组才有反应
@@ -837,11 +855,7 @@ internal fun HomeScreen(
             }
             HomePage.Main -> {
         Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .layerBackdrop(pageBackdrop),
-            ) {
+            PageContentLayer(pageBackdrop) {
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
@@ -987,6 +1001,7 @@ internal fun HomeScreen(
             LiquidBottomBar(
                 modifier = Modifier.align(Alignment.BottomCenter),
                 backdrop = barBackdrop,
+                pageBackdrop = pageBackdrop,
                 tab = tab,
                 darkTheme = darkTheme,
                 onTab = { tab = it },
@@ -1075,6 +1090,30 @@ internal fun HomeScreen(
                 },
             )
         }
+    }
+}
+
+/**
+ * 页签内容层。
+ *
+ * 平时**不录**进后景层：录一遍等于整页画两遍，滚动时那一半的开销全在这里。
+ * 只有弹窗打开时才录——那时弹窗的玻璃要折射背后的页面内容，而页面反正不动。
+ *
+ * 「有没有弹窗」在这里读，而不是在首页读：状态变化只会让这一小层重组，
+ * 不会把整页拖下水。
+ */
+@Composable
+private fun PageContentLayer(
+    pageBackdrop: com.kyant.backdrop.backdrops.LayerBackdrop,
+    content: @Composable () -> Unit,
+) {
+    val dialogOpen = LocalDialogOverlay.current?.hasDialogs == true
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (dialogOpen) Modifier.layerBackdrop(pageBackdrop) else Modifier),
+    ) {
+        content()
     }
 }
 

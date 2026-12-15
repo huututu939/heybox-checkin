@@ -26,6 +26,15 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * 历史单独一个 prefs 文件。
+     *
+     * 一年的记录有上百 KB，和账号设置挤在同一个文件里：每写一次设置
+     * （签到时每个阶段都要写一次）都要把整份 XML 重写一遍，
+     * 而暂停时系统还要等这些写落盘——那是主线程上的卡顿。
+     */
+    private val historyPrefs = appContext.getSharedPreferences(HISTORY_PREFS_NAME, Context.MODE_PRIVATE)
+
     init {
         ensureMigrated()
     }
@@ -77,7 +86,11 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         )
     }
 
-    fun clear() = prefs.edit().clear().apply()
+    fun clear() {
+        prefs.edit().clear().apply()
+        historyPrefs.edit().clear().apply()
+        HistoryCache.invalidateAll()
+    }
 
     /* ---------------------------------------------------------------- 账号列表 */
 
@@ -153,8 +166,14 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     fun removeAccount(slot: Int) {
         val removedId = accounts().firstOrNull { it.slot == slot }?.heyboxId
         val editor = prefs.edit()
-        ACCOUNT_KEYS.forEach { base -> editor.remove(accountKey(base, slot)) }
+        val historyEditor = historyPrefs.edit()
+        ACCOUNT_KEYS.forEach { base ->
+            editor.remove(accountKey(base, slot))
+            historyEditor.remove(accountKey(base, slot))
+        }
         editor.apply()
+        historyEditor.apply()
+        HistoryCache.invalidate(accountKey(KEY_RUN_HISTORY, slot))
         val remaining = accounts().filterNot { it.slot == slot }
         prefs.edit().putString(KEY_ACCOUNTS, encodeAccounts(remaining)).apply()
         // 重新登录同一个号时，备份恢复提示应该还能再出现一次
@@ -224,36 +243,121 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     /** 桌面小组件要原始 JSON（不解析成对象，省一次转换）；按当前槽位读。 */
     internal fun runRecordJson(): String? = prefs.getString(key(KEY_RUN_RECORD), null)
 
+    /**
+     * 历史原文：优先从新文件读，老文件里还有就抄过来。
+     *
+     * 抄写顺序是「先写新的、确认落盘、再删老的」：
+     * 中途进程被杀也不会丢——两份都在，新的那份算数。
+     */
+    private fun historyRaw(): String? {
+        val fresh = historyPrefs.getString(key(KEY_RUN_HISTORY), null)
+        if (fresh != null) return fresh
+        val legacy = prefs.getString(key(KEY_RUN_HISTORY), null) ?: return null
+        historyPrefs.edit().putString(key(KEY_RUN_HISTORY), legacy).commit()
+        if (historyPrefs.getString(key(KEY_RUN_HISTORY), null) == legacy) {
+            prefs.edit().remove(key(KEY_RUN_HISTORY)).apply()
+        }
+        return legacy
+    }
+
     /** 最近 N 天的记录，按时间倒序；同一天只保留最后一次写入。 */
     fun history(): List<RunRecord> {
-        val raw = prefs.getString(key(KEY_RUN_HISTORY), null) ?: return emptyList()
-        return runCatching {
-            val array = org.json.JSONArray(raw)
-            (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.let { runRecordFromJson(it) }
-            }
-        }.getOrElse {
-            // 解析失败不等于「没有历史」：先把损坏原文抢救到独立键，不让下一次
-            // append 用单条记录把它盖掉；备份写入在恢复前也会暂停（见 HistoryBackup）。
-            prefs.edit().putString(key(KEY_RUN_HISTORY_BROKEN), raw).remove(key(KEY_RUN_HISTORY)).apply()
+        val cacheKey = key(KEY_RUN_HISTORY)
+        val cached = HistoryCache.entry(cacheKey)
+        // 解析一次就留着：以前每次重组都要把整年历史重新解析一遍，
+        // 执行阶段一跳就重算一次，一轮签到下来几百次，全在主线程。
+        if (cached.historyLoaded) return cached.history.orEmpty()
+        val raw = historyRaw()
+        val result = if (raw == null) {
             emptyList()
+        } else {
+            runCatching {
+                val array = org.json.JSONArray(raw)
+                (0 until array.length()).mapNotNull { index ->
+                    array.optJSONObject(index)?.let { runRecordFromJson(it) }
+                }
+            }.getOrElse {
+                // 解析失败不等于「没有历史」：先把损坏原文抢救到独立键，不让下一次
+                // append 用单条记录把它盖掉；备份写入在恢复前也会暂停（见 HistoryBackup）。
+                historyPrefs.edit().putString(key(KEY_RUN_HISTORY_BROKEN), raw)
+                    .remove(key(KEY_RUN_HISTORY)).apply()
+                emptyList()
+            }
         }
+        cached.history = result
+        cached.historyLoaded = true
+        return result
+    }
+
+    /**
+     * 今天那条记录。
+     *
+     * 单独存一份（几百字节），界面问「今天签得怎么样」时只读这一条，
+     * 不用把整年历史重新解析一遍——卡片状态在执行阶段跳变时会重算，
+     * 那条路径上不能再带着 365 条 JSON。
+     */
+    fun todayRecord(now: Long = System.currentTimeMillis()): RunRecord? {
+        val cacheKey = key(KEY_RUN_HISTORY)
+        val cached = HistoryCache.entry(cacheKey)
+        if (!cached.todayLoaded) {
+            val storedDay = historyPrefs.getInt(key(KEY_TODAY_DAY), 0)
+            val record = if (storedDay > 0) {
+                historyPrefs.getString(key(KEY_TODAY_RECORD), null)?.let { raw ->
+                    runCatching { runRecordFromJson(org.json.JSONObject(raw)) }.getOrNull()
+                }
+            } else {
+                // 老数据没有单独存的那份：全量解析一次，找到今天这条（此后再不解析）
+                history().firstOrNull { dayKey(it.at) == dayKey(now) }
+            }
+            cached.todayDay = if (storedDay > 0) storedDay else dayKey(now)
+            cached.today = record
+            cached.todayLoaded = true
+        }
+        // 存的那天不是今天，就说明今天还没跑（跨过零点也对得上）
+        return if (cached.todayDay == dayKey(now)) cached.today else null
+    }
+
+    /** 已经解析过的历史；没解析过是 null。 */
+    internal fun cachedHistory(): List<RunRecord>? = HistoryCache.parsed(key(KEY_RUN_HISTORY))
+
+    /**
+     * 把「今天那条」单独存一份。
+     *
+     * 只在「不早于已存的那天」时覆盖：补签昨天不能把今天的挤掉。
+     */
+    private fun writeToday(record: RunRecord) {
+        val day = dayKey(record.at)
+        val stored = historyPrefs.getInt(key(KEY_TODAY_DAY), 0)
+        if (!shouldReplaceToday(stored, day)) return
+        historyPrefs.edit()
+            .putInt(key(KEY_TODAY_DAY), day)
+            .putString(key(KEY_TODAY_RECORD), record.toJsonObject().toString())
+            .apply()
     }
 
     /** 历史数据解析失败过，原文还留在 [historyBrokenRaw]；导入备份成功后清掉。 */
-    fun historyCorrupted(): Boolean = prefs.getString(key(KEY_RUN_HISTORY_BROKEN), null) != null
+    fun historyCorrupted(): Boolean = brokenRaw() != null
 
-    fun historyBrokenRaw(): String? = prefs.getString(key(KEY_RUN_HISTORY_BROKEN), null)
+    fun historyBrokenRaw(): String? = brokenRaw()
 
-    fun clearHistoryCorrupted() = prefs.edit().remove(key(KEY_RUN_HISTORY_BROKEN)).apply()
+    fun clearHistoryCorrupted() = historyPrefs.edit().remove(key(KEY_RUN_HISTORY_BROKEN)).apply()
+
+    /** 解析失败时抢救下来的原文；老文件里也看一眼。 */
+    private fun brokenRaw(): String? =
+        historyPrefs.getString(key(KEY_RUN_HISTORY_BROKEN), null)
+            ?: prefs.getString(key(KEY_RUN_HISTORY_BROKEN), null)
 
     private fun appendHistory(record: RunRecord) {
         val day = dayKey(record.at)
         val kept = history().filter { dayKey(it.at) != day }
-        val list = (listOf(record) + kept).take(HISTORY_DAYS)
+        // 按时间倒序收尾：补签昨天时新记录不是最新的，不排序的话
+        // 「最近一次」会取错人。
+        val list = (listOf(record) + kept).sortedByDescending { it.at }.take(HISTORY_DAYS)
         val array = org.json.JSONArray()
         list.forEach { array.put(it.toJsonObject()) }
-        prefs.edit().putString(key(KEY_RUN_HISTORY), array.toString()).apply()
+        historyPrefs.edit().putString(key(KEY_RUN_HISTORY), array.toString()).apply()
+        writeToday(record)
+        HistoryCache.invalidate(key(KEY_RUN_HISTORY))
     }
 
     /** 备份恢复：同一天以备份为准，其余保留。返回合并后的天数。 */
@@ -264,7 +368,10 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         val merged = byDay.values.sortedByDescending { it.at }.take(HISTORY_DAYS)
         val array = org.json.JSONArray()
         merged.forEach { array.put(it.toJsonObject()) }
-        prefs.edit().putString(key(KEY_RUN_HISTORY), array.toString()).apply()
+        historyPrefs.edit().putString(key(KEY_RUN_HISTORY), array.toString()).apply()
+        // 备份里带了今天的记录，「今天那条」要跟着更新
+        merged.firstOrNull { dayKey(it.at) == dayKey(System.currentTimeMillis()) }?.let { writeToday(it) }
+        HistoryCache.invalidate(key(KEY_RUN_HISTORY))
         // 用户明确恢复了历史，损坏残留的原文可以清掉
         clearHistoryCorrupted()
         return merged.size
@@ -676,6 +783,8 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
     companion object {
         internal const val PREFS_NAME = "heybox_session"
+        /** 历史单独一个文件，别再和设置挤在一起。 */
+        internal const val HISTORY_PREFS_NAME = "heybox_history"
         private const val ALIAS = "heybox_session_key"
         internal const val KEY_HEYBOX_ID = "heybox_id"
         private const val KEY_PKEY = "pkey"
@@ -689,6 +798,9 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         internal const val KEY_RUN_RECORD = "run_record"
         private const val KEY_RUN_HISTORY = "run_history"
         private const val KEY_RUN_HISTORY_BROKEN = "run_history_broken"
+        /** 「今天那条」单独存：日期 + 记录本身，界面读它就不用解析整年历史。 */
+        private const val KEY_TODAY_DAY = "run_today_day"
+        private const val KEY_TODAY_RECORD = "run_today_record"
         internal const val KEY_EXPIRED = "session_expired"
         internal const val KEY_SCHEDULED = "scheduled"
         private const val KEY_WINDOW_START = "window_start"
@@ -772,6 +884,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
             KEY_HEYBOX_ID, KEY_PKEY, KEY_DEVICE_ID, KEY_TOKEN, KEY_EXPIRED, KEY_PAUSED,
             KEY_LAST_RESULT, KEY_LAST_STAGE,
             KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
+            KEY_TODAY_DAY, KEY_TODAY_RECORD,
             KEY_NEXT_TRIGGER, KEY_NEXT_KIND, KEY_LAST_RUN_DAY,
             KEY_RETRY_DAY, KEY_RETRY_COUNT,
             KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT,

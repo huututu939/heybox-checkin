@@ -6,9 +6,10 @@ import android.net.Uri
 import android.widget.Toast
 import com.heybox.checkin.data.NextKindText
 import com.heybox.checkin.data.RunRecord
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal fun describe(error: Throwable): String =
@@ -41,8 +42,34 @@ internal fun startActivityKept(context: Context, intent: Intent): Boolean =
         MainActivity.skipHideOnLeave = false
     }.isSuccess
 
-internal fun formatTime(millis: Long): String =
-    SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(millis))
+/**
+ * 日期格式化走 `java.time`。
+ *
+ * 以前用 `SimpleDateFormat`：每调一次就 new 一个，解析一遍格式还要查一次 locale。
+ * 卡片状态在执行阶段跳变时会重算，一轮签到下来要调用上百次——
+ * 这是 Android 上经典的「不知道为什么会卡一下」。
+ *
+ * `DateTimeFormatter` 是不可变的，构造一次全局复用；线程安全。
+ */
+private val Zone = ZoneId.systemDefault()
+
+internal val LocalZone: ZoneId get() = Zone
+
+internal val FmtClock: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
+internal val FmtMonthDay: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d", Locale.CHINA)
+internal val FmtMonth: DateTimeFormatter = DateTimeFormatter.ofPattern("M月", Locale.CHINA)
+internal val FmtWeekday: DateTimeFormatter = DateTimeFormatter.ofPattern("E", Locale.CHINA)
+
+private val TimeFormatter = DateTimeFormatter.ofPattern("M月d日 HH:mm", Locale.CHINA)
+private val DayFormatter = DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.CHINA)
+private val MonthDayFormatter = DateTimeFormatter.ofPattern("M/d", Locale.CHINA)
+private val ClockFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
+private val ClockDateFormatter = DateTimeFormatter.ofPattern("M/d HH:mm", Locale.CHINA)
+
+private fun localDateTime(millis: Long): LocalDateTime =
+    LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), Zone)
+
+internal fun formatTime(millis: Long): String = TimeFormatter.format(localDateTime(millis))
 
 /**
  * 排班时刻：同一天只写时分，跨天带上日期。
@@ -50,10 +77,12 @@ internal fun formatTime(millis: Long): String =
  * 跨天多半是「今天的窗口已经过了，排到明天」，带上日期才不会让人以为今天还有一次。
  * 规则与小组件的 `WidgetLogic.shortTime` 一致，两处不要各写一套。
  */
-internal fun formatClock(millis: Long, now: Long): String {
-    val pattern = if (isSameLocalDay(millis, now)) "HH:mm" else "M/d HH:mm"
-    return SimpleDateFormat(pattern, Locale.CHINA).format(Date(millis))
-}
+internal fun formatClock(millis: Long, now: Long): String =
+    if (isSameLocalDay(millis, now)) {
+        ClockFormatter.format(localDateTime(millis))
+    } else {
+        ClockDateFormatter.format(localDateTime(millis))
+    }
 
 /**
  * 待执行的账号，卡片右侧写什么。
@@ -67,20 +96,16 @@ internal fun pendingTimeText(nextAt: Long, now: Long): String = when {
     else -> formatClock(nextAt, now)
 }
 
-internal fun formatDay(millis: Long): String =
-    SimpleDateFormat("M月d日 EEEE", Locale.CHINA).format(Date(millis))
+internal fun formatDay(millis: Long): String = DayFormatter.format(localDateTime(millis))
 
-internal fun formatMonthDay(millis: Long): String =
-    SimpleDateFormat("M/d", Locale.CHINA).format(Date(millis))
+internal fun formatMonthDay(millis: Long): String = MonthDayFormatter.format(localDateTime(millis))
 
 internal fun hourLabel(hour: Int): String = String.format(Locale.CHINA, "%02d:00", hour)
 
-internal fun isSameLocalDay(a: Long, b: Long): Boolean {
-    val ca = Calendar.getInstance().apply { timeInMillis = a }
-    val cb = Calendar.getInstance().apply { timeInMillis = b }
-    return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) &&
-        ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
-}
+// LocalDate.ofInstant 要 API 34，太新；atZone(ZoneId) 从 API 26 就有，用它换算。
+internal fun isSameLocalDay(a: Long, b: Long): Boolean =
+    Instant.ofEpochMilli(a).atZone(Zone).toLocalDate() ==
+        Instant.ofEpochMilli(b).atZone(Zone).toLocalDate()
 
 /**
  * 只有同一天的快照才能当「今天」用。

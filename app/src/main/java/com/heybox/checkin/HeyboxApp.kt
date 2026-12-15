@@ -15,8 +15,9 @@ class HeyboxApp : Application() {
         Diagnostics.installCrashHandler(this)
         // 通知通道随进程建好：失败通知可能先于服务 onCreate 发出（首次闹钟就启动失败时）
         Notifications.ensureChannel(this)
-        // 顺手清掉过期日志：日志只留 7 天，别让旧文件一直堆着
-        AppLog.purgeOld(this)
+        // 顺手清掉过期日志：日志只留 7 天，别让旧文件一直堆着。
+        // 读+重写最多 256 KB，别占着主线程——冷启动卡在主线程上很明显。
+        AppLog.purgeOldAsync(this)
 
         // 每次进程起来都确认值守兜底还在：JobScheduler 跨重启会恢复，
         // 但覆盖安装、清后台、部分 ROM 的省电策略会把它丢掉，这里幂等补一次。

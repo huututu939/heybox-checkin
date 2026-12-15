@@ -25,10 +25,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -414,13 +417,21 @@ internal fun MarkSpinner() {
     val color = Ink.accent
     // 静态的弧线看不出「在跑」，让它转起来
     val transition = rememberInfiniteTransition(label = "spinner")
-    val angle by transition.animateFloat(
+    val angle = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(tween(durationMillis = 900, easing = LinearEasing)),
         label = "spinnerAngle",
     )
-    Canvas(Modifier.size(18.dp).rotate(angle)) {
+    // 角度在绘制期读：以前在组合期读，每一帧都要重组一次这个小件，
+    // 连着整张账号卡一起重组。绘制期读只作废绘制，不重组。
+    val strokeWidth = with(LocalDensity.current) { 1.7.dp.toPx() }
+    val stroke = remember(color, strokeWidth) { Stroke(width = strokeWidth, cap = StrokeCap.Round) }
+    Canvas(
+        Modifier.size(18.dp).graphicsLayer {
+            rotationZ = angle.value
+        },
+    ) {
         val w = size.width
         drawArc(
             color = color,
@@ -429,7 +440,7 @@ internal fun MarkSpinner() {
             useCenter = false,
             topLeft = Offset(w * 0.08f, w * 0.08f),
             size = Size(w * 0.84f, w * 0.84f),
-            style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round),
+            style = stroke,
         )
     }
 }

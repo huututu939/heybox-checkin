@@ -29,7 +29,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +55,7 @@ import com.heybox.checkin.work.CheckInService
 import com.heybox.checkin.work.RunLock
 import com.heybox.checkin.work.RunState
 import kotlinx.coroutines.delay
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** 就绪页上一次试跑的状态。失败也留在页面上，用户能看到原因再决定要不要重试。 */
 private sealed interface Trial {
@@ -103,9 +103,9 @@ internal fun ReadyScreen(
     var showStartupHelp by remember { mutableStateOf(false) }
     var trial by remember { mutableStateOf<Trial>(Trial.Idle) }
 
-    val running by RunState.running.collectAsState()
-    val runningAccount by RunState.account.collectAsState()
-    val stage by RunState.stage.collectAsState()
+    val running by RunState.running.collectAsStateWithLifecycle()
+    val runningAccount by RunState.account.collectAsStateWithLifecycle()
+    val stage by RunState.stage.collectAsStateWithLifecycle()
     val mine = running && runningAccount == ref
 
     fun settleTrial() {

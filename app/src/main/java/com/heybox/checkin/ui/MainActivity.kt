@@ -52,6 +52,7 @@ import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.ui.theme.HeyboxTheme
 import com.heybox.checkin.ui.theme.GlassBackdrop
 import com.heybox.checkin.ui.theme.LocalBackdrop
+import com.heybox.checkin.ui.theme.ProvideGlassQuality
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
@@ -134,6 +135,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
             HeyboxTheme(darkTheme = dark) {
+                // 帧率哨兵：扛不住就自动降玻璃档位
+                ProvideGlassQuality {
                 val bgBackdrop = rememberLayerBackdrop()
                 // 页面内容单独录一层：底栏的玻璃珠和弹窗都要折射「页面上的东西」，
                 // 只折射背景光斑的话，玻璃里什么都没有
@@ -172,6 +175,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     }
+                }
                 }
             }
         }
@@ -330,9 +334,13 @@ private fun registerPlatformAccount(
 /**
  * 设计走查用的假数据：最近 95 天绝大多数完成，偶尔跳过，几个月各有一两天失败。
  *
+ * **按平台分开造**：每个平台用自己口径的奖励（rewards + 摘要），
+ * 这样在记录页点开某一天时能看到各平台真实的明细排版——
+ * 平台账号的收益走 rewards 字典，小黑盒走顶层的三个 delta，两套不能混。
+ *
  * @param missed 为 true 时最近三天都失败，用来看「连续没签上」提示条。
  */
-private fun previewRunHistory(missed: Boolean = false): List<RunRecord> {
+private fun previewRunHistory(missed: Boolean = false): Map<Platform, List<RunRecord>> {
     fun at(daysAgo: Int): Long = java.util.Calendar.getInstance().apply {
         add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
         set(java.util.Calendar.HOUR_OF_DAY, 9 + daysAgo % 5)
@@ -371,9 +379,9 @@ private fun previewRunHistory(missed: Boolean = false): List<RunRecord> {
         // 失败那天任务没跑完，四件里不该显示「已完成」
     ).withBalanceOf(done(daysAgo)).copy(taskStates = emptyMap())
 
-    // 造 95 天的数据：跨四个月，用来检查月份切换与更长的余额走势；
+    // 小黑盒：造 95 天的数据，跨四个月，用来检查月份切换与更长的余额走势；
     // 14、15 号两天留空，让月历的「没跑」计数有东西可看
-    return (94 downTo 0).mapNotNull { daysAgo ->
+    val heybox = (94 downTo 0).mapNotNull { daysAgo ->
         when {
             daysAgo == 14 || daysAgo == 15 -> null
             missed && daysAgo <= 2 -> failed(daysAgo)
@@ -381,6 +389,76 @@ private fun previewRunHistory(missed: Boolean = false): List<RunRecord> {
             daysAgo == 9 || daysAgo == 23 || daysAgo == 57 || daysAgo == 78 -> failed(daysAgo)
             daysAgo % 7 == 3 -> skipped(daysAgo)
             else -> done(daysAgo)
+        }
+    }
+    return Platform.entries.associateWith { platform ->
+        if (platform == Platform.HEYBOX) heybox else platformPreview(platform, ::at, missed)
+    }
+}
+
+/**
+ * 别的平台的走查数据：按各自的 rewards key 造记录，摘要也按平台真实的写法来。
+ *
+ * 摘要里的额外信息（贴吧的失败数、米游社的游戏名单、森空岛的奖励物品、库街区的道具名）
+ * 是日历弹窗里唯一能看到它们的地方，假数据里得带上才能验排版。
+ */
+private fun platformPreview(
+    platform: Platform,
+    at: (Int) -> Long,
+    missed: Boolean,
+): List<RunRecord> {
+    val rewards: Map<String, Long>
+    val summary: String
+    when (platform) {
+        Platform.HEYBOX -> return emptyList()
+        Platform.BILIBILI -> {
+            rewards = mapOf("exp" to 15L, "coin" to 2L)
+            summary = "经验 +15 · 投币 2"
+        }
+        Platform.TIEBA -> {
+            rewards = mapOf("forums" to 28L)
+            summary = "28 个吧已签到 · 2 个失败 · 1 个被屏蔽\n关注 40 个吧，本次签到前 30 个"
+        }
+        Platform.NETEASE -> {
+            rewards = mapOf("point" to 2L, "yunbei" to 100L)
+            summary = "成长值 +2 · 云贝 +100"
+        }
+        Platform.MIHOYO -> {
+            rewards = mapOf("signed" to 4L, "roles" to 6L, "bbs_points" to 50L)
+            summary = "原神 1/1 · 崩铁 1/1 · 绝区零 1/1\n社区打卡 成功（米游币 +50）"
+        }
+        Platform.SKLAND -> {
+            rewards = mapOf("signed" to 1L, "roles" to 3L)
+            summary = "明日方舟 1/1（龙门币×3000）"
+        }
+        Platform.KURO -> {
+            rewards = mapOf("signed" to 2L)
+            summary = "鸣潮 星声 ×5 · 战双 今日已签到"
+        }
+        Platform.SONKWO -> {
+            rewards = mapOf("signed" to 1L, "beans" to 30L)
+            summary = "杉果 果豆 +30"
+        }
+        Platform.WEIBO -> {
+            rewards = mapOf("signed" to 3L, "topics" to 5L)
+            summary = "微博 超话 3/5，1 个失败"
+        }
+    }
+    return (40 downTo 0).map { daysAgo ->
+        if (missed && daysAgo <= 2) {
+            RunRecord.failure(at(daysAgo), "网络没接通", FailureKind.NETWORK)
+                .copy(platform = platform.id)
+        } else {
+            RunRecord.fromPlatform(
+                at = at(daysAgo),
+                platform = platform,
+                success = true,
+                summary = summary,
+                // 每天的数要有点起伏：全一样的话走势图就是一把梳子，看不出任何信息
+                rewards = rewards.mapValues { (_, value) -> value + (daysAgo % 5) },
+                // B 币余额：记录页照着小黑盒的 H 币那样画一条余额走势
+                balance = if (platform == Platform.BILIBILI) 300L + (40 - daysAgo) * 4L else null,
+            )
         }
     }
 }

@@ -16,7 +16,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +33,7 @@ import com.heybox.checkin.data.AutoUpdate
 import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.ui.theme.Ink
 import java.io.File
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** 更新弹窗的状态机：下载、等授权、失败各有各的按钮。 */
 private sealed interface UpdateStage {
@@ -61,7 +61,7 @@ internal fun UpdateDialog(
 ) {
     val context = LocalContext.current
     // Wi-Fi 下可能在检查完就已经在后台下了：弹窗直接接上它的进度，不再单独下一份
-    val auto by AutoUpdate.state.collectAsState()
+    val auto by AutoUpdate.state.collectAsStateWithLifecycle()
     // 之前下过同一个版本就直接当成已下载：系统重建过 App 也不用重下
     val cached = remember(info.tag) { ApkInstaller.cachedApk(context, info.tag) }
     var stage by remember(info.tag) {
