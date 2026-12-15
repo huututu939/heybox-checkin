@@ -277,7 +277,7 @@ internal fun ReadyScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glass(RoundedCornerShape(20.dp), raised = false)
+                    .glass(20.dp, raised = false)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.Top,
             ) {

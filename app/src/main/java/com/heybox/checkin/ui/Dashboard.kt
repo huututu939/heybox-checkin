@@ -68,7 +68,7 @@ internal fun AccountCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 76.dp)
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .clickable(onClick = onClick)
             .padding(horizontal = 15.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -463,7 +463,7 @@ internal fun ProgressHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(18.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

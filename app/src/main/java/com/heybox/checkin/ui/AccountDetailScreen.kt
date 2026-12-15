@@ -323,7 +323,7 @@ internal fun AccountDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .glass(RoundedCornerShape(24.dp), raised = false)
+                .glass(24.dp, raised = false)
                 .padding(horizontal = 16.dp, vertical = 4.dp),
         ) {
             DetailTaskRow(
@@ -402,7 +402,7 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp))
+            .glass(24.dp)
             .padding(18.dp),
     ) {
         when (entry.platform) {
@@ -707,7 +707,7 @@ private fun HeyboxTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(
@@ -756,7 +756,7 @@ private fun BilibiliTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(
@@ -828,7 +828,7 @@ private fun TiebaTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(
@@ -854,7 +854,7 @@ private fun NeteaseTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(
@@ -891,7 +891,7 @@ private fun MihoyoTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         MihoyoGameRow("原神", "genshin", options, record, onToggle)
@@ -911,7 +911,7 @@ private fun SklandTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         MihoyoGameRow("明日方舟", "arknights", options, record, onToggle)
@@ -965,7 +965,7 @@ private fun MihoyoBbsRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(
@@ -1021,7 +1021,7 @@ private fun KuroTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         MihoyoGameRow("鸣潮", "wuthering", options, record, onToggle)
@@ -1035,7 +1035,7 @@ private fun SonkwoTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(
@@ -1056,7 +1056,7 @@ private fun WeiboTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(

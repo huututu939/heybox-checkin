@@ -256,7 +256,7 @@ private fun OverviewRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(20.dp), raised = false)
+            .glass(20.dp, raised = false)
             .clickable(onClick = onClick)
             .padding(horizontal = 15.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -342,7 +342,7 @@ private fun MonthGrid(grid: MonthGrid?, onSelect: (WeekCell) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(horizontal = 14.dp, vertical = 16.dp),
     ) {
         Text(

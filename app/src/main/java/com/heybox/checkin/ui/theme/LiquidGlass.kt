@@ -52,6 +52,17 @@ data class LiquidGlassSpec(
     val endShade: Float = 0f,
     /** 模糊（dp）。玻璃是「磨」不是「糊成一片」，别开大。 */
     val blur: Float = 2.5f,
+    /**
+     * 宽模糊（haze）的混合比例，0~1。
+     *
+     * 上游的胶囊是「清晰 + 宽模糊」两份采样按比例混：清晰的那份保住内容的形状，
+     * 宽模糊的那份把背景抹匀。只做宽模糊就成了磨砂片，没有玻璃的通透。
+     */
+    val haze: Float = 0f,
+    /** 宽模糊的半径（dp）。 */
+    val hazeBlur: Dp = 0.dp,
+    /** 边缘再糊一点（dp）：rim 那一圈多糊一层，边缘看着更柔。 */
+    val rimBlur: Dp = 0.dp,
 )
 
 /**
@@ -88,7 +99,13 @@ object LiquidGlassSpecs {
         rim = 0f,
         hairline = 0.35f,
         hairlineSide = 0.35f,
-        blur = 16f,
+        // 上游的胶囊是 blur 0 + haze 0.72：28% 清晰 + 72% 宽模糊。
+        // 他们的底栏后面是均匀的列表，所以干净；咱们后面是白卡片和卡片间隙，
+        // 清晰的那份会把卡片文字露出来（看着脏），所以改成先糊 8dp 再混一点宽模糊。
+        blur = 8f,
+        haze = 0.4f,
+        hazeBlur = 16.dp,
+        rimBlur = 1.5.dp,
     )
 
     /** 弹窗：比常规玻璃厚得多。读文字优先，模糊给足。 */
@@ -148,6 +165,9 @@ uniform float3 light;         // 高光强度、高光宽(px)、高光尾(px)
 uniform float2 rim;           // 叠加份额、侧边暗线强度
 uniform float hairlinePx;     // 暗线宽度(px)
 uniform float texel;          // 1 个设备像素折合多少 shader 坐标
+uniform float hazeAmount;     // 宽模糊的混合比例
+uniform float hazeRadius;     // 宽模糊半径(px)
+uniform float rimBlurPx;      // 边缘额外模糊(px)
 
 const vec3 kLuma = vec3(0.2126, 0.7152, 0.0722);
 
@@ -163,6 +183,26 @@ float2 gradRoundRect(float2 p, float2 halfSize, float r) {
     }
     float gx = step(q.y, q.x);
     return sign(p) * float2(gx, 1.0 - gx);
+}
+
+// 宽模糊：黄金角螺旋上取样，分布和上游的 Vogel disc 一样，
+// 只是点数少一些（我们的面板小，8 点足够）。
+half4 wideBlur(float2 coord, float radius) {
+    if (radius <= 0.5) return content.eval(coord);
+    half4 sum = content.eval(coord);
+    float total = 1.0;
+    float angle = 2.39996322973;
+    vec2 ray = vec2(1.0, 0.0);
+    for (int i = 0; i < 8; i++) {
+        float t = (float(i) + 0.5) / 8.0;
+        sum += content.eval(coord + ray * (radius * sqrt(t)));
+        total += 1.0;
+        ray = vec2(
+            ray.x * cos(angle) - ray.y * sin(angle),
+            ray.x * sin(angle) + ray.y * cos(angle)
+        );
+    }
+    return sum / total;
 }
 
 half4 main(float2 coord) {
@@ -193,6 +233,11 @@ half4 main(float2 coord) {
     }
 
     half4 base = content.eval(coord + shift);
+
+    // 宽模糊（haze）：和清晰的那份按比例混，玻璃才有「透」而不只是「磨」
+    if (hazeAmount > 0.001 && hazeRadius > 0.5) {
+        base = mix(base, wideBlur(coord + shift, hazeRadius), hazeAmount);
+    }
 
     // ---- 2. 色散：沿法线镜像分 R/B，靠内全量、10px 外收掉，上下边比侧边窄
     if (edge.y > 0.0 && inset < 10.0) {
@@ -226,6 +271,17 @@ half4 main(float2 coord) {
             : band;
         float shine = min(light.x * facing * tail, 1.0);
         glass += (vec3(coverage) - (1.0 - rim.x) * glass) * shine;
+    }
+
+    // 边缘再糊一层：rim 附近多取几处，边缘的过渡更柔（上游的 rimBlur）
+    if (rimBlurPx > 0.5 && inset < rimBlurPx * 4.0) {
+        float k = rimBlurPx * 0.6;
+        half4 soft = base
+            + content.eval(coord + shift + vec2(k, 0.0))
+            + content.eval(coord + shift - vec2(k, 0.0))
+            + content.eval(coord + shift + vec2(0.0, k))
+            + content.eval(coord + shift - vec2(0.0, k));
+        base = mix(base, soft / 5.0, 1.0 - inset / (rimBlurPx * 4.0));
     }
 
     // ---- 7. 暗线：画在「没折射过的背景」上，侧边更狠，留有下限
@@ -283,6 +339,9 @@ fun BackdropEffectScope.liquidGlass(spec: LiquidGlassSpec, radiusPx: Float) {
         setFloatUniform("rim", spec.rimAdded, spec.hairlineSide)
         setFloatUniform("hairlinePx", 0.67f.dp.toPx())
         setFloatUniform("texel", texel)
+        setFloatUniform("hazeAmount", spec.haze)
+        setFloatUniform("hazeRadius", spec.hazeBlur.toPx())
+        setFloatUniform("rimBlurPx", spec.rimBlur.toPx())
     }
 }
 

@@ -176,7 +176,7 @@ private fun EmptyBoard(onAddPlatform: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(androidx.compose.foundation.shape.RoundedCornerShape(24.dp), raised = false)
+            .glass(24.dp, raised = false)
             .padding(vertical = 28.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

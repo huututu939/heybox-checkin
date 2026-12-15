@@ -72,7 +72,7 @@ fun GlassLabScreen() {
                     title = "① 内容卡（实色）",
                     note = "卡片不再用玻璃：实色表面 + 1dp 细描边",
                 ) {
-                    Modifier.glass(shape = RoundedCornerShape(28.dp))
+                    Modifier.glass(28.dp)
                 }
 
                 Sample(

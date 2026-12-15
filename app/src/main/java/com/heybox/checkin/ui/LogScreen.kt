@@ -156,7 +156,7 @@ private fun Boxed(text: String) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .glass(RoundedCornerShape(16.dp), raised = false)
+            .glass(16.dp, raised = false)
             .padding(14.dp),
     ) {
         Text(

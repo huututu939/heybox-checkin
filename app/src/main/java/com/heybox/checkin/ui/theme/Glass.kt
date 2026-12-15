@@ -26,6 +26,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.kyant.shapes.RoundedCornerStyle
+import com.kyant.shapes.RoundedRectangle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -158,6 +160,38 @@ fun GlassBackdrop(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * 连续曲率的圆角。
+ *
+ * 圆形圆角在 20dp 以上看着「不像 iOS」：曲率在切点处是断的，边缘能看出折线。
+ * 连续曲率让圆角和直边的曲率也接得上，是上游那种观感的一半。
+ */
+fun continuousShape(radius: Dp): Shape = RoundedRectangle(radius, RoundedCornerStyle.Continuous)
+
+/**
+ * 内容卡：实色表面 + 1dp 细描边，圆角走连续曲率。
+ *
+ * 传圆角半径就行；形状统一由 [continuousShape] 生成。
+ */
+@Composable
+fun Modifier.glass(
+    radius: Dp,
+    raised: Boolean = true,
+    blurRadius: androidx.compose.ui.unit.Dp = 14.dp,
+    lensRadius: androidx.compose.ui.unit.Dp = 24.dp,
+    lensDepth: androidx.compose.ui.unit.Dp = 12.dp,
+    tintAlpha: Float = 0.16f,
+    dispersion: Boolean = true,
+): Modifier = glass(
+    shape = continuousShape(radius),
+    raised = raised,
+    blurRadius = blurRadius,
+    lensRadius = lensRadius,
+    lensDepth = lensDepth,
+    tintAlpha = tintAlpha,
+    dispersion = dispersion,
+)
 
 /**
  * 内容卡：实色表面 + 1dp 细描边。
