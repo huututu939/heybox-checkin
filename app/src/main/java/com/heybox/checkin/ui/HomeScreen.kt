@@ -75,6 +75,15 @@ internal const val SHARE_REVIEW = "31"
 internal val SHARE_IDS = listOf(SHARE_POST, SHARE_GAME, SHARE_REVIEW)
 
 /**
+ * 两次经验补账之间的最小间隔。
+ *
+ * B 站经验是服务端异步结算的：任务刚做完时流水里常常还没有那笔，
+ * 隔一两分钟才出现。补账查得太早会白查一次，所以留个间隔再查；
+ * 但也不能太长——半小时的间隔会让「经验已经到账、记录还写着未入账」持续小半天。
+ */
+private const val EXP_SYNC_GAP_MS = 5 * 60_000L
+
+/**
  * 自动签到的四个相关值总是成对出现（排程开关、下次触发、窗口起止），
  * 收成一份数据传递，避免页签函数一路挂八个散参数。
  */
@@ -216,11 +225,11 @@ internal fun HomeScreen(
     LaunchedEffect(resumeTick) {
         if (previewHistory != null) return@LaunchedEffect
         val now = System.currentTimeMillis()
-        if (now - lastExpSync < 30 * 60_000L) return@LaunchedEffect
+        if (now - lastExpSync < EXP_SYNC_GAP_MS) return@LaunchedEffect
         if (!PlatformRecordSync.pending(context)) return@LaunchedEffect
         lastExpSync = now
-        PlatformRecordSync.refreshToday(context)
-        dataTick++
+        // 查到经验落账才算补完；没查到就等下次回前台再查一次
+        if (PlatformRecordSync.refreshToday(context)) dataTick++
     }
     // 运行态：哪个账号在跑、跑到哪一步。放在 states 之前，卡片要用它。
     val runningAny by RunState.running.collectAsState()

@@ -181,6 +181,8 @@ internal class KuroClient(private val http: PlatformHttp) {
             summary = parts.joinToString(" · "),
             tasks = states,
             rewards = rewards,
+            // 有的游戏签上了、有的被断网打断：整次算成功，但要补跑一次把剩下的补上
+            networkIncomplete = networkError != null,
         )
     }
 

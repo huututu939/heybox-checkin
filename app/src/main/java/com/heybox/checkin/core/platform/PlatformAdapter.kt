@@ -35,6 +35,15 @@ data class PlatformRunResult(
      * 没有可对照的第二份账本，一律保持 false，不假装能判。
      */
     val signUnpaid: Boolean = false,
+    /**
+     * 有任务因为断网没做成，其余任务已经完成（所以整次仍算成功）。
+     *
+     * 只标 **断网** 引起的漏项：风控、接口报错、账号限制都不置位——那些重试也没用，
+     * 只会把请求打成高频。调用方据此隔一段时间补跑一次，把漏掉的部分补上
+     * （签到是幂等的，已经做成的会返回「已签到」）。单任务的平台用不上：
+     * 它们断网就是整次失败，走常规重试。
+     */
+    val networkIncomplete: Boolean = false,
 ) {
     companion object {
         fun failure(

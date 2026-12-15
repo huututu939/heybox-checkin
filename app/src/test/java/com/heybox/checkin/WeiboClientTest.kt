@@ -258,4 +258,31 @@ class WeiboClientTest {
         assertTrue(!result.success)
         assertEquals(FailureKind.RATE_LIMIT, result.errorKind)
     }
+
+    @Test
+    fun `一个超话断网、另一个签上时标出断网漏项`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("topicContent") ->
+                    page("100808aa" to "原神", "100808bb" to "崩铁")
+                request.url.endsWith("/ajax_proxy/chaohua/page/checkin") -> {
+                    if (request.body.orEmpty().contains("page_id=100808bb")) {
+                        throw java.io.IOException("连接超时")
+                    }
+                    checkinOk("aa")
+                }
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("SUB" to "sub-token", "SUBP" to "subp"),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(result.success)
+        assertTrue(result.networkIncomplete)
+        assertEquals("partial", result.tasks["topics"])
+        assertTrue(result.summary, result.summary.contains("1 个失败"))
+    }
 }

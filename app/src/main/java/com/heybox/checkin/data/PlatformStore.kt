@@ -215,6 +215,27 @@ internal class PlatformStore(context: Context) {
             0
         }
 
+    /**
+     * 断网漏项的补跑预算：一天一次，和「整次失败重试」分开算。
+     *
+     * 这次执行虽然算成功（其余任务已做成），但有任务被断网打断，
+     * 需要隔一会儿补跑一次把漏的补上。单独算是不想让补跑吃掉整次失败的那两次；
+     * 也**不随成功清零**——网络反复抖动时，清了预算就会一路重试到半夜。
+     */
+    fun partialRetryCount(ref: AccountRef, day: Int = todayKey()): Int =
+        if (prefs.getInt(key(ref, KEY_PARTIAL_DAY), 0) == day) {
+            prefs.getInt(key(ref, KEY_PARTIAL_COUNT), 0)
+        } else {
+            0
+        }
+
+    fun setPartialRetryCount(ref: AccountRef, day: Int, count: Int) {
+        prefs.edit()
+            .putInt(key(ref, KEY_PARTIAL_DAY), day)
+            .putInt(key(ref, KEY_PARTIAL_COUNT), count)
+            .apply()
+    }
+
     /** 成功后清预算：否则用过一次之后每天都会被判成「额度已用完」。 */
     fun resetRetry(ref: AccountRef) {
         prefs.edit()
@@ -375,6 +396,8 @@ internal class PlatformStore(context: Context) {
         const val KEY_RETRY_COUNT = "retry_count"
         const val KEY_LATE_RETRY_DAY = "late_retry_day"
         const val KEY_LATE_RETRY_COUNT = "late_retry_count"
+        const val KEY_PARTIAL_DAY = "partial_retry_day"
+        const val KEY_PARTIAL_COUNT = "partial_retry_count"
 
         /** 退出账号时要一起清掉的账号级 key（实际用时再拼平台与槽位）。 */
         val ACCOUNT_KEYS = listOf(
@@ -384,6 +407,7 @@ internal class PlatformStore(context: Context) {
             KEY_NEXT_TRIGGER, KEY_NEXT_KIND, KEY_LAST_RUN_DAY,
             KEY_RETRY_DAY, KEY_RETRY_COUNT,
             KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT,
+            KEY_PARTIAL_DAY, KEY_PARTIAL_COUNT,
         )
     }
 }

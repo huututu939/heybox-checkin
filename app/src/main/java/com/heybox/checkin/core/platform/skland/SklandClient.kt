@@ -358,6 +358,8 @@ internal class SklandClient(
             summary = parts.joinToString(" · ").take(200),
             tasks = states,
             rewards = mapOf("signed" to done.toLong(), "roles" to total.toLong()),
+            // 有的游戏签上了、有的被断网打断：整次算成功，但要补跑一次把剩下的补上
+            networkIncomplete = networkError != null,
         )
     }
 

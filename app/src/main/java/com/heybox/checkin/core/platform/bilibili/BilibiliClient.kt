@@ -7,6 +7,7 @@ import com.heybox.checkin.core.platform.QrState
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -195,6 +196,12 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         val tasks = linkedMapOf<String, String>()
         val rewards = linkedMapOf<String, Long>()
         val notes = mutableListOf<String>()
+        // 断网漏项：某个任务被断网打断，整次仍算成功，调用方会隔一会儿补跑一次。
+        // 风控（403）、接口报错都不算——重试也没用，只会打成高频。
+        var networkFailed = false
+        fun markNetwork(e: Throwable?) {
+            if (e is IOException) networkFailed = true
+        }
 
         // 每个任务单独兜底：某个任务被风控拦（B 站会直接回 403 HTML）时，
         // 不能让整次执行中断——后面还有任务，经验也还没核对。
@@ -205,6 +212,7 @@ internal class BilibiliClient(private val http: PlatformHttp) {
                 val ok = res.getOrDefault(false)
                 tasks["watch"] = if (ok) "finish" else "executed"
                 if (!ok) {
+                    markNetwork(res.exceptionOrNull())
                     val reason = res.exceptionOrNull()?.let { "：${describeFailure(it)}" } ?: ""
                     notes += "观看未结算$reason"
                 }
@@ -222,7 +230,10 @@ internal class BilibiliClient(private val http: PlatformHttp) {
                 MangaResult.ALREADY -> "finish"
                 MangaResult.FAILED -> "executed"
             }
-            res.exceptionOrNull()?.let { notes += "漫画签到失败：${describeFailure(it)}" }
+            res.exceptionOrNull()?.let {
+                markNetwork(it)
+                notes += "漫画签到失败：${describeFailure(it)}"
+            }
         } else {
             tasks["manga"] = "waiting"
         }
@@ -231,7 +242,10 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             onStage("正在领取大会员权益…")
             val res = runCatching { vipPrivilege(cookies, csrf) }
             tasks["vip"] = if (res.getOrDefault(false)) "finish" else "executed"
-            res.exceptionOrNull()?.let { notes += "大会员权益失败：${describeFailure(it)}" }
+            res.exceptionOrNull()?.let {
+                markNetwork(it)
+                notes += "大会员权益失败：${describeFailure(it)}"
+            }
         } else {
             tasks["vip"] = "waiting"
         }
@@ -242,7 +256,10 @@ internal class BilibiliClient(private val http: PlatformHttp) {
                 val res = runCatching { shareVideo(cookies, csrf, target.aid) }
                 val outcome = res.getOrElse { false to describeFailure(it) }
                 tasks["share"] = if (outcome.first) "finish" else "executed"
-                if (!outcome.first) notes += "分享失败" + (outcome.second?.let { "：$it" } ?: "")
+                if (!outcome.first) {
+                    markNetwork(res.exceptionOrNull())
+                    notes += "分享失败" + (outcome.second?.let { "：$it" } ?: "")
+                }
             }
         } else {
             tasks["share"] = "waiting"
@@ -258,6 +275,7 @@ internal class BilibiliClient(private val http: PlatformHttp) {
                 if (outcome.first) {
                     rewards["coin"] = options.coin.toLong()
                 } else {
+                    markNetwork(res.exceptionOrNull())
                     notes += "投币失败" + (outcome.second?.let { "：$it" } ?: "")
                 }
             } else {
@@ -300,6 +318,8 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             tasks = tasks,
             rewards = rewards,
             signUnpaid = signUnpaid,
+            // 有的任务被断网打断：整次算成功，但要补跑一次把漏的任务补上
+            networkIncomplete = networkFailed,
         )
     }
 

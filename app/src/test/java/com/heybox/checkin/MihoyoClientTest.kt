@@ -405,4 +405,77 @@ class MihoyoClientTest {
         assertTrue(state.auth.cookies["ltoken"] == null)
         assertEquals(1, fake.requests.size)
     }
+
+    @Test
+    fun `一款游戏断网、另一款签上时标出断网漏项`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("game_biz=hk4e_cn") -> json(
+                    """{"retcode":0,"data":{"list":[{"game_biz":"hk4e_cn","game_uid":"100000001","region":"cn_gf01","nickname":"旅行者"}]}}""",
+                )
+                request.url.contains("game_biz=hkrpg_cn") -> throw java.io.IOException("连接被重置")
+                request.url.contains("/luna/hk4e/info") ->
+                    json("""{"retcode":0,"data":{"is_sign":false}}""")
+                request.url.contains("/luna/hk4e/sign") -> json("""{"retcode":0}""")
+                else -> json("""{"retcode":0,"data":{}}""")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "aid"),
+            PlatformOptions(games = setOf("genshin", "hkrpg")),
+        ) {}
+
+        // 原神签上了，整次算成功；崩铁被断网打断，要标出来让调用方补跑
+        assertTrue(result.success)
+        assertTrue(result.networkIncomplete)
+        assertEquals("failed", result.tasks["hkrpg"])
+        assertTrue(result.summary, result.summary.contains("崩铁 失败"))
+    }
+
+    @Test
+    fun `接口报错导致的部分失败不标断网漏项`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("game_biz=hk4e_cn") -> json(
+                    """{"retcode":0,"data":{"list":[{"game_biz":"hk4e_cn","game_uid":"100000001","region":"cn_gf01","nickname":"旅行者"}]}}""",
+                )
+                request.url.contains("game_biz=hkrpg_cn") ->
+                    json("""{"retcode":-1,"message":"活动太火爆了，请稍后再试"}""")
+                request.url.contains("/luna/hk4e/info") ->
+                    json("""{"retcode":0,"data":{"is_sign":false}}""")
+                request.url.contains("/luna/hk4e/sign") -> json("""{"retcode":0}""")
+                else -> json("""{"retcode":0,"data":{}}""")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "aid"),
+            PlatformOptions(games = setOf("genshin", "hkrpg")),
+        ) {}
+
+        // 接口报错重试也没用，不能排补跑，免得打成高频
+        assertTrue(result.summary, result.success)
+        assertTrue(!result.networkIncomplete)
+    }
+
+    @Test
+    fun `全部游戏都被断网打断时整次判失败`() {
+        val fake = Fake { request ->
+            if (request.url.contains("getUserGameRolesByCookie")) {
+                throw java.io.IOException("域名解析失败")
+            }
+            json("{}")
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "aid"),
+            PlatformOptions(games = setOf("genshin")),
+        ) {}
+
+        // 一款都没签上：走整次失败的常规重试，不用再标断网漏项
+        assertTrue(!result.success)
+        assertEquals(FailureKind.NETWORK, result.errorKind)
+        assertTrue(!result.networkIncomplete)
+    }
 }

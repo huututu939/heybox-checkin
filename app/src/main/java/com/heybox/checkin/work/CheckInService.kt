@@ -393,20 +393,24 @@ class CheckInService : Service() {
             AppLog.info(this, "run", "凭据已刷新 账号=$label 键=${fresh.keys.sorted().joinToString(",")}")
         }
         if (result.success) {
-            AccountRegistry.setLastResult(this, ref, result.summary)
+            // 断网漏项：预算还在就在摘要里说一句，让用户知道漏掉的那部分会补回来，
+            // 不用自己再点一次执行
+            val partialRetry = result.networkIncomplete && partialRetryAvailable(ref)
+            val summary = if (partialRetry) "${result.summary}（断网，稍后自动补跑）" else result.summary
+            AccountRegistry.setLastResult(this, ref, summary)
             AccountRegistry.markRanToday(this, ref, dayKey(runDay))
             AccountRegistry.clearExpired(this, ref)
             val record = RunRecord.fromPlatform(
                 at = runDay,
                 platform = ref.platform,
                 success = true,
-                summary = result.summary,
+                summary = summary,
                 tasks = result.tasks,
                 rewards = result.rewards,
                 signUnpaid = result.signUnpaid,
             )
             AccountRegistry.saveRun(this, ref, mergeRun(ref, record, runDay))
-            finish(ref, true, result.summary, runDay = runDay)
+            finish(ref, true, summary, runDay = runDay, partialRetry = partialRetry)
             return
         }
         if (result.sessionExpired) {
@@ -562,6 +566,7 @@ class CheckInService : Service() {
         retry: Boolean = false,
         failure: Failure? = null,
         runDay: Long,
+        partialRetry: Boolean = false,
     ) {
         // 执行期间账号被删掉：别再往这个槽位写记录、排闹钟，否则会污染同槽位的新账号
         if (AccountRegistry.all(this).none { it.ref == ref }) {
@@ -597,7 +602,15 @@ class CheckInService : Service() {
                 } else {
                     com.heybox.checkin.data.PlatformStore(this).resetRetry(ref)
                 }
-                Scheduler.scheduleNext(this, ref, skipToday = skipToday)
+                // 断网漏项：这次算成功，但有的任务被断网打断，隔一会儿补跑一次把漏的补上。
+                // 预算单独算（一天一次），用完就按正常节奏排到明天。
+                if (partialRetry && takePartialRetry(ref)) {
+                    val at = System.currentTimeMillis() + Random.nextLong(600_000L, 1_500_000L)
+                    Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.RETRY)
+                    AppLog.info(this, "schedule", "断网漏项，稍后补跑 账号=${ref.id} 时间=$at")
+                } else {
+                    Scheduler.scheduleNext(this, ref, skipToday = skipToday)
+                }
             }
             retry && takeRetry(ref) -> {
                 val at = System.currentTimeMillis() + Random.nextLong(600_000L, 1_500_000L)
@@ -605,7 +618,10 @@ class CheckInService : Service() {
             }
             else -> Scheduler.scheduleNext(this, ref, skipToday = skipToday)
         }
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        // 这里不停前台：队列里可能还有别的账号要跑，推送也还在后面。
+        // 提前 stopForeground 会让服务退回后台态，系统随时可能把它收掉：
+        // 12-14 的日志里就是这么丢掉了一次推送，还留下一条「执行被取消」。
+        // 真正停服务统一放在队列跑完之后的 finally 里。
         Widgets.refresh(this)
         if (ref.platform == Platform.HEYBOX) {
             SessionStore(this, ref.slot).setLastStage(if (success) "完成" else "失败")
@@ -641,6 +657,28 @@ class CheckInService : Service() {
         if (used >= SessionStore.MAX_RETRIES) return false
         setRetryCount(ref, day, used + 1)
         return true
+    }
+
+    /**
+     * 断网漏项的补跑预算：一天一次，和「整次失败重试」分开算。
+     *
+     * 小黑盒用不上：它的任务链任何一环失败都会整次判失败，走常规重试。
+     */
+    private fun takePartialRetry(ref: AccountRef): Boolean {
+        if (ref.platform == Platform.HEYBOX) return false
+        val day = dayKey(System.currentTimeMillis())
+        val store = com.heybox.checkin.data.PlatformStore(this)
+        val used = store.partialRetryCount(ref, day)
+        if (used >= 1) return false
+        store.setPartialRetryCount(ref, day, used + 1)
+        return true
+    }
+
+    /** 补跑预算还在不在：只判断、不占用，摘要里用它决定要不要提「稍后自动补跑」。 */
+    private fun partialRetryAvailable(ref: AccountRef): Boolean {
+        if (ref.platform == Platform.HEYBOX) return false
+        val store = com.heybox.checkin.data.PlatformStore(this)
+        return store.partialRetryCount(ref, dayKey(System.currentTimeMillis())) < 1
     }
 
     private fun retryCount(ref: AccountRef, day: Int): Int =
