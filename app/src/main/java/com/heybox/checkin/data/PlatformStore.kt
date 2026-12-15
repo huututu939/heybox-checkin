@@ -27,6 +27,15 @@ internal class PlatformStore(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    /**
+     * 历史单独一个 prefs 文件。
+     *
+     * 一年的记录有上百 KB，和账号设置挤在同一个文件里：每写一次设置
+     * （签到时每个阶段都要写一次）都要把整份 XML 重写一遍，
+     * 而暂停时系统还要等这些写落盘——那是主线程上的卡顿。
+     */
+    private val historyPrefs = appContext.getSharedPreferences(HISTORY_PREFS_NAME, Context.MODE_PRIVATE)
+
     /* ---------------------------------------------------------------- 账号列表 */
 
     fun accounts(): List<PlatformAccountMeta> =
@@ -93,8 +102,14 @@ internal class PlatformStore(context: Context) {
     /** 退出账号：清掉 Cookie、历史、选项与排程状态；不影响另一个平台/账号。 */
     fun remove(ref: AccountRef) {
         val editor = prefs.edit()
-        ACCOUNT_KEYS.forEach { base -> editor.remove(key(ref, base)) }
+        val historyEditor = historyPrefs.edit()
+        ACCOUNT_KEYS.forEach { base ->
+            editor.remove(key(ref, base))
+            historyEditor.remove(key(ref, base))
+        }
         editor.apply()
+        historyEditor.apply()
+        HistoryCache.invalidate(key(ref, KEY_RUN_HISTORY))
         val remaining = accounts().filterNot { it.ref == ref }
         prefs.edit().putString(KEY_ACCOUNTS, encodePlatformAccounts(remaining)).apply()
         if (activeRef() == ref) setActiveRef(remaining.firstOrNull()?.ref)
@@ -265,6 +280,19 @@ internal class PlatformStore(context: Context) {
             .apply()
     }
 
+    /**
+     * 今天的投币被 B 站风控拦过了吗。
+     *
+     * 被拦之后当天不再试：同一个账号短时间反复撞风控只会更严，
+     * 一枚币也拿不到。跨天自动失效。
+     */
+    fun coinBlocked(ref: AccountRef, day: Int = todayKey()): Boolean =
+        prefs.getInt(key(ref, KEY_COIN_BLOCKED_DAY), 0) == day
+
+    fun setCoinBlocked(ref: AccountRef, day: Int = todayKey()) {
+        prefs.edit().putInt(key(ref, KEY_COIN_BLOCKED_DAY), day).apply()
+    }
+
     /* ---------------------------------------------------------------- 历史 */
 
     fun runRecord(ref: AccountRef): RunRecord? = runCatching {
@@ -272,25 +300,99 @@ internal class PlatformStore(context: Context) {
         runRecordFromJson(JSONObject(raw))
     }.getOrNull()
 
+    /**
+     * 历史原文：优先从新文件读，老文件里还有就抄过来。
+     *
+     * 抄写顺序是「先写新的、确认落盘、再删老的」：
+     * 中途进程被杀也不会丢——两份都在，新的那份算数。
+     */
+    private fun historyRaw(ref: AccountRef): String? {
+        val fresh = historyPrefs.getString(key(ref, KEY_RUN_HISTORY), null)
+        if (fresh != null) return fresh
+        val legacy = prefs.getString(key(ref, KEY_RUN_HISTORY), null) ?: return null
+        historyPrefs.edit().putString(key(ref, KEY_RUN_HISTORY), legacy).commit()
+        if (historyPrefs.getString(key(ref, KEY_RUN_HISTORY), null) == legacy) {
+            prefs.edit().remove(key(ref, KEY_RUN_HISTORY)).apply()
+        }
+        return legacy
+    }
+
     fun history(ref: AccountRef): List<RunRecord> {
-        val raw = prefs.getString(key(ref, KEY_RUN_HISTORY), null) ?: return emptyList()
-        val parsed = runCatching {
-            val array = JSONArray(raw)
-            (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.let { runRecordFromJson(it) }
-            }
-        }.getOrNull()
+        val cacheKey = key(ref, KEY_RUN_HISTORY)
+        val cached = HistoryCache.entry(cacheKey)
+        // 解析一次就留着：以前每次重组都要把整年历史重新解析一遍
+        if (cached.historyLoaded) return cached.history.orEmpty()
+        val raw = historyRaw(ref)
+        val parsed = if (raw == null) {
+            emptyList()
+        } else {
+            runCatching {
+                val array = JSONArray(raw)
+                (0 until array.length()).mapNotNull { index ->
+                    array.optJSONObject(index)?.let { runRecordFromJson(it) }
+                }
+            }.getOrNull()
+        }
         if (parsed == null) {
             // 解析失败时留一份原文：下一次写入不能把用户的历史直接抹掉。
             // 不能截断——一年记录上百 KB，砍掉的部分正是找不回来的那些；
             // 同时清掉坏键，免得每次读都重新失败、反复重写这份副本。
-            prefs.edit()
+            historyPrefs.edit()
                 .putString(key(ref, KEY_RUN_HISTORY_BROKEN), raw)
                 .remove(key(ref, KEY_RUN_HISTORY))
                 .apply()
+            cached.history = emptyList()
+            cached.historyLoaded = true
             return emptyList()
         }
+        cached.history = parsed
+        cached.historyLoaded = true
         return parsed
+    }
+
+    /**
+     * 今天那条记录。
+     *
+     * 单独存一份（几百字节），界面问「今天签得怎么样」时只读这一条，
+     * 不用把整年历史重新解析一遍。
+     */
+    fun todayRecord(ref: AccountRef, now: Long = System.currentTimeMillis()): RunRecord? {
+        val cacheKey = key(ref, KEY_RUN_HISTORY)
+        val cached = HistoryCache.entry(cacheKey)
+        if (!cached.todayLoaded) {
+            val storedDay = historyPrefs.getInt(key(ref, KEY_TODAY_DAY), 0)
+            val record = if (storedDay > 0) {
+                historyPrefs.getString(key(ref, KEY_TODAY_RECORD), null)?.let { raw ->
+                    runCatching { runRecordFromJson(JSONObject(raw)) }.getOrNull()
+                }
+            } else {
+                // 老数据没有单独存的那份：全量解析一次，找到今天这条（此后再不解析）
+                history(ref).firstOrNull { dayKey(it.at) == dayKey(now) }
+            }
+            cached.todayDay = if (storedDay > 0) storedDay else dayKey(now)
+            cached.today = record
+            cached.todayLoaded = true
+        }
+        // 存的那天不是今天，就说明今天还没跑（跨过零点也对得上）
+        return if (cached.todayDay == dayKey(now)) cached.today else null
+    }
+
+    /** 已经解析过的历史；没解析过是 null。 */
+    fun cachedHistory(ref: AccountRef): List<RunRecord>? = HistoryCache.parsed(key(ref, KEY_RUN_HISTORY))
+
+    /**
+     * 把「今天那条」单独存一份。
+     *
+     * 只在「不早于已存的那天」时覆盖：补签昨天不能把今天的挤掉。
+     */
+    private fun writeToday(ref: AccountRef, record: RunRecord) {
+        val day = dayKey(record.at)
+        val stored = historyPrefs.getInt(key(ref, KEY_TODAY_DAY), 0)
+        if (!shouldReplaceToday(stored, day)) return
+        historyPrefs.edit()
+            .putInt(key(ref, KEY_TODAY_DAY), day)
+            .putString(key(ref, KEY_TODAY_RECORD), record.toJsonObject().toString())
+            .apply()
     }
 
     /** 备份恢复用：按天合并，同一天以后写的为准。 */
@@ -301,20 +403,27 @@ internal class PlatformStore(context: Context) {
         val list = byDay.values.sortedByDescending { it.at }.take(SessionStore.HISTORY_DAYS)
         val array = JSONArray()
         list.forEach { array.put(it.toJsonObject()) }
-        prefs.edit().putString(key(ref, KEY_RUN_HISTORY), array.toString()).apply()
+        historyPrefs.edit().putString(key(ref, KEY_RUN_HISTORY), array.toString()).apply()
         list.firstOrNull()?.let { newest ->
             prefs.edit().putString(key(ref, KEY_RUN_RECORD), newest.toJsonObject().toString()).apply()
         }
+        // 备份里带了今天的记录，「今天那条」要跟着更新
+        list.firstOrNull { dayKey(it.at) == dayKey(System.currentTimeMillis()) }?.let { writeToday(ref, it) }
+        HistoryCache.invalidate(key(ref, KEY_RUN_HISTORY))
     }
 
     fun saveRun(ref: AccountRef, record: RunRecord) {
         prefs.edit().putString(key(ref, KEY_RUN_RECORD), record.toJsonObject().toString()).apply()
         val day = dayKey(record.at)
         val kept = history(ref).filter { dayKey(it.at) != day }
-        val list = (listOf(record) + kept).take(SessionStore.HISTORY_DAYS)
+        // 按时间倒序收尾：补签昨天时新记录不是最新的，不排序的话
+        // 「最近一次」会取错人。
+        val list = (listOf(record) + kept).sortedByDescending { it.at }.take(SessionStore.HISTORY_DAYS)
         val array = JSONArray()
         list.forEach { array.put(it.toJsonObject()) }
-        prefs.edit().putString(key(ref, KEY_RUN_HISTORY), array.toString()).apply()
+        historyPrefs.edit().putString(key(ref, KEY_RUN_HISTORY), array.toString()).apply()
+        writeToday(ref, record)
+        HistoryCache.invalidate(key(ref, KEY_RUN_HISTORY))
     }
 
     /* ---------------------------------------------------------------- 内部 */
@@ -376,6 +485,8 @@ internal class PlatformStore(context: Context) {
 
     private companion object {
         const val PREFS_NAME = "platform_session"
+        /** 历史单独一个文件，别再和设置挤在一起。 */
+        const val HISTORY_PREFS_NAME = "platform_history"
         const val ALIAS = "platform_session_key"
 
         const val KEY_ACCOUNTS = "accounts"
@@ -389,6 +500,9 @@ internal class PlatformStore(context: Context) {
         const val KEY_RUN_RECORD = "run_record"
         const val KEY_RUN_HISTORY = "run_history"
         const val KEY_RUN_HISTORY_BROKEN = "run_history_broken"
+        /** 「今天那条」单独存：日期 + 记录本身，界面读它就不用解析整年历史。 */
+        const val KEY_TODAY_DAY = "run_today_day"
+        const val KEY_TODAY_RECORD = "run_today_record"
         const val KEY_NEXT_TRIGGER = "next_trigger"
         const val KEY_NEXT_KIND = "next_kind"
         const val KEY_LAST_RUN_DAY = "last_run_day"
@@ -396,6 +510,7 @@ internal class PlatformStore(context: Context) {
         const val KEY_RETRY_COUNT = "retry_count"
         const val KEY_LATE_RETRY_DAY = "late_retry_day"
         const val KEY_LATE_RETRY_COUNT = "late_retry_count"
+        const val KEY_COIN_BLOCKED_DAY = "coin_blocked_day"
         const val KEY_PARTIAL_DAY = "partial_retry_day"
         const val KEY_PARTIAL_COUNT = "partial_retry_count"
 
@@ -404,10 +519,12 @@ internal class PlatformStore(context: Context) {
             KEY_COOKIE, KEY_DISPLAY_NAME, KEY_EXPIRED, KEY_PAUSED,
             KEY_LAST_RESULT, KEY_OPTIONS,
             KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
+            KEY_TODAY_DAY, KEY_TODAY_RECORD,
             KEY_NEXT_TRIGGER, KEY_NEXT_KIND, KEY_LAST_RUN_DAY,
             KEY_RETRY_DAY, KEY_RETRY_COUNT,
             KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT,
             KEY_PARTIAL_DAY, KEY_PARTIAL_COUNT,
+            KEY_COIN_BLOCKED_DAY,
         )
     }
 }

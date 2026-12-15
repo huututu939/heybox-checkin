@@ -27,8 +27,27 @@ object AppLog {
     /** 单条响应体最多留这么多字符：够看清结构，又不会把日志撑爆。 */
     private const val MAX_BODY_CHARS = 2_000
 
+    /** 超过这个长度就折叠成摘要：一行看清状态，不占日志篇幅。 */
+    private const val MAX_BRIEF_CHARS = 400
+
     private val timeFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.CHINA)
     private val dayFormat = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA)
+
+    /**
+     * 写日志的专用线程。
+     *
+     * 写日志是文件 I/O + 一堆正则，调用方可能是主线程（闹钟重排、广播接收器）。
+     * 挪到一条专用线程上，调用方只管排队。
+     */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "heybox-log").apply {
+            isDaemon = true
+            priority = Thread.MIN_PRIORITY
+        }
+    }
+
+    /** 队列里还没写完的条数；[flush] 用它判断排空没有。 */
+    private val pending = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     private var file: File? = null
@@ -43,6 +62,41 @@ object AppLog {
 
     /** 所有写入都从这里过一道脱敏：调用方传什么进来都不会把凭据漏出去。 */
     fun write(context: Context, level: String, tag: String, message: String) {
+        val app = context.applicationContext
+        pending.incrementAndGet()
+        runCatching {
+            writer.execute {
+                try {
+                    val safe = redact(message)
+                    val line = buildString {
+                        append(timeFormat.format(Date()))
+                        append(' ')
+                        append(level)
+                        append(' ')
+                        append(tag)
+                        append(": ")
+                        append(safe.replace('\n', ' '))
+                    }
+                    runCatching {
+                        synchronized(this) {
+                            val target = file(app)
+                            target.appendText(line + "\n")
+                            trim(target)
+                        }
+                    }
+                } finally {
+                    pending.decrementAndGet()
+                }
+            }
+        }.onFailure {
+            // 队列拒绝（进程快退了）：退回到同步写，别把这条日志丢了
+            pending.decrementAndGet()
+            writeNow(app, level, tag, message)
+        }
+    }
+
+    /** 同步写一条：队列不可用时的退路。 */
+    private fun writeNow(context: Context, level: String, tag: String, message: String) {
         val safe = redact(message)
         val line = buildString {
             append(timeFormat.format(Date()))
@@ -62,6 +116,18 @@ object AppLog {
         }
     }
 
+    /**
+     * 等队列排空。
+     *
+     * 崩溃前、给用户看日志前要用：不然最后那几条还没落盘。
+     */
+    fun flush(timeoutMs: Long = 2_000) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (pending.get() > 0 && System.currentTimeMillis() < deadline) {
+            runCatching { Thread.sleep(10) }
+        }
+    }
+
     fun info(context: Context, tag: String, message: String) = write(context, "I", tag, message)
 
     fun warn(context: Context, tag: String, message: String) = write(context, "W", tag, message)
@@ -75,10 +141,14 @@ object AppLog {
     }
 
     /** 整个日志文件的内容；没有日志时返回空串。 */
-    fun read(context: Context): String = runCatching {
-        val target = file(context)
-        if (!target.exists()) "" else target.readText(Charsets.UTF_8)
-    }.getOrDefault("")
+    fun read(context: Context): String {
+        // 先等队列排空：否则用户看到的日志会少最后那几条
+        flush(1_000)
+        return runCatching {
+            val target = file(context)
+            if (!target.exists()) "" else target.readText(Charsets.UTF_8)
+        }.getOrDefault("")
+    }
 
     /** 日志是否为空：界面据此决定要不要显示「暂无日志」。 */
     fun isEmpty(context: Context): Boolean = read(context).isBlank()
@@ -86,6 +156,8 @@ object AppLog {
     fun sizeBytes(context: Context): Long = runCatching { file(context).length() }.getOrDefault(0L)
 
     fun clear(context: Context) {
+        // 先等队列排空，不然还没写的几条会在删完之后又写回来
+        flush(1_000)
         runCatching { file(context).delete() }
         file = null
     }
@@ -123,6 +195,18 @@ object AppLog {
         }
     }
 
+    /**
+     * 进程起来时清过期日志，但别占着主线程。
+     *
+     * 这个操作要读一遍最多 256 KB 的日志文件再重写，冷启动时卡在主线程上很明显。
+     */
+    fun purgeOldAsync(context: Context) {
+        val app = context.applicationContext
+        runCatching {
+            writer.execute { purgeOld(app) }
+        }.onFailure { purgeOld(app) }
+    }
+
     /* ------------------------------------------------------------ 脱敏 */
 
     /**
@@ -135,21 +219,21 @@ object AppLog {
     internal fun redact(text: String): String {
         var result = text
         // query 参数形式：pkey=xxx、heybox_id=xxx
-        SECRET_QUERY_KEYS.forEach { key ->
-            result = Regex("(?i)(\\b$key=)[^&\\s\"']+").replace(result) { "${it.groupValues[1]}<脱敏>" }
+        QUERY_PATTERNS.forEach { pattern ->
+            result = pattern.replace(result) { "${it.groupValues[1]}<脱敏>" }
         }
         // JSON 字段形式："pkey":"xxx"
-        SECRET_JSON_KEYS.forEach { key ->
-            result = Regex("(?i)(\"\\s*$key\"\\s*:\\s*)\"[^\"]*\"").replace(result) { "${it.groupValues[1]}\"<脱敏>\"" }
+        JSON_PATTERNS.forEach { pattern ->
+            result = pattern.replace(result) { "${it.groupValues[1]}\"<脱敏>\"" }
         }
         // 数字形态的 id（接口里的 userid 就是纯数字）
-        SECRET_NUMERIC_KEYS.forEach { key ->
-            result = Regex("(?i)(\"\\s*$key\"\\s*:\\s*)\\d+").replace(result) { "${it.groupValues[1]}\"<脱敏>\"" }
+        NUMERIC_PATTERNS.forEach { pattern ->
+            result = pattern.replace(result) { "${it.groupValues[1]}\"<脱敏>\"" }
         }
         // Cookie 头整体替换：pkey 与 token 都在里面
-        result = Regex("(?i)(Cookie:\\s*)([^\\r\\n]*)").replace(result) { "${it.groupValues[1]}<脱敏>" }
+        result = COOKIE_PATTERN.replace(result) { "${it.groupValues[1]}<脱敏>" }
         // 裸的 11 位手机号
-        result = Regex("(?<!\\d)(1[3-9]\\d{9})(?!\\d)").replace(result, "<脱敏>")
+        result = PHONE_PATTERN.replace(result, "<脱敏>")
         return result
     }
 
@@ -183,6 +267,18 @@ object AppLog {
     )
 
     /**
+     * 脱敏用的正则：编译一次，全局复用。
+     *
+     * 以前是每写一行日志就现编 ~70 个正则——一次签到几十个请求、每个请求两行，
+     * 就是几千次正则编译，全在写日志的线程上。
+     */
+    private val QUERY_PATTERNS = SECRET_QUERY_KEYS.map { Regex("(?i)(\\b$it=)[^&\\s\"']+") }
+    private val JSON_PATTERNS = SECRET_JSON_KEYS.map { Regex("(?i)(\"\\s*$it\"\\s*:\\s*)\"[^\"]*\"") }
+    private val NUMERIC_PATTERNS = SECRET_NUMERIC_KEYS.map { Regex("(?i)(\"\\s*$it\"\\s*:\\s*)\\d+") }
+    private val COOKIE_PATTERN = Regex("(?i)(Cookie:\\s*)([^\\r\\n]*)")
+    private val PHONE_PATTERN = Regex("(?<!\\d)(1[3-9]\\d{9})(?!\\d)")
+
+    /**
      * 响应体太长时截断，但保留头尾：JSON 的结构信息通常在两头。
      *
      * 先整体脱敏再截断：反过来的话截断点正好劈开某个凭据值，缺了收尾引号
@@ -194,5 +290,23 @@ object AppLog {
         val head = safe.take(MAX_BODY_CHARS * 2 / 3)
         val tail = safe.takeLast(MAX_BODY_CHARS / 3)
         return "$head\n…（已省略 ${safe.length - MAX_BODY_CHARS} 字）…\n$tail"
+    }
+
+    /**
+     * 超大响应的短摘要。
+     *
+     * 有些接口回的东西特别大（B 站的推荐流一页几十个视频、经验流水几十条），
+     * 整个塞进日志会把有用的行挤掉——用户要的是「哪个账号、哪一步、什么错」，
+     * 不是把整个视频列表抄一遍。
+     */
+    internal fun briefBody(body: String): String {
+        val safe = redact(body)
+        if (safe.length <= MAX_BRIEF_CHARS) return safe
+        // 结构性的几个字段留着，够看清「成功没成功、是什么状态」
+        val code = Regex("\"code\"\\s*:\\s*(-?\\d+)").find(safe)?.groupValues?.get(1)
+        val message = Regex("\"(?:message|msg)\"\\s*:\\s*\"([^\"]{0,60})").find(safe)?.groupValues?.get(1)
+        val codeText = code?.let { "code=$it" } ?: "无 code"
+        val msgText = message?.takeIf { it.isNotBlank() }?.let { " msg=$it" }.orEmpty()
+        return "$codeText$msgText （响应 ${safe.length} 字，已折叠）"
     }
 }

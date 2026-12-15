@@ -44,6 +44,19 @@ data class PlatformRunResult(
      * 它们断网就是整次失败，走常规重试。
      */
     val networkIncomplete: Boolean = false,
+    /**
+     * 投币被 B 站的风控拦了（403 HTML 挑战页）。
+     *
+     * 被拦之后当天不要再试：同一个账号短时间反复撞风控，
+     * 只会让风控更严，币一枚也拿不到。
+     */
+    val coinBlocked: Boolean = false,
+    /**
+     * 平台自己的余额（B 站是 B 币）。
+     *
+     * 记录页据此画「余额走势」；没有余额的平台留空，画每日收益。
+     */
+    val balance: Long? = null,
 ) {
     companion object {
         fun failure(

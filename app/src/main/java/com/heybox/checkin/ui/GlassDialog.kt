@@ -43,9 +43,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.heybox.checkin.ui.theme.Glass
+import com.heybox.checkin.ui.theme.GlassQuality
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.LiquidGlassSpecs
 import com.heybox.checkin.ui.theme.LocalBackdrop
+import com.heybox.checkin.ui.theme.LocalGlassQuality
+import com.heybox.checkin.ui.theme.lite
 import com.heybox.checkin.ui.theme.liquidGlass
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
@@ -74,15 +77,22 @@ internal fun GlassDialog(
         return
     }
     val dismiss by rememberUpdatedState(onDismissRequest)
+    // 交给宿主的那份内容必须是**稳定**的：
+    // 每次重组都塞一个新的 lambda 进去，宿主的读者就被作废一次——
+    // 弹窗整棵子树重组、玻璃 shader 重跑一遍。
+    // 而父层在签到过程中每跳一个阶段就重组一次，等于弹窗跟着一起白重组。
+    val scroll = rememberUpdatedState(scrollable)
+    val latest = rememberUpdatedState(content)
     val slot = remember { DialogOverlayHost.Slot() }
-    // 每次重组都把最新内容交给宿主：父层里不是 state 的值变了，弹窗也得跟上
     SideEffect {
-        slot.content = {
-            DialogCard(
-                onDismissRequest = { dismiss() },
-                scrollable = scrollable,
-                content = content,
-            )
+        if (slot.content == null) {
+            slot.content = {
+                DialogCard(
+                    onDismissRequest = { dismiss() },
+                    scrollable = scroll.value,
+                    content = { latest.value.invoke(this) },
+                )
+            }
         }
     }
     DisposableEffect(host, slot) {
@@ -197,14 +207,19 @@ private fun WindowGlassDialog(
 private fun Modifier.dialogGlass(shape: Shape = RoundedCornerShape(26.dp)): Modifier {
     val g = Glass.palette
     val backdrop = LocalBackdrop.current
+    // 弹窗是全 App 最大的一块玻璃，扛不住的时候降档最划算
+    val lite = LocalGlassQuality.current == GlassQuality.Lite
     val glassLayer = if (backdrop != null) {
         drawBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
                 // 弹窗预设：厚玻璃，保证文字压得住背后的内容
+                val alert = LiquidGlassSpecs.Alert.copy(
+                    tint = g.glassTint.copy(alpha = LiquidGlassSpecs.Alert.tint.alpha),
+                )
                 liquidGlass(
-                    LiquidGlassSpecs.Alert.copy(tint = g.glassTint.copy(alpha = LiquidGlassSpecs.Alert.tint.alpha)),
+                    if (lite) alert.lite() else alert,
                     26.dp.toPx(),
                 )
             },

@@ -27,6 +27,10 @@ internal class LoggingTransport(
             val cost = System.currentTimeMillis() - started
             val summary = if (path.startsWith("/account/getui/fix")) {
                 shaderSummary(response.body)
+            } else if (response.body.length > BRIEF_BODY_CHARS) {
+                // 有些接口回的东西特别大（B 站推荐流一页几十个视频、经验流水几十条）。
+                // 整个抄进日志会把关键的几行挤掉——折叠成一行状态就够定位了。
+                AppLog.briefBody(response.body)
             } else {
                 AppLog.summarizeBody(response.body)
             }
@@ -58,6 +62,9 @@ internal class LoggingTransport(
     }
 
     private companion object {
+        /** 响应体超过这个长度就折叠成摘要。 */
+        const val BRIEF_BODY_CHARS = 4_000
+
         /** 这些参数不影响定位问题，又不含凭据，可以原样留着。 */
         val KEEP_PARAMS = setOf(
             "type", "offset", "limit", "appid", "session_id", "time_",

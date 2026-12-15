@@ -38,6 +38,14 @@ internal class DialogOverlayHost {
 
     private val slots = mutableStateListOf<Slot>()
 
+    /**
+     * 现在有没有弹窗。
+     *
+     * 页面层只在有弹窗时才录：弹窗的玻璃要折射背后的页面内容，
+     * 而平时页面被录一遍就等于整页画两遍——滚动时那一半的开销全在这里。
+     */
+    val hasDialogs: Boolean get() = slots.isNotEmpty()
+
     internal fun add(slot: Slot) {
         slots.add(slot)
     }

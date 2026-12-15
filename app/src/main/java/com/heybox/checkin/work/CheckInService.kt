@@ -25,6 +25,7 @@ import com.heybox.checkin.data.Failure
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.HistoryBackup
 import com.heybox.checkin.data.Platform
+import com.heybox.checkin.data.PlatformStore
 import com.heybox.checkin.data.PushMessage
 import com.heybox.checkin.data.PushWebhooks
 import com.heybox.checkin.data.RunRecord
@@ -365,6 +366,9 @@ class CheckInService : Service() {
             cookies = cookies,
             options = options,
             transport = Platforms.budgetTransport(this, budget),
+            // 投币被风控拦过就别再自动试：重试只会让风控更严。
+            // 但**手动**执行要放开——用户可能刚在官方 App 里过完人机验证，想立刻再试一次。
+            skipCoin = !force && PlatformStore(this).coinBlocked(ref),
             onStage = { stage ->
                 // 阶段回调是每次网络往返之后的天然检查点：被冻结后恢复，
                 // 这里会立刻发现「已经很久没进展了」，不至于继续傻等。
@@ -393,6 +397,8 @@ class CheckInService : Service() {
             AppLog.info(this, "run", "凭据已刷新 账号=$label 键=${fresh.keys.sorted().joinToString(",")}")
         }
         if (result.success) {
+            // 投币被风控拦了：记到今天，这一天里不再试
+            if (result.coinBlocked) PlatformStore(this).setCoinBlocked(ref)
             // 断网漏项：预算还在就在摘要里说一句，让用户知道漏掉的那部分会补回来，
             // 不用自己再点一次执行
             val partialRetry = result.networkIncomplete && partialRetryAvailable(ref)
@@ -408,6 +414,7 @@ class CheckInService : Service() {
                 tasks = result.tasks,
                 rewards = result.rewards,
                 signUnpaid = result.signUnpaid,
+                balance = result.balance,
             )
             AccountRegistry.saveRun(this, ref, mergeRun(ref, record, runDay))
             finish(ref, true, summary, runDay = runDay, partialRetry = partialRetry)

@@ -15,8 +15,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -27,10 +31,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,6 +48,12 @@ import com.heybox.checkin.data.Diagnostics
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** 页面上最多显示多少行：复制与分享仍然是完整内容。 */
+private const val MAX_LOG_LINES = 2_000
 
 /**
  * 日志页：用户遇到问题时抓一份发出来。
@@ -55,17 +69,33 @@ internal fun LogScreen(onBack: () -> Unit) {
     var text by remember { mutableStateOf(AppLog.read(context)) }
     var copied by remember { mutableStateOf(false) }
     var shared by remember { mutableStateOf(false) }
+    var preparing by remember { mutableStateOf(false) }
     val size = remember(text) { AppLog.sizeBytes(context) }
+    val scope = rememberCoroutineScope()
 
-    val full = remember(text) {
-        AppLog.redact(
-            buildString {
-                append(Diagnostics.report(context))
-                appendLine()
-                appendLine("────── 日志 ──────")
-                append(text)
-            },
-        )
+    /**
+     * 完整内容（环境报告 + 日志）只在真要复制或分享时才算。
+     *
+     * 脱敏要跑七十多个正则，百万字日志算一遍得一两秒——放在组合期会先把界面卡住，
+     * 复制按钮点了也没反应。挪到后台线程，按钮上给个「处理中」。
+     */
+    fun withFull(action: (String) -> Unit) {
+        if (preparing) return
+        preparing = true
+        scope.launch {
+            val full = withContext(Dispatchers.Default) {
+                AppLog.redact(
+                    buildString {
+                        append(Diagnostics.report(context))
+                        appendLine()
+                        appendLine("────── 日志 ──────")
+                        append(text)
+                    },
+                )
+            }
+            action(full)
+            preparing = false
+        }
     }
 
     Column(
@@ -97,16 +127,24 @@ internal fun LogScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             LogAction(
-                text = if (copied) "已复制" else "复制全部",
+                text = when {
+                    preparing -> "处理中…"
+                    copied -> "已复制"
+                    else -> "复制全部"
+                },
                 onClick = {
-                    copyToClipboard(context, full)
-                    copied = true
+                    withFull {
+                        copyToClipboard(context, it)
+                        copied = true
+                    }
                 },
             )
             LogAction(
                 text = if (shared) "已分享" else "分享文件",
                 onClick = {
-                    shared = shareLog(context, full)
+                    withFull {
+                        shared = shareLog(context, it)
+                    }
                 },
             )
             LogAction(
@@ -133,17 +171,60 @@ internal fun LogScreen(onBack: () -> Unit) {
         if (text.isBlank()) {
             Boxed(text = "暂无日志")
         } else {
-            // 一次最多显示 2000 行：再多界面会卡，而排查近几天的行为已经够用
-            val lines = text.lines()
-            val shown = if (lines.size > 2_000) lines.takeLast(2_000) else lines
-            Boxed(
-                text = if (lines.size > 2_000) {
-                    "…（前面 ${lines.size - 2_000} 行已省略，复制与分享仍是完整内容）\n" +
-                        shown.joinToString("\n")
-                } else {
-                    shown.joinToString("\n")
-                },
-            )
+            // 日志正文一行一个，只渲染看得见的那些。
+            //
+            // 以前是把两千行塞进一个 Text、再套一层 1dp 圆角描边：
+            // 圆角描边要按容器高度生成一张位图，几万 dp 高 → 位图几百 MB → 直接崩。
+            // 现在容器只画底色，描边自己画（不生成位图），正文用 LazyColumn 一行一个。
+            val lines = remember(text) { text.lines() }
+            val shown = remember(lines) {
+                if (lines.size > MAX_LOG_LINES) lines.takeLast(MAX_LOG_LINES) else lines
+            }
+            // 颜色要在外面取：drawBehind 的 lambda 不是 composable 作用域
+            val lineColor = Ink.line
+            val surface = Ink.surface
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(surface)
+                    .drawBehind {
+                        // 手画细线：不用 border 修饰符，它会按容器尺寸去生成位图
+                        drawRoundRect(
+                            color = lineColor,
+                            cornerRadius = CornerRadius(16.dp.toPx()),
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                if (lines.size > MAX_LOG_LINES) {
+                    Text(
+                        "…（前面 ${lines.size - MAX_LOG_LINES} 行已省略，复制与分享仍是完整内容）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 10.5.sp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    state = rememberLazyListState(),
+                ) {
+                    items(shown) { line ->
+                        Text(
+                            line,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ink.muted,
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 10.5.sp,
+                            lineHeight = 16.sp,
+                        )
+                    }
+                }
+            }
         }
 
         Spacer(Modifier.height(30.dp))

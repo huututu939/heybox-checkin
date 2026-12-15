@@ -24,6 +24,16 @@ internal class PlatformHttp(
     private val userAgent: String? = null,
 ) {
 
+    /**
+     * 登录页 WebView 的 UA，供各平台客户端取用。
+     *
+     * **请求必须用这个 UA**：登录时的身份（Cookie、buvid）都是跟着 WebView 的 UA 认的，
+     * 换个 UA 调接口，平台会判成「冒用身份」——轻则要人机验证（B 站回
+     * `code -401 非法访问` + verify_captcha_level2），重则直接 WAF 挑战页。
+     */
+    val defaultUserAgent: String?
+        get() = userAgent?.takeIf { it.isNotBlank() }
+
     fun get(
         url: String,
         cookies: Map<String, String> = emptyMap(),

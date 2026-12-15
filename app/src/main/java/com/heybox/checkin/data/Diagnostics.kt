@@ -129,6 +129,8 @@ object Diagnostics {
                 File(app.filesDir, CRASH_FILE).writeText(text)
                 // 崩溃也进日志：用户抓日志时不用再单独找崩溃文件
                 AppLog.error(app, "crash", "未捕获异常 thread=${thread.name}", error)
+                // 进程马上要退了，等队列排空，别把这条丢了
+                AppLog.flush(1_000)
             }
             previous?.uncaughtException(thread, error)
         }
