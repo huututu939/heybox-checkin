@@ -1,8 +1,10 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -10,6 +12,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.delay
 
 /**
  * 弹窗改成同窗口 overlay。
@@ -28,6 +31,9 @@ internal class DialogOverlayHost {
     /** 一个弹窗槽。内容是可以被替换的，这样父层重组后弹窗里的内容不会变旧。 */
     internal class Slot {
         var content: (@Composable () -> Unit)? by mutableStateOf(null)
+
+        /** 正在退场：退场动画播完才真正移除，不然弹窗会「啪」地消失。 */
+        var exiting by mutableStateOf(false)
     }
 
     private val slots = mutableStateListOf<Slot>()
@@ -36,7 +42,12 @@ internal class DialogOverlayHost {
         slots.add(slot)
     }
 
+    /** 关掉一个弹窗：先播退场动画，播完再移除。 */
     internal fun remove(slot: Slot) {
+        if (!slot.exiting) slot.exiting = true
+    }
+
+    internal fun removeNow(slot: Slot) {
         slots.remove(slot)
     }
 
@@ -58,9 +69,22 @@ internal fun DialogOverlayHost(
     Box(modifier.fillMaxSize()) {
         for (slot in host.snapshot()) {
             key(slot) {
-                val content = slot.content
-                if (content != null) {
-                    Box(Modifier.fillMaxSize()) { content() }
+                // 退场动画播完再真正移除
+                LaunchedEffect(slot.exiting) {
+                    if (slot.exiting) {
+                        delay(Motion.PageMs.toLong())
+                        host.removeNow(slot)
+                    }
+                }
+                AnimatedVisibility(
+                    visible = !slot.exiting,
+                    enter = Motion.dialogEnter(),
+                    exit = Motion.dialogExit(),
+                ) {
+                    val content = slot.content
+                    if (content != null) {
+                        Box(Modifier.fillMaxSize()) { content() }
+                    }
                 }
             }
         }

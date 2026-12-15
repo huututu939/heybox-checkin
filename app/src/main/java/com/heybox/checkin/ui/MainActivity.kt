@@ -712,72 +712,74 @@ private fun App(
                 },
             )
         } else {
-            HomeScreen(
-                context = context,
-                store = store,
-                accounts = accounts,
-                appearance = appearance,
-                darkTheme = darkTheme,
-                resumeTick = resumeTick,
-                pageBackdrop = pageBackdrop,
-                previewHistory = if (previewHome) previewHistory else null,
-                previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
-                previewInbox = previewInboxData,
-                previewTab = previewTab,
-                onAppearanceChange = onAppearanceChange,
-                onAccountsChanged = {
-                    accounts = AccountRegistry.all(context)
-                    Widgets.refresh(context)
-                },
-                onAddPlatform = { platform ->
-                    // 加新账号：小黑盒也要挑一个空槽位，默认 0 会覆盖已有账号的凭据
-                    if (platform == Platform.HEYBOX) {
-                        val free = AccountRegistry.freeSlot(context, platform)
-                        if (free != null) {
-                            addSlot = free
+            FadeInUp {
+                HomeScreen(
+                    context = context,
+                    store = store,
+                    accounts = accounts,
+                    appearance = appearance,
+                    darkTheme = darkTheme,
+                    resumeTick = resumeTick,
+                    pageBackdrop = pageBackdrop,
+                    previewHistory = if (previewHome) previewHistory else null,
+                    previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
+                    previewInbox = previewInboxData,
+                    previewTab = previewTab,
+                    onAppearanceChange = onAppearanceChange,
+                    onAccountsChanged = {
+                        accounts = AccountRegistry.all(context)
+                        Widgets.refresh(context)
+                    },
+                    onAddPlatform = { platform ->
+                        // 加新账号：小黑盒也要挑一个空槽位，默认 0 会覆盖已有账号的凭据
+                        if (platform == Platform.HEYBOX) {
+                            val free = AccountRegistry.freeSlot(context, platform)
+                            if (free != null) {
+                                addSlot = free
+                                addPlatform = platform
+                            }
+                        } else {
                             addPlatform = platform
                         }
-                    } else {
-                        addPlatform = platform
-                    }
-                },
-                onLoggedInPlatform = { platform, cookies, accountId, displayName ->
-                    val firstAccount = !store.onboardingDone() && accounts.isEmpty()
-                    val ref = registerPlatformAccount(context, platform, cookies, accountId, displayName)
-                    if (firstAccount && ref != null) {
-                        if (!AccountRegistry.ranToday(context, ref)) Scheduler.scheduleNext(context, ref)
-                        readyRef = ref
-                        readyActive = true
-                    }
-                    accounts = AccountRegistry.all(context)
-                    Widgets.refresh(context)
-                },
-                reloginRequest = reloginRequest,
-                onReloginRequestConsumed = { reloginRequest = null },
-                onReloginAccount = { ref ->
-                    // 只清这个账号的凭据，保留定时、备注与其它账号；然后直接进登录页。
-                    // 平台账号的重登在 HomeScreen 内部处理，这里只接小黑盒。
-                    if (ref.platform == Platform.HEYBOX) {
-                        val slotStore = SessionStore(context, ref.slot)
-                        slotStore.clearCredentials()
-                        slotStore.clearSessionExpired()
-                        addSlot = ref.slot
-                        addPlatform = Platform.HEYBOX
-                    }
-                    accounts = AccountRegistry.all(context)
-                },
-                onLogoutAccount = { ref ->
-                    if (ref.platform == Platform.HEYBOX) {
-                        Scheduler.cancel(context, ref)
-                        store.removeAccount(ref.slot)
-                    } else {
-                        Scheduler.cancel(context, ref)
-                        com.heybox.checkin.data.PlatformStore(context).remove(ref)
-                    }
-                    accounts = AccountRegistry.all(context)
-                    Widgets.refresh(context)
-                },
-            )
+                    },
+                    onLoggedInPlatform = { platform, cookies, accountId, displayName ->
+                        val firstAccount = !store.onboardingDone() && accounts.isEmpty()
+                        val ref = registerPlatformAccount(context, platform, cookies, accountId, displayName)
+                        if (firstAccount && ref != null) {
+                            if (!AccountRegistry.ranToday(context, ref)) Scheduler.scheduleNext(context, ref)
+                            readyRef = ref
+                            readyActive = true
+                        }
+                        accounts = AccountRegistry.all(context)
+                        Widgets.refresh(context)
+                    },
+                    reloginRequest = reloginRequest,
+                    onReloginRequestConsumed = { reloginRequest = null },
+                    onReloginAccount = { ref ->
+                        // 只清这个账号的凭据，保留定时、备注与其它账号；然后直接进登录页。
+                        // 平台账号的重登在 HomeScreen 内部处理，这里只接小黑盒。
+                        if (ref.platform == Platform.HEYBOX) {
+                            val slotStore = SessionStore(context, ref.slot)
+                            slotStore.clearCredentials()
+                            slotStore.clearSessionExpired()
+                            addSlot = ref.slot
+                            addPlatform = Platform.HEYBOX
+                        }
+                        accounts = AccountRegistry.all(context)
+                    },
+                    onLogoutAccount = { ref ->
+                        if (ref.platform == Platform.HEYBOX) {
+                            Scheduler.cancel(context, ref)
+                            store.removeAccount(ref.slot)
+                        } else {
+                            Scheduler.cancel(context, ref)
+                            com.heybox.checkin.data.PlatformStore(context).remove(ref)
+                        }
+                        accounts = AccountRegistry.all(context)
+                        Widgets.refresh(context)
+                    },
+                )
+            }
         }
     }
 }
