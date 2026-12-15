@@ -463,11 +463,13 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
                             color = Ink.muted,
                             fontSize = 12.sp,
                         )
-                        // 任务确认完成、经验流水里却没有这笔：和 H 币未入账同一个含义
+                        // 任务确认完成、经验流水里却没有这笔。
+                        // 只说服务端没记这笔，别写成「平台侧限制」：结算慢也会这样，
+                        // 写成限制等于替 B 站宣布账号被风控。
                         if (record?.signUnpaid == true) {
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "经验未入账 · 平台侧限制",
+                                "经验未入账 · 服务端未记账",
                                 style = NumberTiny,
                                 color = Ink.accent,
                                 fontSize = 11.sp,

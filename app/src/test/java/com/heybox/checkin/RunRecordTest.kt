@@ -1,8 +1,10 @@
 package com.heybox.checkin
 
 import com.heybox.checkin.data.FailureKind
+import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,5 +72,34 @@ class RunRecordTest {
         assertTrue(unpaid.withAnotherRun(later(coinDelta = 10)).signUnpaid)
         // 新的一天从未入账状态开始
         assertTrue(!later().signUnpaid)
+    }
+
+    /**
+     * 平台账号每跑一次都会重做任务、重读账本：断网补跑把经验补上之后，
+     * 不能还挂着第一次的「未入账」。
+     */
+    @Test
+    fun `平台账号再跑一次时未入账以新结论为准`() {
+        val unpaid = RunRecord.fromPlatform(
+            at = day,
+            platform = Platform.BILIBILI,
+            success = true,
+            summary = "经验 +0 · 经验未入账",
+            rewards = mapOf("exp" to 0L),
+            signUnpaid = true,
+        )
+        val paid = RunRecord.fromPlatform(
+            at = day,
+            platform = Platform.BILIBILI,
+            success = true,
+            summary = "经验 +10",
+            rewards = mapOf("exp" to 10L),
+        )
+
+        assertFalse(unpaid.withAnotherRun(paid).signUnpaid)
+        // 摘要也要跟着新的一次走，不能留着「· 经验未入账」
+        assertEquals("经验 +10", unpaid.withAnotherRun(paid).summary)
+        // 反过来也要能判上：这次读到 0，新结论就该是未入账
+        assertTrue(paid.withAnotherRun(unpaid).signUnpaid)
     }
 }

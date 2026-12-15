@@ -128,8 +128,15 @@ data class RunRecord(
         expDelta = sumNullable(expDelta, later.expDelta),
         coinDelta = coinDelta + later.coinDelta,
         batteryDelta = sumNullable(batteryDelta, later.batteryDelta),
-        // 「未入账」是当天签到那次的结论，后续核对不会重新判定，别把它覆盖掉
-        signUnpaid = signUnpaid || later.signUnpaid,
+        // 「未入账」怎么合并，看这一次有没有重新判定：
+        // 平台账号每跑一次都会重做任务、重读账本（断网补跑、手动重跑都一样），
+        // 以新结论为准——不然经验后来到账了，记录还一直挂着「未入账」。
+        // 小黑盒第二次执行只是跳过签到再读余额，那次没有重新判定，保留原来的结论。
+        signUnpaid = if (later.platform == Platform.HEYBOX.id) {
+            signUnpaid || later.signUnpaid
+        } else {
+            later.signUnpaid
+        },
     )
 
     /**
