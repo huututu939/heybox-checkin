@@ -63,6 +63,8 @@ data class GlassPalette(
     // 表面色相：斜向铺一层，浅色用暖→紫，深色用蓝→紫，别让深色玻璃发脏
     val tintA: Color,
     val tintB: Color,
+    /** 液态玻璃的直通色：浅色主题是白，深色主题是深灰。 */
+    val glassTint: Color,
 )
 
 val LightGlass = GlassPalette(
@@ -78,6 +80,7 @@ val LightGlass = GlassPalette(
     shadow = Color(0x291A1712),
     tintA = Color(0xFFF7A64C),
     tintB = Color(0xFFB9A0D8),
+    glassTint = Color(0x8AFDFDFD),
 )
 
 val DarkGlass = GlassPalette(
@@ -93,6 +96,7 @@ val DarkGlass = GlassPalette(
     shadow = Color(0x80000000),
     tintA = Color(0xFF7FA8C9),
     tintB = Color(0xFF9C86BC),
+    glassTint = Color(0x9E1E2126),
 )
 
 private val LocalGlass = staticCompositionLocalOf { LightGlass }
@@ -113,82 +117,59 @@ object Glass {
     val palette: GlassPalette @Composable @ReadOnlyComposable get() = LocalGlass.current
 }
 
+/**
+ * 光斑的整体强度。
+ *
+ * 换成「白底 + 纯白卡片」之后，背景不能再是橙蓝紫那套高饱和光斑——
+ * 它会把纯白卡片衬得像贴纸，还会透过底栏玻璃把导航条染成蓝的。
+ * 只留一点冷暖层次给玻璃可折射，肉眼看上去就是一版近白的中性底。
+ */
+private const val BACKDROP_TINT = 0.16f
+
 /** 铺满整屏的光斑背景。放在内容最底层，只画一次。 */
 @Composable
 fun GlassBackdrop(modifier: Modifier = Modifier) {
     val g = Glass.palette
+    val canvas = Ink.canvas
     Box(modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(g.base)
+            drawRect(canvas)
             val w = size.width
             val h = size.height
 
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(g.warm.copy(alpha = 0.95f), g.warm.copy(alpha = 0f)),
-                    center = Offset(w * 0.90f, h * 0.12f),
-                    radius = w * 1.05f,
-                ),
-                radius = w * 1.05f,
-                center = Offset(w * 0.90f, h * 0.12f),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(g.cool.copy(alpha = 0.85f), g.cool.copy(alpha = 0f)),
-                    center = Offset(w * 0.08f, h * 0.58f),
-                    radius = w * 1.02f,
-                ),
-                radius = w * 1.02f,
-                center = Offset(w * 0.08f, h * 0.58f),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(g.accent.copy(alpha = 0.72f), g.accent.copy(alpha = 0f)),
-                    center = Offset(w * 0.94f, h * 0.92f),
-                    radius = w * 0.92f,
-                ),
-                radius = w * 0.92f,
-                center = Offset(w * 0.94f, h * 0.92f),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFB6D8C8).copy(alpha = 0.45f), Color.Transparent),
-                    center = Offset(w * 0.22f, h * 0.16f),
-                    radius = w * 0.55f,
-                ),
-                radius = w * 0.55f,
-                center = Offset(w * 0.22f, h * 0.16f),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFC9BCE0).copy(alpha = 0.42f), Color.Transparent),
-                    center = Offset(w * 0.62f, h * 0.74f),
-                    radius = w * 0.6f,
-                ),
-                radius = w * 0.6f,
-                center = Offset(w * 0.62f, h * 0.74f),
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF8FB8D8).copy(alpha = 0.45f), Color.Transparent),
-                    center = Offset(w * 0.08f, h * 0.98f),
-                    radius = w * 0.7f,
-                ),
-                radius = w * 0.7f,
-                center = Offset(w * 0.08f, h * 0.98f),
-            )
+            fun blob(color: Color, alpha: Float, cx: Float, cy: Float, r: Float) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(color.copy(alpha = alpha * BACKDROP_TINT), color.copy(alpha = 0f)),
+                        center = Offset(w * cx, h * cy),
+                        radius = w * r,
+                    ),
+                    radius = w * r,
+                    center = Offset(w * cx, h * cy),
+                )
+            }
+
+            blob(g.warm, 0.95f, 0.90f, 0.12f, 1.05f)
+            blob(g.cool, 0.85f, 0.08f, 0.58f, 1.02f)
+            blob(g.accent, 0.72f, 0.94f, 0.92f, 0.92f)
+            blob(Color(0xFFB6D8C8), 0.45f, 0.22f, 0.16f, 0.55f)
+            blob(Color(0xFFC9BCE0), 0.42f, 0.62f, 0.74f, 0.60f)
+            blob(Color(0xFF8FB8D8), 0.45f, 0.08f, 0.98f, 0.70f)
         }
     }
 }
 
 /**
- * 一块玻璃：阴影 + 半透明渐变 + 高光描边 + 一层斜向反光。
- * 描边用渐变而不是纯色，左上亮、右下淡，边缘才像被光擦过。
+ * 内容卡：实色表面 + 1dp 细描边。
  *
- * lensDepth 是边缘的折射位移量，色散强度跟着它走：位移越大，彩虹越宽。
- * 12.dp 是试出来的——再大，卡片四角就糊成彩虹条了。
+ * 这里以前是一块玻璃（kyant lens + 渐变亮描边 + 斜向反光）。问题不是参数，
+ * 而是「玻璃面太多」——一屏十几块玻璃会互相稀释，每块都像半透明贴纸。
+ * 上游 FlClash 的做法是玻璃只给控件和浮层，内容卡一律实色。
+ *
+ * 参数保留是为了不动 30 来个调用点；新的实色卡用不到它们。
  */
 @Composable
+@Suppress("UNUSED_PARAMETER")
 fun Modifier.glass(
     shape: Shape = RoundedCornerShape(24.dp),
     raised: Boolean = true,
@@ -199,74 +180,17 @@ fun Modifier.glass(
     dispersion: Boolean = true,
 ): Modifier {
     val g = Glass.palette
-    val backdrop = LocalBackdrop.current
-    val lensLayer = if (backdrop != null) {
-        drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                vibrancy()
-                blur(blurRadius.toPx())
-                lens(
-                    lensRadius.toPx(),
-                    lensDepth.toPx(),
-                    depthEffect = true,
-                    chromaticAberration = dispersion,
-                )
-            },
-            highlight = { com.kyant.backdrop.highlight.Highlight.Default.copy(alpha = 0.85f) },
-            shadow = { com.kyant.backdrop.shadow.Shadow.Default },
-        )
-    } else {
-        Modifier
-    }
-    // Android 12 以下连模糊都没有（折射/色散要 Android 13），只剩这层半透明底；
-    // 把它压实一点，玻璃才不至于看着像块透明片
-    val boost = if (com.kyant.backdrop.isRenderEffectSupported()) 0f else 0.14f
     return this
         .shadow(
-            elevation = if (raised) 14.dp else 6.dp,
+            elevation = if (raised) 8.dp else 0.dp,
             shape = shape,
             clip = false,
             ambientColor = g.shadow,
             spotColor = g.shadow,
         )
         .clip(shape)
-        .then(lensLayer)
-        .background(
-            Brush.verticalGradient(
-                colors = listOf(
-                    g.glassTop.copy(alpha = g.glassTop.alpha * tintAlpha + 0.10f + boost),
-                    g.glassBottom.copy(alpha = g.glassBottom.alpha * tintAlpha + 0.04f + boost),
-                ),
-            ),
-        )
-        // 表面色相：斜着铺一层极淡的暖 → 紫，玻璃才带颜色，而不是一层灰白
-        .background(
-            Brush.linearGradient(
-                colors = listOf(
-                    g.tintA.copy(alpha = 0.07f),
-                    Color.Transparent,
-                    g.tintB.copy(alpha = 0.07f),
-                ),
-            ),
-        )
-        .border(
-            width = 1.dp,
-            brush = Brush.linearGradient(colors = listOf(g.borderTop, g.borderBottom)),
-            shape = shape,
-        )
-        .drawWithContent {
-            drawContent()
-            // 高光也带一点暖色相，纯白会显得塑料
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(g.highlight, g.tintA.copy(alpha = 0.05f), Color.Transparent),
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width * 0.9f, size.height * 0.7f),
-                ),
-            )
-        }
+        .background(Ink.surface)
+        .border(1.dp, Ink.line, shape)
 }
 
 /**

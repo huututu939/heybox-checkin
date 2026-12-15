@@ -107,6 +107,8 @@ internal fun HomeScreen(
     appearance: String,
     darkTheme: Boolean,
     resumeTick: Int,
+    /** 页面内容的后景，由 App 层创建：弹窗也要折射它，所以不在这儿另开一份。 */
+    pageBackdrop: com.kyant.backdrop.backdrops.LayerBackdrop,
     previewHistory: List<RunRecord>? = null,
     previewUpdate: UpdateInfo? = null,
     previewInbox: List<InboxMessage>? = null,
@@ -706,7 +708,7 @@ internal fun HomeScreen(
     // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
     BackHandler(enabled = tab != HomeTab.Today) { tab = HomeTab.Today }
 
-    val pageBackdrop = rememberLayerBackdrop()
+    // 页面层的后景由 App 层传进来（弹窗也要折射它）
     // 底栏要同时折射「页面内容」和「背景光斑」：只取页面层的话，空白处是透明的，玻璃会发灰
     val rootBackdrop = LocalBackdrop.current
     val barBackdrop = if (rootBackdrop != null) {

@@ -53,6 +53,7 @@ import com.heybox.checkin.ui.theme.HeyboxTheme
 import com.heybox.checkin.ui.theme.GlassBackdrop
 import com.heybox.checkin.ui.theme.LocalBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.heybox.checkin.widget.Widget2x2Provider
 import com.heybox.checkin.widget.Widget4x1Provider
@@ -134,6 +135,11 @@ class MainActivity : ComponentActivity() {
             }
             HeyboxTheme(darkTheme = dark) {
                 val bgBackdrop = rememberLayerBackdrop()
+                // 页面内容单独录一层：底栏的玻璃珠和弹窗都要折射「页面上的东西」，
+                // 只折射背景光斑的话，玻璃里什么都没有
+                val pageBackdrop = rememberLayerBackdrop()
+                // 弹窗宿主：弹窗不再开独立窗口，改成同窗口 overlay
+                val dialogHost = remember { DialogOverlayHost() }
                 Box(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -144,6 +150,7 @@ class MainActivity : ComponentActivity() {
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalBackdrop provides bgBackdrop,
+                        LocalDialogOverlay provides dialogHost,
                     ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         App(
@@ -151,16 +158,23 @@ class MainActivity : ComponentActivity() {
                         appearance = appearance,
                         darkTheme = dark,
                         resumeTick = resumeTick.intValue,
+                        pageBackdrop = pageBackdrop,
                         onAppearanceChange = { mode ->
                             store.setAppearance(mode)
                             appearance = mode
                         },
                     )
+                        // 弹窗画在最上面：遮罩盖得住状态栏，卡片也折射得到整页内容
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalBackdrop provides rememberCombinedBackdrop(bgBackdrop, pageBackdrop),
+                        ) {
+                            DialogOverlayHost(dialogHost)
+                        }
+                    }
                     }
                 }
             }
         }
-    }
     }
 
     /**
@@ -413,6 +427,8 @@ private fun App(
     appearance: String,
     darkTheme: Boolean,
     resumeTick: Int,
+    /** 页面内容的后景：底栏的玻璃珠和弹窗都要折射它，所以提到 App 层统一创建。 */
+    pageBackdrop: com.kyant.backdrop.backdrops.LayerBackdrop,
     onAppearanceChange: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -494,6 +510,12 @@ private fun App(
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         debuggable && activity?.intent?.getBooleanExtra("preview_ready", false) == true
     }
+    // 玻璃实验室：并排对比几种玻璃形态，只在 debug 包里能进
+    val previewGlass = remember {
+        val activity = context as? ComponentActivity
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        debuggable && activity?.intent?.getBooleanExtra("preview_glass", false) == true
+    }
     // 就绪页本身是否在显示；previewReady 额外负责绕过首启说明与登录页
     // 首启引导的中间态要跨旋转保存：Activity 重建后若落回 false，
     // 就会跳过就绪页——自动签到没开、权限也没引导，用户以为装完就能用
@@ -566,7 +588,9 @@ private fun App(
             .fillMaxSize()
             .statusBarsPadding(),
     ) {
-        if (previewWelcome || (!noticeAccepted && !previewHome && !previewLogin && !previewCode && !previewExpired && !previewReady && previewPlatform == null)) {
+        if (previewGlass) {
+            GlassLabScreen()
+        } else if (previewWelcome || (!noticeAccepted && !previewHome && !previewLogin && !previewCode && !previewExpired && !previewReady && previewPlatform == null)) {
             WelcomeScreen(
                 onAccept = {
                     if (!previewWelcome) store.acceptNotice(NOTICE_VERSION)
@@ -695,6 +719,7 @@ private fun App(
                 appearance = appearance,
                 darkTheme = darkTheme,
                 resumeTick = resumeTick,
+                pageBackdrop = pageBackdrop,
                 previewHistory = if (previewHome) previewHistory else null,
                 previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
                 previewInbox = previewInboxData,
