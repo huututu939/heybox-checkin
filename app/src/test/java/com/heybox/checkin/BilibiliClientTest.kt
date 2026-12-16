@@ -100,21 +100,10 @@ class BilibiliClientTest {
     }
 
     @Test
-    fun `缺设备指纹时去首页补 buvid`() {
+    fun `缺设备指纹时去 finger spi 补 buvid`() {
         val fake = Fake { request ->
-            if (request.url.startsWith("https://www.bilibili.com/")) {
-                json(
-                    "<html></html>",
-                    mapOf(
-                        "set-cookie" to listOf(
-                            "buvid3=ABC-123; Path=/",
-                            "buvid4=DEF-456; Path=/",
-                            "b_nut=1700000000; Path=/",
-                            "_uuid=uuid-1; Path=/",
-                            "unrelated=zzz; Path=/",
-                        ),
-                    ),
-                )
+            if (request.url.contains("finger/spi")) {
+                json("""{"code":0,"data":{"b_3":"ABC-123","b_4":"DEF-456"}}""")
             } else {
                 json(navOk)
             }
@@ -124,21 +113,81 @@ class BilibiliClientTest {
 
         assertEquals("ABC-123", merged["buvid3"])
         assertEquals("DEF-456", merged["buvid4"])
-        assertEquals("1700000000", merged["b_nut"])
-        assertEquals("uuid-1", merged["_uuid"])
         // 原来的凭据不能丢
         assertEquals("s", merged["SESSDATA"])
-        // 无关的 Cookie 不往里塞
-        assertNull(merged["unrelated"])
+        // 剩下的浏览器指纹本地生成
+        assertNotNull(merged["b_nut"])
+        assertNotNull(merged["_uuid"])
+        assertTrue(merged["_uuid"].orEmpty().endsWith("infoc"))
+        // buvid_fp 退回 buvid3（B 站前端也是这么干的）
+        assertEquals("ABC-123", merged["buvid_fp"])
     }
 
     @Test
-    fun `已经有 buvid 就不再跑一趟首页`() {
+    fun `指纹齐全时不再请求`() {
         val fake = Fake { json(navOk) }
+        val full = mapOf(
+            "buvid3" to "a",
+            "buvid4" to "b",
+            "buvid_fp" to "c",
+            "b_nut" to "d",
+            "_uuid" to "e",
+        )
 
-        val merged = client(fake).ensureBrowserCookies(mapOf("buvid3" to "already"))
+        val merged = client(fake).ensureBrowserCookies(full)
 
-        assertEquals("already", merged["buvid3"])
+        assertEquals("a", merged["buvid3"])
+        assertTrue(fake.requests.isEmpty())
+    }
+
+    @Test
+    fun `只有 buvid3 不算齐全，仍会把 buvid4 等补上`() {
+        // 真机日志里就是这个状态：buvid3 有，buvid4 / buvid_fp / _uuid 全缺，
+        // 投币直接被 verify_captcha_level2 拦。旧逻辑「有 buvid3 就跳过」是错的。
+        val fake = Fake { request ->
+            if (request.url.contains("finger/spi")) {
+                json("""{"code":0,"data":{"b_3":"A","b_4":"B"}}""")
+            } else {
+                json(navOk)
+            }
+        }
+
+        val merged = client(fake).ensureBrowserCookies(mapOf("buvid3" to "old", "SESSDATA" to "s"))
+
+        assertTrue(fake.requests.any { it.url.contains("finger/spi") })
+        // 已有的 buvid3 不动
+        assertEquals("old", merged["buvid3"])
+        assertEquals("B", merged["buvid4"])
+        assertNotNull(merged["_uuid"])
+        assertNotNull(merged["buvid_fp"])
+    }
+
+    @Test
+    fun `bili_ticket 生成后存进 Cookie`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("GenWebTicket") -> json(
+                    """{"code":0,"data":{"ticket":"tkt-1","created_at":1700000000,"ttl":259200}}""",
+                )
+                else -> json(navOk)
+            }
+        }
+
+        val merged = client(fake).ensureBiliTicket(mapOf("bili_jct" to "csrf"))
+
+        assertEquals("tkt-1", merged["bili_ticket"])
+        assertTrue((merged["bili_ticket_expires"]?.toLongOrNull() ?: 0L) > 0L)
+    }
+
+    @Test
+    fun `bili_ticket 没过期就不重新要`() {
+        val fake = Fake { json(navOk) }
+        val soon = System.currentTimeMillis() / 1000 + 86_400
+        val merged = client(fake).ensureBiliTicket(
+            mapOf("bili_ticket" to "tkt-old", "bili_ticket_expires" to soon.toString()),
+        )
+
+        assertEquals("tkt-old", merged["bili_ticket"])
         assertTrue(fake.requests.isEmpty())
     }
 
@@ -240,9 +289,13 @@ class BilibiliClientTest {
         client(fake).runDaily(mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"), options, target)
 
         val coin = fake.requests.first { it.url.contains("coin/add") }
-        assertEquals("https://www.bilibili.com/", coin.headers["Referer"])
+        // 真人是在视频页点的投币，Referer 就是那一页
+        assertEquals("https://www.bilibili.com/video/BV1xx", coin.headers["Referer"])
         assertEquals("https://www.bilibili.com", coin.headers["Origin"])
         assertFalse(coin.headers["User-Agent"].isNullOrBlank())
+        // 投币前先看过视频详情，不是「凭空」写操作
+        assertTrue(fake.requests.any { it.url.contains("/x/web-interface/view") })
+        assertTrue(fake.requests.any { it.url.contains("/x/web-interface/archive/coins") })
     }
 
     @Test

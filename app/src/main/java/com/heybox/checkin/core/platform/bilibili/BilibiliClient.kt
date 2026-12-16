@@ -42,6 +42,17 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         const val MANGA_CLOCK_IN = "https://manga.bilibili.com/twirp/activity.v1.Activity/ClockIn"
         const val VIP_RECEIVE = "https://api.bilibili.com/x/vip/privilege/receive"
 
+        /** 设备指纹：直接下发 buvid3（b_3）与 buvid4（b_4）。 */
+        const val FINGER_SPI = "https://api.bilibili.com/x/frontend/finger/spi"
+
+        /** Web 端票据：3 天有效，能明显降低写操作的风控概率。 */
+        const val TICKET_GENERATE =
+            "https://api.bilibili.com/bapis/bilibili.api.ticket.v1.Ticket/GenWebTicket"
+        private const val TICKET_HMAC_KEY = "XgwSnGZ1p"
+
+        /** 票据离过期不足一小时就重新要一张。 */
+        private const val TICKET_RENEW_SECONDS = 3_600L
+
         /** 每日经验任务领取。 */
         const val TASK_FINISH = "https://api.bilibili.com/x/v2/task/later"
         const val STAT = "https://api.bilibili.com/x/web-interface/stat"
@@ -215,34 +226,92 @@ internal class BilibiliClient(private val http: PlatformHttp) {
      * 补齐浏览器指纹 Cookie。
      *
      * 扫码登录只拿得到 passport 下发的那几样（SESSDATA / bili_jct / DedeUserID …），
-     * 没有 `buvid3` / `buvid4` / `b_nut` —— 这几个是**访问 www.bilibili.com 时才下发**的，
-     * 相当于「这台设备的指纹」。
+     * 没有设备指纹。B 站认设备靠这几样：
      *
-     * 缺了它的后果很具体：写接口（投币、分享）会被 B 站的风控当成机器人，
-     * 直接回 403 的 HTML 挑战页，而不是正常的 JSON 错误码。
-     * 真机日志里就见过：重新扫码登录后 Cookie 里三个 buvid 全没了，
-     * 同一账号当天的投币请求全部被拦。
+     * - `buvid3` / `buvid4`：设备 ID，`x/frontend/finger/spi` 直接下发，
+     *   比自己拼一个靠谱得多；
+     * - `buvid_fp`：浏览器指纹摘要，B 站前端就是把 `buvid3` 的值填进来；
+     * - `_uuid`：浏览器 UUID，前端自己生成（大写 UUID + 时间戳 + `infoc`）；
+     * - `b_nut`：首次访问时间戳。
      *
-     * 补法就是真的去访问一次首页，把 Set-Cookie 收下来；已经有的不重复要。
+     * 缺了它们，写接口（投币、分享）会被 B 站的风控当成机器人：
+     * 真机日志里见过 `-401 非法访问` + `verify_captcha_level2`，
+     * 判定上下文里 `buvid` 是有的，但 `buvid4` / `_uuid` / `buvid_fp` 全缺。
+     *
+     * 只补缺的，已有的不动；补不到时宁可留空也不塞假值——
+     * 空 Cookie 只是没有，假值是「对不上」，更容易被判异常。
      */
     fun ensureBrowserCookies(cookies: Map<String, String>): Map<String, String> {
-        if (cookies.containsKey("buvid3")) return cookies
-        val response = runCatching {
-            http.getWithHeaders(
-                "https://www.bilibili.com/",
-                cookies,
-                mapOf(
-                    "User-Agent" to ua,
-                    "Referer" to "https://www.bilibili.com/",
-                    "Accept" to "text/html,application/xhtml+xml",
+        val missing = BROWSER_COOKIE_KEYS - cookies.keys
+        if (missing.isEmpty()) return cookies
+        var out = cookies
+        if ("buvid3" in missing || "buvid4" in missing) {
+            val data = runCatching {
+                JSONObject(http.get(FINGER_SPI, emptyMap(), mapOf("User-Agent" to ua)))
+                    .optJSONObject("data")
+            }.getOrNull()
+            val b3 = data?.optString("b_3").orEmpty()
+            val b4 = data?.optString("b_4").orEmpty()
+            // 已有的 buvid3 不动：它可能已经和这次登录的会话绑定了
+            if ("buvid3" in missing && b3.isNotEmpty()) out = out + ("buvid3" to b3)
+            if ("buvid4" in missing && b4.isNotEmpty()) out = out + ("buvid4" to b4)
+        }
+        // 下面几样本来就是浏览器本地生成的，不用请求
+        if ("b_nut" in missing) out = out + ("b_nut" to (System.currentTimeMillis() / 1000).toString())
+        if ("_uuid" in missing) out = out + ("_uuid" to newBrowserUuid())
+        if ("buvid_fp" in missing) {
+            // 前端生成指纹失败时会退回 buvid3，社区实现也这么做
+            out["buvid3"]?.let { out = out + ("buvid_fp" to it) }
+        }
+        return out.filterValues { it.isNotBlank() }
+    }
+
+    /**
+     * 生成 Web 端票据 `bili_ticket`。
+     *
+     * 它不是登录态，而是「我是一个正常网页」的证明：B 站用
+     * HMAC-SHA256(key=`XgwSnGZ1p`, msg=`ts`+时间戳) 校验，3 天有效。
+     * 有它不保证一定不被风控，但没有它，写操作被拦的概率明显更高。
+     */
+    fun ensureBiliTicket(cookies: Map<String, String>): Map<String, String> {
+        val now = System.currentTimeMillis() / 1000
+        val expires = cookies["bili_ticket_expires"]?.toLongOrNull() ?: 0L
+        if (!cookies["bili_ticket"].isNullOrBlank() && expires > now + TICKET_RENEW_SECONDS) {
+            return cookies
+        }
+        val ts = now
+        val sign = hmacSha256(TICKET_HMAC_KEY, "ts$ts")
+        val url = "$TICKET_GENERATE?key_id=ec02&hexsign=$sign&context%5Bts%5D=$ts"
+        val json = runCatching {
+            JSONObject(
+                http.postForm(
+                    url,
+                    emptyMap(),
+                    cookies,
+                    mapOf("User-Agent" to ua, "Referer" to "https://www.bilibili.com/"),
                 ),
             )
         }.getOrNull() ?: return cookies
-        val picked = parseSetCookies(response.headers)
-            .filterKeys { it in BROWSER_COOKIE_KEYS }
-        if (picked.isEmpty()) return cookies
-        // 返回的是**合并后的整份**：存盘时是整体覆盖，少一样就等于没补
-        return cookies + picked
+        val data = json.optJSONObject("data") ?: return cookies
+        val ticket = data.optString("ticket").orEmpty()
+        if (ticket.isEmpty()) return cookies
+        val ttl = data.optLong("ttl").takeIf { it > 0 } ?: 259_200L
+        return cookies + mapOf(
+            "bili_ticket" to ticket,
+            "bili_ticket_expires" to (ts + ttl).toString(),
+        )
+    }
+
+    /** 浏览器 `_uuid` 的形状：大写 UUID + 秒级时间戳 + `infoc`。 */
+    private fun newBrowserUuid(): String =
+        java.util.UUID.randomUUID().toString().uppercase() +
+            (System.currentTimeMillis() / 1000) + "infoc"
+
+    private fun hmacSha256(key: String, message: String): String {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        return mac.doFinal(message.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
     }
 
     /** 浏览器指纹类的 Cookie：这几个决定了 B 站怎么认这台设备。 */
@@ -262,7 +331,8 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         onStage: (String) -> Unit = {},
     ): com.heybox.checkin.core.platform.PlatformRunResult {
         // 缺设备指纹（buvid）先补上：没有它，写接口会被 B 站风控当成机器人
-        val cookies = ensureBrowserCookies(rawCookies)
+        // 再要一张 Web 票据：写操作被拦的概率会低不少
+        val cookies = ensureBiliTicket(ensureBrowserCookies(rawCookies))
         val nav = nav(cookies)
         if (!nav.isLogin) {
             return com.heybox.checkin.core.platform.PlatformRunResult.failure(
@@ -399,7 +469,9 @@ internal class BilibiliClient(private val http: PlatformHttp) {
                         onStage("正在投币…")
                         val target = watchTarget
                         if (target != null) {
-                            val res = runCatching { addCoin(cookies, csrf, target.aid, need) }
+                            // 先像正常浏览器一样看一眼视频再投币，别一上来就写
+                            warmUpBeforeCoin(cookies, target)
+                            val res = runCatching { addCoin(cookies, csrf, target, need) }
                             val outcome = res.getOrElse {
                                 CoinResult(ok = false, message = describeFailure(it), blocked = isBlocked(it))
                             }
@@ -574,10 +646,34 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         val needsCaptcha: Boolean = false,
     )
 
+    /**
+     * 投币前先装成「正常看视频的浏览器」。
+     *
+     * 真人在网页上点投币之前，页面一定先取过视频详情和这个视频的投币状态；
+     * 一上来就直接 POST 投币，等于没有任何浏览轨迹的写操作，
+     * B 站的风控对这种请求最敏感。
+     *
+     * 失败也无所谓：这只是铺垫，别让它把投币本身带挂。
+     */
+    private fun warmUpBeforeCoin(cookies: Map<String, String>, target: WatchTarget) {
+        val headers = mapOf(
+            "User-Agent" to ua,
+            "Referer" to "https://www.bilibili.com/video/${target.bvid}",
+        )
+        runCatching {
+            http.get("https://api.bilibili.com/x/web-interface/view?aid=${target.aid}", cookies, headers)
+        }
+        runCatching {
+            http.get("https://api.bilibili.com/x/web-interface/archive/coins?aid=${target.aid}", cookies, headers)
+        }
+        // 真人不会在同一毫秒点下去
+        runCatching { Thread.sleep(400L + kotlin.random.Random.nextLong(600L)) }
+    }
+
     private fun addCoin(
         cookies: Map<String, String>,
         csrf: String,
-        aid: Long,
+        target: WatchTarget,
         count: Int,
     ): CoinResult {
         repeat(count) {
@@ -585,18 +681,20 @@ internal class BilibiliClient(private val http: PlatformHttp) {
                 http.postForm(
                     COIN_ADD,
                     mapOf(
-                        "aid" to aid.toString(),
+                        "aid" to target.aid.toString(),
                         "multiply" to "1",
                         "select_like" to "0",
                         "cross_domain" to "true",
+                        "web_location" to "1315873",
                         "csrf" to csrf,
                     ),
                     cookies,
-                    // 写操作要带来源头：缺了 Referer/Origin，B 站更容易把它当成脚本
+                    // 写操作要带来源头：真人是在视频页点的投币，Referer 就是那一页
                     mapOf(
                         "User-Agent" to ua,
-                        "Referer" to "https://www.bilibili.com/",
+                        "Referer" to "https://www.bilibili.com/video/${target.bvid}",
                         "Origin" to "https://www.bilibili.com",
+                        "X-CSRF-Token" to csrf,
                     ),
                 )
             }.getOrElse {
