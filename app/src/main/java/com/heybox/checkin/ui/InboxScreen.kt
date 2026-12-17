@@ -263,14 +263,7 @@ private fun InboxCard(
         if (expanded) {
             if (message.body.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    message.body,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 21.sp,
-                    modifier = Modifier.padding(start = 14.dp),
-                )
+                InboxBody(message.body)
             }
             message.image?.let { image ->
                 Spacer(Modifier.height(10.dp))
@@ -365,5 +358,56 @@ private fun EmptyInbox(syncing: Boolean, lastCheckOk: Boolean) {
             color = Ink.muted,
             fontSize = 11.5.sp,
         )
+    }
+}
+
+/**
+ * 公告正文：直接贴更新日志那套格式就行。
+ *
+ * `### 标题` 渲染成小节标题，`- ` 渲染成项目符号，空行分段；其它原样显示。
+ * 这样发公告时不用把 release-notes 再改写成「公告体」，复制过来即可。
+ */
+@Composable
+private fun InboxBody(text: String) {
+    Column(modifier = Modifier.padding(start = 14.dp)) {
+        text.lines().forEach { raw ->
+            val line = raw.trimEnd()
+            when {
+                line.startsWith("### ") -> Text(
+                    line.removePrefix("### "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.ink,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.5.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.padding(top = 10.dp, bottom = 3.dp),
+                )
+                line.startsWith("## ") -> Text(
+                    line.removePrefix("## "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.ink,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    lineHeight = 20.sp,
+                    modifier = Modifier.padding(bottom = 3.dp),
+                )
+                line.startsWith("- ") -> Text(
+                    "· " + line.removePrefix("- "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 21.sp,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
+                )
+                line.isBlank() -> Spacer(Modifier.height(6.dp))
+                else -> Text(
+                    line,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 21.sp,
+                )
+            }
+        }
     }
 }

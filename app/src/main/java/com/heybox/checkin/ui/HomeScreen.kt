@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
@@ -339,8 +340,16 @@ internal fun HomeScreen(
     LaunchedEffect(restoredUpdate) {
         val info = restoredUpdate ?: return@LaunchedEffect
         if (previewHistory != null || update != null) return@LaunchedEffect
+        // 从「有新版本」通知点进来：包还没下好也要把更新弹窗摆出来，
+        // 否则用户点完通知会以为没反应。extra 只消费一次。
+        val fromNotification = runCatching {
+            val activity = context as? ComponentActivity
+            val hit = activity?.intent?.getBooleanExtra(MainActivity.EXTRA_OPEN_UPDATE, false) == true
+            if (hit) activity?.intent?.removeExtra(MainActivity.EXTRA_OPEN_UPDATE)
+            hit
+        }.getOrDefault(false)
         val ready = withContext(Dispatchers.IO) { ApkInstaller.cachedApk(context, info.tag) != null }
-        if (ready) update = info
+        if (ready || fromNotification) update = info
     }
     // 停在 App 里从移动网络切到 Wi-Fi 时也开始预下载：resumeTick 只在回到前台时变，
     // 得监听默认网络的能力变化才接得住这一幕。

@@ -482,6 +482,12 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         if (value == null) remove(KEY_PENDING_UPDATE) else putString(KEY_PENDING_UPDATE, value)
     }.apply()
 
+    /** 已经用通知提醒过的版本 tag：同一条版本只响一次，别每天提醒。 */
+    internal fun notifiedUpdate(): String? = prefs.getString(KEY_NOTIFIED_UPDATE, null)
+
+    internal fun markNotifiedUpdate(tag: String) =
+        prefs.edit().putString(KEY_NOTIFIED_UPDATE, tag).apply()
+
     /** 收件箱最近一次成功拉取的原始 JSON；拉取失败时继续用旧缓存。 */
     internal fun inboxCache(): String? = prefs.getString(KEY_INBOX_CACHE, null)
 
@@ -834,6 +840,9 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_UPDATE_CHECK_OK = "update_check_ok"
         private const val KEY_UPDATE_CHECKED_VERSION = "update_checked_version"
         private const val KEY_PENDING_UPDATE = "pending_update"
+
+        /** 已经用通知提醒过的版本号（tag）：同一个版本只提醒一次。 */
+        private const val KEY_NOTIFIED_UPDATE = "notified_update"
         private const val KEY_INBOX_CACHE = "inbox_cache"
         private const val KEY_INBOX_READ = "inbox_read"
         private const val KEY_INBOX_CHECKED_AT = "inbox_checked_at"

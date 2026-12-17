@@ -199,6 +199,9 @@ class MainActivity : ComponentActivity() {
         /** 登录过期通知的「重新登录」用它直达登录页。 */
         const val EXTRA_OPEN_LOGIN = "open_login"
 
+        /** 「有新版本」通知点进来时置位一次：直接把更新弹窗摆出来，别让用户找。 */
+        const val EXTRA_OPEN_UPDATE = "open_update"
+
         /**
          * 从 App 内点开外部链接时置位一次：浏览器启动同样会触发 onUserLeaveHint，
          * 不跳过的话任务会被一起移除，用户从浏览器按返回就落到桌面而不是 App。

@@ -81,6 +81,19 @@ object Diagnostics {
             },
         )
         sb.appendLine("电池优化: " + if (PermissionState.batteryAllowed(context)) "已忽略限制" else "未忽略")
+        // 系统兜底：周期 Job 被 ROM 清掉的话，闹钟丢了就再也没人补，
+        // 表现就是「只有点开 App 才会执行」。这一行能直接看出来。
+        sb.appendLine(
+            "值守兜底: " + runCatching {
+                val jobs = context.getSystemService(android.content.Context.JOB_SCHEDULER_SERVICE)
+                    as android.app.job.JobScheduler
+                if (jobs.getPendingJob(com.heybox.checkin.work.Watchdog.JOB_ID) != null) {
+                    "已排定"
+                } else {
+                    "缺失（闹钟丢了就只能点开 App 补）"
+                }
+            }.getOrElse { "读不到（${it.javaClass.simpleName}）" },
+        )
         // 今日状态与上次结果按账号列一遍：只报小黑盒的话，新平台的问题看不出来
         if (entries.isNotEmpty()) {
             sb.appendLine("各账号今日状态:")

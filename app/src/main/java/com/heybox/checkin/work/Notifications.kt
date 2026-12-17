@@ -21,10 +21,18 @@ object Notifications {
      * 「连着几天没签上」必须能响一次，否则仍然是静默失败。
      */
     private const val WARN_CHANNEL_ID = "checkin_warn"
+
+    /**
+     * 版本更新提醒单独一条通道：用户可能只想收签到结果、不想被更新打扰，
+     * 分开才能在系统设置里单独关掉。
+     */
+    private const val UPDATE_CHANNEL_ID = "checkin_update"
     private const val SERVICE_ID = 10
     private const val RESULT_ID = 11
+    private const val UPDATE_ALERT_ID = 12
     private const val RETRY_REQUEST = 42
     private const val LOGIN_REQUEST = 43
+    private const val UPDATE_REQUEST = 44
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -41,6 +49,43 @@ object Notifications {
                     description = "连续多天没签上时提醒一次"
                 },
             )
+        }
+        if (manager.getNotificationChannel(UPDATE_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(UPDATE_CHANNEL_ID, "版本更新", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "有新版本时提醒一次"
+                },
+            )
+        }
+    }
+
+    /**
+     * 有新版本。
+     *
+     * 用户不开 App 就看不到更新弹窗，这条通知是唯一能把消息送到他面前的方式。
+     * 点开直接进 App，首页的更新弹窗会接着弹出来。
+     */
+    fun updateAvailable(context: Context, tag: String) {
+        Notifications.ensureChannel(context)
+        val open = PendingIntent.getActivity(
+            context,
+            UPDATE_REQUEST,
+            Intent(context, MainActivity::class.java).apply {
+                putExtra(MainActivity.EXTRA_OPEN_UPDATE, true)
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, UPDATE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_checkin)
+            .setContentTitle("盒签 $tag 已发布")
+            .setContentText("点开更新，覆盖安装即可保留账号和记录")
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(open)
+            .build()
+        runCatching {
+            context.getSystemService(NotificationManager::class.java).notify(UPDATE_ALERT_ID, notification)
         }
     }
 
