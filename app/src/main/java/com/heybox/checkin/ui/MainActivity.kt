@@ -412,8 +412,8 @@ private fun platformPreview(
     when (platform) {
         Platform.HEYBOX -> return emptyList()
         Platform.BILIBILI -> {
-            rewards = mapOf("exp" to 15L, "coin" to 2L)
-            summary = "经验 +15 · 投币 2"
+            rewards = mapOf("exp" to 15L)
+            summary = "经验 +15"
         }
         Platform.TIEBA -> {
             rewards = mapOf("forums" to 28L)

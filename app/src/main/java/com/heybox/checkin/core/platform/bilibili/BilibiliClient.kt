@@ -17,8 +17,11 @@ import java.net.URL
  * 登录走扫码：`passport.bilibili.com` 生成二维码、轮询取 Cookie，
  * 拿到 SESSDATA / bili_jct / DedeUserID 就够跑日常任务了。
  *
- * 任务默认保守：观看、漫画签到、大会员权益开；分享关；投币 0。
- * 分享会发动态、投币花真硬币，都由用户自己开。
+ * 任务默认保守：观看、漫画签到、大会员权益开；分享关。
+ * 分享会发动态，由用户自己开。
+ *
+ * 不做投币：B 站对网页端投币一律要求人机验证（code -401 +
+ * verify_captcha_level2），不是请求格式能解决的，也不该去对抗。
  */
 /** 一次观看任务的目标视频：心跳上报要 aid + cid + bvid + 时长。 */
 internal data class WatchTarget(
@@ -35,7 +38,6 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         const val QR_POLL = "https://passport.bilibili.com/x/passport-login/web/qrcode/poll"
         const val NAV = "https://api.bilibili.com/x/web-interface/nav"
         const val EXP_LOG = "https://api.bilibili.com/x/member/web/exp/log?jsonp=jsonp"
-        const val COIN_ADD = "https://api.bilibili.com/x/web-interface/coin/add"
         const val SHARE_ADD = "https://api.bilibili.com/x/web-interface/share/add"
         const val HISTORY_REPORT = "https://api.bilibili.com/x/v2/history/report"
         const val HEARTBEAT = "https://api.bilibili.com/x/click-interface/web/heartbeat"
@@ -91,7 +93,7 @@ internal class BilibiliClient(private val http: PlatformHttp) {
      * 轮询扫码状态。
      *
      * 成功时 Cookie 从响应的 Set-Cookie 里取；`bili_jct` 是 CSRF token，
-     * 投币、分享这些写操作都要带它。
+     * 分享这些写操作都要带它。
      */
     fun pollQr(key: String): QrState {
         val conn = (URL("$QR_POLL?qrcode_key=$key").openConnection() as HttpURLConnection).apply {
@@ -189,8 +191,6 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         val watched: Boolean,
         /** 分享视频奖励今天有没有到账。 */
         val shared: Boolean,
-        /** 今天已经投了几枚币（一条流水 = 一枚）。 */
-        val coins: Int,
     )
 
     /**
@@ -205,18 +205,16 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         var exp = 0L
         var watched = false
         var shared = false
-        var coins = 0
         for (i in 0 until list.length()) {
             val item = list.optJSONObject(i) ?: continue
             if (!item.optString("time").startsWith(today)) continue
             exp += item.optInt("delta")
             when {
-                item.optString("reason").contains("投币") -> coins++
                 item.optString("reason").contains("观看") -> watched = true
                 item.optString("reason").contains("分享") -> shared = true
             }
         }
-        TodayProgress(exp = exp, watched = watched, shared = shared, coins = coins)
+        TodayProgress(exp = exp, watched = watched, shared = shared)
     }.getOrNull()
 
     /** 今天已经拿到的经验。 */
@@ -234,7 +232,7 @@ internal class BilibiliClient(private val http: PlatformHttp) {
      * - `_uuid`：浏览器 UUID，前端自己生成（大写 UUID + 时间戳 + `infoc`）；
      * - `b_nut`：首次访问时间戳。
      *
-     * 缺了它们，写接口（投币、分享）会被 B 站的风控当成机器人：
+     * 缺了它们，写接口（分享）会被 B 站的风控当成机器人：
      * 真机日志里见过 `-401 非法访问` + `verify_captcha_level2`，
      * 判定上下文里 `buvid` 是有的，但 `buvid4` / `_uuid` / `buvid_fp` 全缺。
      *
@@ -257,7 +255,7 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             val b4 = data?.optString("b_4").orEmpty()
             // buvid4 缺失 = 重新登录后的「裸」Cookie（登录 WebView 只给了 buvid3）。
             // 这台设备可能已经被风控盯上：真机日志里 decision_ctx.buvid 从头到尾
-            // 都是登录时那个旧值，投币每次都要求人机验证。
+            // 都是登录时那个旧值。
             // 所以连同 buvid3 一起换成 finger/spi 下发的一对新设备 ID，重新开始。
             // 已经补过（buvid4 在）就不动，避免设备指纹频繁变化；forceNew 时强制换。
             val fresh = forceNew || "buvid4" in missing
@@ -334,20 +332,16 @@ internal class BilibiliClient(private val http: PlatformHttp) {
      * 跑一次日常。
      *
      * @param watchTarget 要观看的视频；为空时用推荐接口取一个。
-     * @param skipCoin 今天的投币已经被风控拦过了，不再试（重试只会把风控推得更高）。
      */
     fun runDaily(
         rawCookies: Map<String, String>,
         options: PlatformOptions,
         watchTarget: WatchTarget? = null,
-        skipCoin: Boolean = false,
         onStage: (String) -> Unit = {},
-        /** 上次投币被风控要求人机验证：换一套新的设备指纹再试。 */
-        forceNewFingerprint: Boolean = false,
     ): com.heybox.checkin.core.platform.PlatformRunResult {
         // 缺设备指纹（buvid）先补上：没有它，写接口会被 B 站风控当成机器人
         // 再要一张 Web 票据：写操作被拦的概率会低不少
-        val cookies = ensureBiliTicket(ensureBrowserCookies(rawCookies, forceNewFingerprint))
+        val cookies = ensureBiliTicket(ensureBrowserCookies(rawCookies))
         val nav = nav(cookies)
         if (!nav.isLogin) {
             return com.heybox.checkin.core.platform.PlatformRunResult.failure(
@@ -379,7 +373,7 @@ internal class BilibiliClient(private val http: PlatformHttp) {
          *
          * B 站的经验流水就是账号的账本：今天哪几件事做过了，它写得很清楚。
          * 同一件事当天做第二次，轻则回「不能重复签到」，重则被风控拦掉——
-         * 投币就是这么被拦的（真机日志：同一账号一小时里投币被拦了四次）。
+         * 分享就是这么被拦的（真机日志：同一账号一小时里被拦了四次）。
          *
          * 读不到流水时（progress 为 null）一律照常做：读不到不等于没做过，
          * 但也不能因为读不到就把该做的事都跳过。
@@ -464,57 +458,13 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             tasks["share"] = "waiting"
         }
 
-        // 投币被风控拦过：当天不要再试，重试只会把风控推得更高
-        var coinBlocked = false
-        if (options.coin > 0) {
-            when {
-                skipCoin -> {
-                    tasks["coin"] = "executed"
-                    notes += "投币今天被风控拦过，不再重试"
-                }
-                else -> {
-                    // 今天已经投够就不用再投：B 站一天最多投两个视频，
-                    // 同一个视频投第二枚没有意义，还会撞风控。
-                    val given = progress?.coins ?: 0
-                    val need = options.coin - given
-                    if (need <= 0) {
-                        tasks["coin"] = "finish"
-                        if (given > 0) rewards["coin"] = given.toLong()
-                    } else {
-                        onStage("正在投币…")
-                        val target = watchTarget
-                        if (target != null) {
-                            // 先像正常浏览器一样看一眼视频再投币，别一上来就写
-                            warmUpBeforeCoin(cookies, target)
-                            val res = runCatching { addCoin(cookies, csrf, target, need) }
-                            val outcome = res.getOrElse {
-                                CoinResult(ok = false, message = describeFailure(it), blocked = isBlocked(it))
-                            }
-                            tasks["coin"] = if (outcome.ok) "finish" else "executed"
-                            if (outcome.ok) {
-                                rewards["coin"] = need.toLong()
-                            } else {
-                                markNetwork(res.exceptionOrNull())
-                                coinBlocked = outcome.blocked
-                                notes += "投币失败" + (outcome.message?.let { "：$it" } ?: "")
-                            }
-                        } else {
-                            tasks["coin"] = "executed"
-                        }
-                    }
-                }
-            }
-        } else {
-            tasks["coin"] = "waiting"
-        }
-
-        if (watchTarget == null && (options.watch || options.share || options.coin > 0)) {
-            notes += "没取到视频，观看 / 分享 / 投币已跳过"
+        if (watchTarget == null && (options.watch || options.share)) {
+            notes += "没取到视频，观看 / 分享已跳过"
         }
 
         onStage("正在核对今日经验…")
         // 观看经验是服务端异步结算的：任务做完立刻读常常还是 0，等一会儿再读
-        val expTaskRan = tasks["watch"] == "finish" || tasks["share"] == "finish" || tasks["coin"] == "finish"
+        val expTaskRan = tasks["watch"] == "finish" || tasks["share"] == "finish"
         val exp = todayExp(cookies).let { first ->
             if (first > 0 || !expTaskRan) {
                 first
@@ -527,11 +477,10 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         // 任务都确认 finish、等完结算今日经验仍是 0：B 站自己的经验流水里没有这笔。
         // 这是 B 站独有的对账能力——其它平台只能读到签到接口自报的数字，
         // 没有第二份账本可以对照，所以不假装能判。
-        // 只在「任务确实跑过」时判定：观看/分享/投币全关掉的用户本来就该是 0。
+        // 只在「任务确实跑过」时判定：观看/分享全关掉的用户本来就该是 0。
         val signUnpaid = expTaskRan && exp <= 0L
         val summary = buildString {
             append("经验 +$exp")
-            if (rewards["coin"] != null) append(" · 投币 ${rewards["coin"]}")
             if (signUnpaid) append(" · 经验未入账")
             if (notes.isNotEmpty()) append("\n${notes.joinToString("；")}")
         }
@@ -543,8 +492,6 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             signUnpaid = signUnpaid,
             // 有的任务被断网打断：整次算成功，但要补跑一次把漏的任务补上
             networkIncomplete = networkFailed,
-            // 投币被风控拦了：今天不要再试
-            coinBlocked = coinBlocked,
             // B 币余额：记录页照着小黑盒的 H 币那样画一条余额走势
             balance = nav.money.takeIf { it > 0 },
             // 补到的浏览器指纹 Cookie 存回去，下次就不用再补
@@ -652,114 +599,6 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         }
     }
 
-    /** 投币的结果。`blocked` = 被风控拦了（当天不要再试）。 */
-    private data class CoinResult(
-        val ok: Boolean,
-        val message: String? = null,
-        val blocked: Boolean = false,
-        /** B 站要求人机验证：这种状态下再投多少次都不会过，得让人自己去官方 App 过一次。 */
-        val needsCaptcha: Boolean = false,
-    )
-
-    /**
-     * 投币前先装成「正常看视频的浏览器」。
-     *
-     * 真人在网页上点投币之前，页面一定先取过视频详情和这个视频的投币状态；
-     * 一上来就直接 POST 投币，等于没有任何浏览轨迹的写操作，
-     * B 站的风控对这种请求最敏感。
-     *
-     * 失败也无所谓：这只是铺垫，别让它把投币本身带挂。
-     */
-    private fun warmUpBeforeCoin(cookies: Map<String, String>, target: WatchTarget) {
-        val headers = mapOf(
-            "User-Agent" to ua,
-            "Referer" to "https://www.bilibili.com/video/${target.bvid}",
-        )
-        runCatching {
-            http.get("https://api.bilibili.com/x/web-interface/view?aid=${target.aid}", cookies, headers)
-        }
-        runCatching {
-            http.get("https://api.bilibili.com/x/web-interface/archive/coins?aid=${target.aid}", cookies, headers)
-        }
-        // 真人不会在同一毫秒点下去
-        runCatching { Thread.sleep(400L + kotlin.random.Random.nextLong(600L)) }
-    }
-
-    private fun addCoin(
-        cookies: Map<String, String>,
-        csrf: String,
-        target: WatchTarget,
-        count: Int,
-    ): CoinResult {
-        repeat(count) {
-            val text = runCatching {
-                http.postForm(
-                    COIN_ADD,
-                    mapOf(
-                        "aid" to target.aid.toString(),
-                        "multiply" to "1",
-                        "select_like" to "0",
-                        "cross_domain" to "true",
-                        "web_location" to "1315873",
-                        "csrf" to csrf,
-                    ),
-                    cookies,
-                    // 写操作要带来源头：真人是在视频页点的投币，Referer 就是那一页
-                    mapOf(
-                        "User-Agent" to ua,
-                        "Referer" to "https://www.bilibili.com/video/${target.bvid}",
-                        "Origin" to "https://www.bilibili.com",
-                        "X-CSRF-Token" to csrf,
-                    ),
-                )
-            }.getOrElse {
-                return CoinResult(ok = false, message = describeFailure(it), blocked = isBlocked(it))
-            }
-            val json = runCatching { JSONObject(text) }.getOrNull()
-            if (json == null || json.optInt("code") != 0) {
-                // 「非法访问」不是请求格式错：B 站会在 data.ga_data.decisions 里说
-                // 要人机验证（verify_captcha_levelN）。这种状态重试没有意义，
-                // 得让人自己去官方 App 或网页里过一次验证码。
-                if (json != null && json.needsCaptcha()) {
-                    return CoinResult(
-                        ok = false,
-                        message = "B 站要求人机验证，投币要在官方 App 或网页里手动过一次",
-                        blocked = true,
-                        needsCaptcha = true,
-                    )
-                }
-                return CoinResult(
-                    ok = false,
-                    message = json?.optString("message")?.take(24)?.ifBlank { null }
-                        ?: "code ${json?.optInt("code") ?: -1}",
-                    // 403 / 412 是 B 站的风控页（HTML 挑战页），重试只会更糟
-                    blocked = json?.optInt("code") == -403,
-                )
-            }
-        }
-        return CoinResult(ok = true)
-    }
-
-    /**
-     * 响应里有没有「要求人机验证」的判定。
-     *
-     * B 站把风控结果放在 `data.ga_data.decisions` 里，例如
-     * `["verify_captcha_level2"]`——意思是这次操作要过二级验证码。
-     * 这时候接口回的是 `code -401 非法访问`，光看 message 完全猜不出要做什么。
-     */
-    private fun JSONObject.needsCaptcha(): Boolean {
-        val decisions = optJSONObject("data")?.optJSONObject("ga_data")
-            ?.optJSONArray("decisions") ?: return false
-        for (i in 0 until decisions.length()) {
-            if (decisions.optString(i).contains("verify_captcha")) return true
-        }
-        return false
-    }
-
-    /** 是不是被 B 站的风控拦了：403 / 412 返回的是 HTML 挑战页，不是正常的 JSON 错误码。 */
-    private fun isBlocked(e: Throwable): Boolean =
-        e is HttpStatusException && (e.status == 403 || e.status == 412)
-
     /** 把底层异常翻成一句人话，别把 B 站的 403 HTML 塞进记录里。 */
     private fun describeFailure(e: Throwable): String = when {
         e is HttpStatusException && (e.status == 403 || e.status == 412) ->
@@ -798,8 +637,8 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         return json.optInt("code") == 0
     }
 
-    /** 推荐流里的第一个视频：拿它来观看 / 分享 / 投币。 */
-    /** 推荐接口失败不该让整次执行挂掉：拿不到视频就跳过观看/分享/投币，经验照常核对。 */
+    /** 推荐流里的第一个视频：拿它来观看 / 分享。 */
+    /** 推荐接口失败不该让整次执行挂掉：拿不到视频就跳过观看/分享，经验照常核对。 */
     fun pickVideo(cookies: Map<String, String>): WatchTarget? = runCatching {
         val text = http.get(
             "https://api.bilibili.com/x/web-interface/index/top/rcmd?ps=1&fresh_type=3",

@@ -64,13 +64,11 @@ class PlatformAccountTest {
         val defaults = PlatformOptions.fromJson(null)
         assertTrue(defaults.watch)
         assertTrue(!defaults.share)
-        assertEquals(0, defaults.coin)
 
         val parsed = PlatformOptions.fromJson(
             """{"share":true,"coin":99,"max_forums":999}""",
         )
         assertTrue(parsed.share)
-        assertEquals(5, parsed.coin)
         assertEquals(100, parsed.maxForums)
     }
 

@@ -777,10 +777,6 @@ internal fun HomeScreen(
                     detailOptions = next
                     AccountRegistry.setOptions(context, detail.ref, next)
                 },
-                onCoinChange = { value ->
-                    detailOptions = detailOptions.copy(coin = value)
-                    AccountRegistry.setOptions(context, detail.ref, detailOptions)
-                },
                 onMaxForumsChange = { value ->
                     detailOptions = detailOptions.copy(maxForums = value)
                     AccountRegistry.setOptions(context, detail.ref, detailOptions)

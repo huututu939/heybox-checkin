@@ -73,7 +73,6 @@ internal fun AccountDetailScreen(
     onBack: () -> Unit,
     onToggleShare: (String) -> Unit,
     onToggleOption: (String, Boolean) -> Unit,
-    onCoinChange: (Int) -> Unit,
     onMaxForumsChange: (Int) -> Unit,
     onRun: () -> Unit,
     onRelogin: () -> Unit,
@@ -236,7 +235,6 @@ internal fun AccountDetailScreen(
                     BilibiliTaskRows(
                         options = options,
                         onToggle = { key, on -> onToggleOption(key, on) },
-                        onCoinChange = onCoinChange,
                     )
                 }
             }
@@ -447,7 +445,7 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
             }
             Platform.BILIBILI -> {
                 val exp = record?.rewards?.get("exp")
-                val coin = record?.rewards?.get("coin")
+                val balance = record?.balance
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         if (exp != null) "经验 +$exp" else "—",
@@ -458,7 +456,7 @@ private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (coin != null) "硬币 $coin" else "硬币 —",
+                            if (balance != null) "B币余额 $balance" else "B币余额 —",
                             style = NumberSmall,
                             color = Ink.muted,
                             fontSize = 12.sp,
@@ -748,12 +746,11 @@ private fun ShareTaskRow(
     )
 }
 
-/** B 站的任务开关。分享和投币默认关：分享会发动态，投币花真硬币。 */
+/** B 站的任务开关。分享默认关：会发动态。投币已移除（B 站网页端一律要人机验证）。 */
 @Composable
 private fun BilibiliTaskRows(
     options: PlatformOptions,
     onToggle: (String, Boolean) -> Unit,
-    onCoinChange: (Int) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -784,14 +781,6 @@ private fun BilibiliTaskRows(
                     colors = switchColors(),
                     modifier = Modifier.size(width = 40.dp, height = 24.dp),
                 )
-            },
-        )
-        DetailTaskRow(
-            label = "投币",
-            state = null,
-            note = "消耗硬币",
-            trailing = {
-                CoinStepper(value = options.coin, onChange = onCoinChange)
             },
         )
         DetailTaskRow(
@@ -1104,49 +1093,6 @@ private fun DetailTaskRow(
             if (trailing != null) Spacer(Modifier.width(10.dp))
         }
         trailing?.invoke()
-    }
-}
-
-/** 投币数量：0 / 1 / 3 / 5 四档，和常用脚本一致。 */
-@Composable
-private fun CoinStepper(value: Int, onChange: (Int) -> Unit) {
-    val steps = listOf(0, 1, 3, 5)
-    val index = steps.indexOf(value).coerceAtLeast(0)
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Ink.raised.copy(alpha = 0.7f))
-            .padding(horizontal = 2.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            "−",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (index == 0) Ink.muted else Ink.ink,
-            fontSize = 15.sp,
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(enabled = index > 0) { onChange(steps[index - 1]) }
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-        )
-        Text(
-            "$value",
-            style = NumberSmall,
-            color = Ink.ink,
-            fontSize = 13.sp,
-            modifier = Modifier.width(20.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-        )
-        Text(
-            "＋",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (index == steps.lastIndex) Ink.muted else Ink.ink,
-            fontSize = 15.sp,
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(enabled = index < steps.lastIndex) { onChange(steps[index + 1]) }
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-        )
     }
 }
 

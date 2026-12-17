@@ -39,10 +39,6 @@ internal object Platforms {
         options: PlatformOptions,
         onStage: (String) -> Unit = {},
         transport: Transport = transport(context),
-        /** 今天的投币已经被风控拦过了，别再试。 */
-        skipCoin: Boolean = false,
-        /** 上次投币被要求人机验证：换一套新设备指纹再试。 */
-        newBilibiliFingerprint: Boolean = false,
     ): PlatformRunResult {
         val http = PlatformHttp(transport, userAgent = webViewUserAgent(context))
         // 只记 Cookie 的名字，不记值：排查「凭据缺了哪个」够用，也不会把会话写进日志
@@ -56,14 +52,7 @@ internal object Platforms {
                 Platform.BILIBILI -> {
                     val client = BilibiliClient(http)
                     val target = client.pickVideo(cookies)
-                    client.runDaily(
-                        rawCookies = cookies,
-                        options = options,
-                        watchTarget = target,
-                        skipCoin = skipCoin,
-                        onStage = onStage,
-                        forceNewFingerprint = newBilibiliFingerprint,
-                    )
+                    client.runDaily(cookies, options, target, onStage)
                 }
                 Platform.TIEBA -> {
                     TiebaClient(http).runDaily(cookies, options, onStage) { ms ->

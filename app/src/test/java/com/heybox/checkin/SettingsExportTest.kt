@@ -114,7 +114,7 @@ class SettingsExportTest {
             hideFromRecents = false,
             appearance = "auto",
             platformOptions = mapOf(
-                "bilibili:0" to PlatformOptions(watch = false, share = true, coin = 3),
+                "bilibili:0" to PlatformOptions(watch = false, share = true),
                 "tieba:1" to PlatformOptions(maxForums = 50),
                 "mihoyo:0" to PlatformOptions(games = setOf("genshin", "zzz"), bbsSign = true),
             ),
@@ -124,7 +124,6 @@ class SettingsExportTest {
         val bili = decoded.platformOptions.getValue("bilibili:0")
         assertTrue(!bili.watch)
         assertTrue(bili.share)
-        assertEquals(3, bili.coin)
         assertEquals(50, decoded.platformOptions.getValue("tieba:1").maxForums)
         assertEquals(
             setOf("genshin", "zzz"),
@@ -142,14 +141,14 @@ class SettingsExportTest {
     @Test
     fun `认不出的平台行被跳过而不是整段作废`() {
         val text = "盒签配置 v1\ndaily=on\n" +
-            "platform.bilibili:0={\"coin\":2}\n" +
-            "platform.unknownplatform:0={\"coin\":2}\n" +
-            "platform.bilibili:9={\"coin\":2}\n" +
-            "platform.bilibili={\"coin\":2}\n" +
+            "platform.bilibili:0={\"share\":true}\n" +
+            "platform.unknownplatform:0={\"share\":true}\n" +
+            "platform.bilibili:9={\"share\":true}\n" +
+            "platform.bilibili={\"share\":true}\n" +
             "platform.tieba:0=这不是JSON"
         val config = SettingsExport.decode(text)!!
         assertTrue(config.scheduled)
         assertEquals(setOf("bilibili:0"), config.platformOptions.keys)
-        assertEquals(2, config.platformOptions.getValue("bilibili:0").coin)
+        assertTrue(config.platformOptions.getValue("bilibili:0").share)
     }
 }

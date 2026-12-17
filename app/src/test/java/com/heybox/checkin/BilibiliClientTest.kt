@@ -18,7 +18,9 @@ import org.junit.Test
  * B 站：设备指纹 Cookie、今天的经验流水、当天已做过的任务不再做第二遍。
  *
  * 背景是一份真机诊断包：用户重新扫码登录后，Cookie 里三个 buvid 全没了，
- * 同一个账号当天投币被风控拦了四次（HTTP 403 + HTML 挑战页）。
+ * 请求被 B 站风控当成机器人（HTTP 403 + HTML 挑战页）。
+ *
+ * 投币功能已移除（B 站网页端一律要求人机验证），这里只测剩下的日常。
  */
 class BilibiliClientTest {
 
@@ -55,7 +57,7 @@ class BilibiliClientTest {
         return """{"code":0,"data":{"list":[$items]}}"""
     }
 
-    /** 要投币/分享得先有视频：平台层是从推荐流里挑一个。 */
+    /** 要观看/分享得先有视频：平台层是从推荐流里挑一个。 */
     private val target = WatchTarget(aid = 123, cid = 456, bvid = "BV1xx", duration = 100)
 
     private val navOk = """{"code":0,"data":{"isLogin":true,"uname":"夜航","mid":42,"money":472,"level_info":{"current_level":5}}}"""
@@ -89,7 +91,6 @@ class BilibiliClientTest {
         assertEquals(30L, progress!!.exp)
         assertTrue(progress.watched)
         assertTrue(progress.shared)
-        assertEquals(1, progress.coins)
     }
 
     @Test
@@ -195,53 +196,9 @@ class BilibiliClientTest {
     }
 
     @Test
-    fun `今天投过币了就不再投`() {
-        val fake = onlyNavAndExp(expLog(Triple(20, "${today()} 09:52:40", "视频投币奖励")))
-        val options = PlatformOptions(watch = false, share = false, coin = 1)
-
-        val result = client(fake).runDaily(mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"), options, target)
-
-        // 没有投币请求
-        assertTrue(fake.requests.none { it.url.contains("coin/add") })
-        // 但记录里要如实写上今天这一枚
-        assertEquals(1L, result.rewards["coin"])
-        assertEquals("finish", result.tasks["coin"])
-    }
-
-    @Test
-    fun `今天投过一枚还想要第二枚就只补一枚`() {
-        val fake = onlyNavAndExp(expLog(Triple(20, "${today()} 09:52:40", "视频投币奖励")))
-        val options = PlatformOptions(watch = false, share = false, coin = 2)
-
-        val result = client(fake).runDaily(mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"), options, target)
-
-        val coinRequests = fake.requests.filter { it.url.contains("coin/add") }
-        assertEquals(1, coinRequests.size)
-        assertTrue(result.tasks["coin"] == "finish" || result.tasks["coin"] == "executed")
-    }
-
-    @Test
-    fun `投币被风控拦了会标记出来`() {
-        val fake = Fake { request ->
-            when {
-                request.url.contains("nav") -> json(navOk)
-                request.url.contains("exp/log") -> json(expLog())
-                request.url.contains("coin/add") -> throw com.heybox.checkin.core.PlatformHttpException(403, "<html>")
-                else -> json("""{"code":0,"data":{}}""")
-            }
-        }
-        val options = PlatformOptions(watch = false, share = false, coin = 1)
-
-        val result = client(fake).runDaily(mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"), options, target)
-
-        assertTrue(result.coinBlocked)
-        assertTrue(result.summary.contains("投币失败"))
-    }
-
-    @Test
     fun `今天已经分享过就不再分享`() {
         val fake = onlyNavAndExp(expLog(Triple(5, "${today()} 16:18:03", "分享视频奖励")))
-        val options = PlatformOptions(watch = false, share = true, coin = 0)
+        val options = PlatformOptions(watch = false, share = true)
 
         val result = client(fake).runDaily(mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"), options, target)
 
@@ -250,72 +207,19 @@ class BilibiliClientTest {
     }
 
     @Test
-    fun `B 站要求人机验证时要说明白并当天不再重试`() {
-        // 真机实测：投币被回 {"code":-401,"message":"非法访问",
-        // "data":{"ga_data":{"decisions":["verify_captcha_level2"],"risk_level":1}}}
-        val fake = Fake { request ->
-            when {
-                request.url.contains("nav") -> json(navOk)
-                request.url.contains("exp/log") -> json(expLog())
-                request.url.contains("coin/add") -> json(
-                    """{"code":-401,"message":"非法访问","ttl":1,"data":{"ga_data":{"decisions":["verify_captcha_level2"],"risk_level":1,"grisk_id":"x"}}}""",
-                )
-                else -> json("""{"code":0,"data":{}}""")
-            }
-        }
-        val options = PlatformOptions(watch = false, share = false, coin = 1)
-
-        val result = client(fake).runDaily(
-            mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"),
-            options,
-            target,
-        )
-
-        // 光说「非法访问」用户没法处理，要说清楚是人机验证
-        assertTrue(result.summary.contains("人机验证"))
-        // 这种状态重试没有意义，当天不要再试
-        assertTrue(result.coinBlocked)
-    }
-
-    @Test
-    fun `投币请求带来源头`() {
-        val fake = Fake { request ->
-            when {
-                request.url.contains("nav") -> json(navOk)
-                request.url.contains("exp/log") -> json(expLog())
-                request.url.contains("coin/add") -> json("""{"code":0}""")
-                else -> json("""{"code":0,"data":{}}""")
-            }
-        }
-        val options = PlatformOptions(watch = false, share = false, coin = 1)
-
-        client(fake).runDaily(mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"), options, target)
-
-        val coin = fake.requests.first { it.url.contains("coin/add") }
-        // 真人是在视频页点的投币，Referer 就是那一页
-        assertEquals("https://www.bilibili.com/video/BV1xx", coin.headers["Referer"])
-        assertEquals("https://www.bilibili.com", coin.headers["Origin"])
-        assertFalse(coin.headers["User-Agent"].isNullOrBlank())
-        // 投币前先看过视频详情，不是「凭空」写操作
-        assertTrue(fake.requests.any { it.url.contains("/x/web-interface/view") })
-        assertTrue(fake.requests.any { it.url.contains("/x/web-interface/archive/coins") })
-    }
-
-    @Test
     fun `所有请求都用登录页的 UA`() {
         // 登录页 WebView 的 UA：会话是它建出来的，接口却用桌面 Chrome 去调，
-        // B 站会把这次请求当成「冒用身份」，投币回 -401 非法访问 + 二级验证码。
+        // B 站会把这种请求当成「冒用身份」，写操作回 -401 非法访问。
         val loginUa = "Mozilla/5.0 (Linux; Android 12; M2007J17C Build/SKQ1.211006.001; wv) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36"
         val fake = Fake { request ->
             when {
                 request.url.contains("nav") -> json(navOk)
                 request.url.contains("exp/log") -> json(expLog())
-                request.url.contains("coin/add") -> json("""{"code":0}""")
                 else -> json("""{"code":0,"data":{}}""")
             }
         }
-        val options = PlatformOptions(watch = false, share = false, coin = 1)
+        val options = PlatformOptions(watch = false, share = false)
 
         BilibiliClient(PlatformHttp(fake, userAgent = loginUa))
             .runDaily(mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"), options, target)
@@ -337,7 +241,7 @@ class BilibiliClientTest {
                 else -> json("""{"code":0,"data":{}}""")
             }
         }
-        val options = PlatformOptions(watch = false, share = false, coin = 0, vip = true)
+        val options = PlatformOptions(watch = false, share = false, vip = true)
 
         val result = client(fake).runDaily(
             mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"),
@@ -359,7 +263,7 @@ class BilibiliClientTest {
                 else -> json("""{"code":0,"data":{}}""")
             }
         }
-        val options = PlatformOptions(watch = false, share = false, coin = 0, vip = true)
+        val options = PlatformOptions(watch = false, share = false, vip = true)
 
         val result = client(fake).runDaily(
             mapOf("SESSDATA" to "s", "bili_jct" to "csrf", "DedeUserID" to "42", "buvid3" to "b"),

@@ -35,7 +35,7 @@ internal object RewardRows {
         fun tail() = summary.drop(1).map { Line(it, false) }
         return when (platform) {
             Platform.HEYBOX -> detail()
-            // 首行就是「经验 +N · 投币 N」，重复；第 2 行起是失败原因。
+            // 首行是当天收益，与明细重复；第 2 行起是失败原因。
             // 老记录没有明细（rewards 是后加的），那就整段摘要都留着
             Platform.BILIBILI -> if (rows.isEmpty()) note() else detail() + tail()
             // 首行已经带了数量和失败数：明细行是重复的

@@ -23,13 +23,12 @@ internal val KNOWN_GAMES = MIHOYO_GAMES + SKLAND_GAMES + KURO_GAMES
 internal const val PLATFORM_OPTIONS_VERSION = 3
 
 /**
- * 新平台的账号级选项。默认值按「保守」来：B 站分享关、投币 0，贴吧最多签 30 个吧。
+ * 新平台的账号级选项。默认值按「保守」来：B 站分享关，贴吧最多签 30 个吧。
  * 这些值只存在本机，不含凭据。
  */
 data class PlatformOptions(
     val watch: Boolean = true,
     val share: Boolean = false,
-    val coin: Int = 0,
     val manga: Boolean = true,
     val vip: Boolean = true,
     val maxForums: Int = 30,
@@ -42,7 +41,6 @@ data class PlatformOptions(
     fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
         put("watch", watch)
         put("share", share)
-        put("coin", coin)
         put("manga", manga)
         put("vip", vip)
         put("max_forums", maxForums)
@@ -99,7 +97,6 @@ data class PlatformOptions(
                 PlatformOptions(
                     watch = json.optBoolean("watch", true),
                     share = json.optBoolean("share", false),
-                    coin = json.optInt("coin", 0).coerceIn(0, 5),
                     manga = json.optBoolean("manga", true),
                     vip = json.optBoolean("vip", true),
                     maxForums = json.optInt("max_forums", 30).coerceIn(1, 100),

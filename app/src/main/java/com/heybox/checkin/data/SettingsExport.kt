@@ -5,7 +5,7 @@ import java.util.Locale
 
 /**
  * 可以在设备之间搬走的偏好设置：定时窗口、分享开关、最近任务隐藏、外观，
- * 以及各平台的账号级选项（B 站投币数、贴吧签几个吧、米游社签哪几款游戏……）。
+ * 以及各平台的账号级选项（贴吧签几个吧、米游社签哪几款游戏……）。
  *
  * 刻意不含 heybox_id / pkey / 设备标识——那些换了机器本来就要重新登录，
  * 也不该出现在剪贴板里。
@@ -113,7 +113,7 @@ object SettingsExport {
      * 换了版本或手改了文本时，宁可少导入几项，也别让整段配置作废。
      *
      * 坏 JSON 一定要跳过而不是交给 [PlatformOptions.fromJson]：那个函数解析失败会
-     * 返回**默认选项**，等于把用户的投币数、签几个吧静默重置成默认值。
+     * 返回**默认选项**，等于把用户的签几个吧、签哪几款游戏静默重置成默认值。
      */
     private fun decodePlatformOptions(map: Map<String, String>): Map<String, PlatformOptions> =
         map.entries.mapNotNull { (key, value) ->
