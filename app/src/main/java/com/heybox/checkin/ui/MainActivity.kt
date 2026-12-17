@@ -484,6 +484,17 @@ private fun previewInboxMessages(): List<InboxMessage> {
     val now = System.currentTimeMillis()
     return listOf(
         InboxMessage(
+            id = "preview-release",
+            title = "v2.3.5 已更新",
+            body = "### 移除\n\n- B 站自动投币：B 站对网页端投币一律要求人机验证，官方 App 才能正常投，这个功能绕不过去就撤掉了。需要投币请在 B 站官方 App 里手动投\n\n" +
+                "### 新增\n\n- 有新版本时会发一条通知，不用等打开 App 才知道\n\n" +
+                "### 优化\n\n- B 站账号详情页原本显示的「硬币」改为显示 B 币余额\n" +
+                "- 诊断信息新增「值守兜底」状态：后台不执行时，可以直接看出是不是被系统清掉了兜底任务",
+            publishedAt = now - 600_000L,
+            level = InboxLevel.IMPORTANT,
+            pinned = false,
+        ),
+        InboxMessage(
             id = "preview-disclaimer",
             title = "使用声明与免责声明",
             body = "一、身份\n盒签是非官方客户端，与小黑盒官方无任何关联、合作或授权。名称与图标仅为说明用途，不代表官方认可。\n\n" +

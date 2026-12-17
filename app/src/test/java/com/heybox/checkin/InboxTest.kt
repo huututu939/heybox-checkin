@@ -2,6 +2,7 @@ package com.heybox.checkin
 
 import com.heybox.checkin.data.InboxFeed
 import com.heybox.checkin.data.InboxLevel
+import com.heybox.checkin.data.InboxMessage
 import com.heybox.checkin.data.inboxPreview
 import com.heybox.checkin.data.inboxTimeLabel
 import com.sun.net.httpserver.HttpServer
@@ -152,6 +153,20 @@ class InboxTest {
         val messages = InboxFeed.parse(feed, now)
         assertEquals("第一段", inboxPreview(messages[1]))
         assertTrue(inboxPreview(messages[1], maxChars = 2).endsWith("…"))
+    }
+
+    @Test
+    fun `更新日志格式的正文摘要把标记去掉`() {
+        // 公告直接贴 release-notes：### 是小节标题、- 是条目，
+        // 摘要要跳过标题取第一条，否则列表上只会看到「### 移除」。
+        val message = InboxMessage(
+            id = "release",
+            title = "v2.3.5 已更新",
+            body = "### 移除\n\n- B 站自动投币：这条要显示\n\n### 优化\n\n- 其它",
+            publishedAt = now,
+            level = InboxLevel.IMPORTANT,
+        )
+        assertEquals("B 站自动投币：这条要显示", inboxPreview(message))
     }
 
     @Test

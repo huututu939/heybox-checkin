@@ -205,9 +205,19 @@ internal object InboxFeed {
         messages.sortedWith(compareByDescending<InboxMessage> { it.pinned }.thenByDescending { it.publishedAt })
 }
 
-/** 列表里的一行摘要：正文第一段，太长截断。 */
+/**
+ * 列表里的一行摘要：正文第一段，太长截断。
+ *
+ * 公告正文直接贴更新日志（`### 标题` / `- 条目`）时，摘要要跳过小节标题、
+ * 去掉条目符号——否则列表上只会显示一个「### 移除」。
+ */
 internal fun inboxPreview(message: InboxMessage, maxChars: Int = 80): String {
-    val text = message.body.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+    val text = message.body.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") }
+        .map { if (it.startsWith("- ")) it.removePrefix("- ") else it }
+        .firstOrNull()
+        .orEmpty()
     return if (text.length <= maxChars) text else text.take(maxChars - 1) + "…"
 }
 
