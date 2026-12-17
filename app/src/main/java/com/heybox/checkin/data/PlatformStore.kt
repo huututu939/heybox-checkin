@@ -293,6 +293,28 @@ internal class PlatformStore(context: Context) {
         prefs.edit().putInt(key(ref, KEY_COIN_BLOCKED_DAY), day).apply()
     }
 
+    /**
+     * 下次执行前要不要换一套 B 站设备指纹。
+     *
+     * 投币被风控要求人机验证后置位：真机日志显示 B 站一直拿登录时那个
+     * buvid 做判定，换一套新的设备 ID 才有机会跳出「每次都要验证」。
+     * 换完无论成败都清掉，避免每次都换（设备指纹频繁变化本身就可疑）。
+     */
+    fun needsFingerprintRefresh(ref: AccountRef): Boolean =
+        prefs.getBoolean(key(ref, KEY_FINGERPRINT_REFRESH), false)
+
+    fun setFingerprintRefresh(ref: AccountRef, needed: Boolean) {
+        prefs.edit().putBoolean(key(ref, KEY_FINGERPRINT_REFRESH), needed).apply()
+    }
+
+    /** 今天已经换过设备指纹了吗：一天最多换一次，避免指纹频繁变化本身变成异常特征。 */
+    fun fingerprintRefreshedToday(ref: AccountRef, day: Int = todayKey()): Boolean =
+        prefs.getInt(key(ref, KEY_FINGERPRINT_REFRESH_DAY), 0) == day
+
+    fun markFingerprintRefreshed(ref: AccountRef, day: Int = todayKey()) {
+        prefs.edit().putInt(key(ref, KEY_FINGERPRINT_REFRESH_DAY), day).apply()
+    }
+
     /* ---------------------------------------------------------------- 历史 */
 
     fun runRecord(ref: AccountRef): RunRecord? = runCatching {
@@ -511,6 +533,8 @@ internal class PlatformStore(context: Context) {
         const val KEY_LATE_RETRY_DAY = "late_retry_day"
         const val KEY_LATE_RETRY_COUNT = "late_retry_count"
         const val KEY_COIN_BLOCKED_DAY = "coin_blocked_day"
+        const val KEY_FINGERPRINT_REFRESH = "fingerprint_refresh"
+        const val KEY_FINGERPRINT_REFRESH_DAY = "fingerprint_refresh_day"
         const val KEY_PARTIAL_DAY = "partial_retry_day"
         const val KEY_PARTIAL_COUNT = "partial_retry_count"
 
@@ -524,7 +548,7 @@ internal class PlatformStore(context: Context) {
             KEY_RETRY_DAY, KEY_RETRY_COUNT,
             KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT,
             KEY_PARTIAL_DAY, KEY_PARTIAL_COUNT,
-            KEY_COIN_BLOCKED_DAY,
+            KEY_COIN_BLOCKED_DAY, KEY_FINGERPRINT_REFRESH, KEY_FINGERPRINT_REFRESH_DAY,
         )
     }
 }

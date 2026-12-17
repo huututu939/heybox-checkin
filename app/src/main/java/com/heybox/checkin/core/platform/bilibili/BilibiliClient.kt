@@ -241,25 +241,35 @@ internal class BilibiliClient(private val http: PlatformHttp) {
      * 只补缺的，已有的不动；补不到时宁可留空也不塞假值——
      * 空 Cookie 只是没有，假值是「对不上」，更容易被判异常。
      */
-    fun ensureBrowserCookies(cookies: Map<String, String>): Map<String, String> {
+    fun ensureBrowserCookies(
+        cookies: Map<String, String>,
+        forceNew: Boolean = false,
+    ): Map<String, String> {
         val missing = BROWSER_COOKIE_KEYS - cookies.keys
-        if (missing.isEmpty()) return cookies
+        if (!forceNew && missing.isEmpty()) return cookies
         var out = cookies
-        if ("buvid3" in missing || "buvid4" in missing) {
+        if (forceNew || "buvid3" in missing || "buvid4" in missing) {
             val data = runCatching {
                 JSONObject(http.get(FINGER_SPI, emptyMap(), mapOf("User-Agent" to ua)))
                     .optJSONObject("data")
             }.getOrNull()
             val b3 = data?.optString("b_3").orEmpty()
             val b4 = data?.optString("b_4").orEmpty()
-            // 已有的 buvid3 不动：它可能已经和这次登录的会话绑定了
-            if ("buvid3" in missing && b3.isNotEmpty()) out = out + ("buvid3" to b3)
-            if ("buvid4" in missing && b4.isNotEmpty()) out = out + ("buvid4" to b4)
+            // buvid4 缺失 = 重新登录后的「裸」Cookie（登录 WebView 只给了 buvid3）。
+            // 这台设备可能已经被风控盯上：真机日志里 decision_ctx.buvid 从头到尾
+            // 都是登录时那个旧值，投币每次都要求人机验证。
+            // 所以连同 buvid3 一起换成 finger/spi 下发的一对新设备 ID，重新开始。
+            // 已经补过（buvid4 在）就不动，避免设备指纹频繁变化；forceNew 时强制换。
+            val fresh = forceNew || "buvid4" in missing
+            if ((fresh || "buvid3" in missing) && b3.isNotEmpty()) out = out + ("buvid3" to b3)
+            if (fresh && b4.isNotEmpty()) out = out + ("buvid4" to b4)
         }
         // 下面几样本来就是浏览器本地生成的，不用请求
-        if ("b_nut" in missing) out = out + ("b_nut" to (System.currentTimeMillis() / 1000).toString())
-        if ("_uuid" in missing) out = out + ("_uuid" to newBrowserUuid())
-        if ("buvid_fp" in missing) {
+        if (forceNew || "b_nut" in missing) {
+            out = out + ("b_nut" to (System.currentTimeMillis() / 1000).toString())
+        }
+        if (forceNew || "_uuid" in missing) out = out + ("_uuid" to newBrowserUuid())
+        if (forceNew || "buvid_fp" in missing) {
             // 前端生成指纹失败时会退回 buvid3，社区实现也这么做
             out["buvid3"]?.let { out = out + ("buvid_fp" to it) }
         }
@@ -281,7 +291,10 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         }
         val ts = now
         val sign = hmacSha256(TICKET_HMAC_KEY, "ts$ts")
-        val url = "$TICKET_GENERATE?key_id=ec02&hexsign=$sign&context%5Bts%5D=$ts"
+        // csrf 必须和 Cookie 里的 bili_jct 一致：留空会回 -111（csrf 校验失败）
+        val csrf = cookies["bili_jct"].orEmpty()
+        val url = "$TICKET_GENERATE?key_id=ec02&hexsign=$sign&context%5Bts%5D=$ts" +
+            "&csrf=" + java.net.URLEncoder.encode(csrf, "UTF-8")
         val json = runCatching {
             JSONObject(
                 http.postForm(
@@ -329,10 +342,12 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         watchTarget: WatchTarget? = null,
         skipCoin: Boolean = false,
         onStage: (String) -> Unit = {},
+        /** 上次投币被风控要求人机验证：换一套新的设备指纹再试。 */
+        forceNewFingerprint: Boolean = false,
     ): com.heybox.checkin.core.platform.PlatformRunResult {
         // 缺设备指纹（buvid）先补上：没有它，写接口会被 B 站风控当成机器人
         // 再要一张 Web 票据：写操作被拦的概率会低不少
-        val cookies = ensureBiliTicket(ensureBrowserCookies(rawCookies))
+        val cookies = ensureBiliTicket(ensureBrowserCookies(rawCookies, forceNewFingerprint))
         val nav = nav(cookies)
         if (!nav.isLogin) {
             return com.heybox.checkin.core.platform.PlatformRunResult.failure(

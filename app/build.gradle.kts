@@ -16,8 +16,8 @@ android {
         applicationId = "com.heybox.checkin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 57
-        versionName = "2.3.2"
+        versionCode = 59
+        versionName = "2.3.4"
     }
 
     // 发布签名：keystore.properties 不进仓库，换机器时把 keystore 与属性文件一起带走，

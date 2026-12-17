@@ -360,6 +360,17 @@ class CheckInService : Service() {
         }
         val label = accountLabel(ref)
         val options = AccountRegistry.options(this, ref)
+        val store = PlatformStore(this)
+        // 上次投币被风控要求人机验证：换一套新设备指纹再试（一天最多换一次）。
+        // 「今天已经被拦过」也算：升级后的第一次执行就该换，不用等第二次。
+        val refreshFingerprint = ref.platform == Platform.BILIBILI &&
+            !store.fingerprintRefreshedToday(ref) &&
+            (store.needsFingerprintRefresh(ref) || store.coinBlocked(ref))
+        if (refreshFingerprint) {
+            store.setFingerprintRefresh(ref, false)
+            store.markFingerprintRefreshed(ref)
+            AppLog.info(this, "run", "更换 B 站设备指纹 账号=$label")
+        }
         val result = Platforms.runDaily(
             context = this,
             platform = ref.platform,
@@ -368,7 +379,8 @@ class CheckInService : Service() {
             transport = Platforms.budgetTransport(this, budget),
             // 投币被风控拦过就别再自动试：重试只会让风控更严。
             // 但**手动**执行要放开——用户可能刚在官方 App 里过完人机验证，想立刻再试一次。
-            skipCoin = !force && PlatformStore(this).coinBlocked(ref),
+            skipCoin = !force && store.coinBlocked(ref),
+            newBilibiliFingerprint = refreshFingerprint,
             onStage = { stage ->
                 // 阶段回调是每次网络往返之后的天然检查点：被冻结后恢复，
                 // 这里会立刻发现「已经很久没进展了」，不至于继续傻等。
@@ -397,8 +409,13 @@ class CheckInService : Service() {
             AppLog.info(this, "run", "凭据已刷新 账号=$label 键=${fresh.keys.sorted().joinToString(",")}")
         }
         if (result.success) {
-            // 投币被风控拦了：记到今天，这一天里不再试
-            if (result.coinBlocked) PlatformStore(this).setCoinBlocked(ref)
+            // 投币被风控拦了：记到今天，这一天里不再自动试
+            if (result.coinBlocked) {
+                val store = PlatformStore(this)
+                store.setCoinBlocked(ref)
+                // 设备指纹今天还没换过就标记：下次执行前换一套新的再试
+                if (!store.fingerprintRefreshedToday(ref)) store.setFingerprintRefresh(ref, true)
+            }
             // 断网漏项：预算还在就在摘要里说一句，让用户知道漏掉的那部分会补回来，
             // 不用自己再点一次执行
             val partialRetry = result.networkIncomplete && partialRetryAvailable(ref)

@@ -155,8 +155,8 @@ class BilibiliClientTest {
         val merged = client(fake).ensureBrowserCookies(mapOf("buvid3" to "old", "SESSDATA" to "s"))
 
         assertTrue(fake.requests.any { it.url.contains("finger/spi") })
-        // 已有的 buvid3 不动
-        assertEquals("old", merged["buvid3"])
+        // 旧 buvid3 可能已经被风控标记，连它一起换成新的一对
+        assertEquals("A", merged["buvid3"])
         assertEquals("B", merged["buvid4"])
         assertNotNull(merged["_uuid"])
         assertNotNull(merged["buvid_fp"])
@@ -173,10 +173,13 @@ class BilibiliClientTest {
             }
         }
 
-        val merged = client(fake).ensureBiliTicket(mapOf("bili_jct" to "csrf"))
+        val merged = client(fake).ensureBiliTicket(mapOf("bili_jct" to "csrf-1"))
 
         assertEquals("tkt-1", merged["bili_ticket"])
         assertTrue((merged["bili_ticket_expires"]?.toLongOrNull() ?: 0L) > 0L)
+        // csrf 必须带上：留空 B 站回 -111
+        val req = fake.requests.first { it.url.contains("GenWebTicket") }
+        assertTrue(req.url.contains("csrf=csrf-1"))
     }
 
     @Test
