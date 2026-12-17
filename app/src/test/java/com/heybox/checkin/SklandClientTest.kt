@@ -94,6 +94,8 @@ class SklandClientTest {
         assertEquals("user-1", state.auth.accountId)
         assertEquals("cred-1", state.auth.cookies["cred"])
         assertEquals("sign-1", state.auth.cookies["token"])
+        // OAuth token 必须一起存：cred 两小时就过期，没有它签到时换不了新凭据
+        assertEquals("oauth-1", state.auth.cookies["oauth_token"])
         assertEquals("博士", state.auth.displayName)
     }
 
@@ -300,8 +302,32 @@ class SklandClientTest {
         ) {}
 
         assertTrue(result.sessionExpired)
-        assertEquals("登录已过期，请重新扫码", result.summary)
+        // 森空岛是网页登录，不是扫码；两种情况的提示要区分开
+        assertEquals("登录已过期，请重新登录一次", result.summary)
         // 没有 oauth 就不该去瞎试换证接口
         assertTrue(fake.requests.none { it.url.endsWith("generate_cred_by_code") })
+    }
+
+    @Test
+    fun `有 oauth token 时提示会自动续期`() {
+        val fake = Fake { request ->
+            if (request.url.endsWith("player/binding")) {
+                throw com.heybox.checkin.core.HeyboxHttpException(
+                    401,
+                    """{"code":10000,"message":"请求异常"}""",
+                )
+            } else {
+                json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("cred" to "stale", "token" to "stale-sign", "oauth_token" to "oauth-1"),
+            PlatformOptions(games = setOf("arknights")),
+        ) {}
+
+        assertTrue(result.sessionExpired)
+        // 有 oauth 就说明下次能自己换新 cred，用户只要重登这一次
+        assertEquals("登录已过期，请重新登录一次（下次会自动续期）", result.summary)
     }
 }

@@ -271,12 +271,9 @@ internal class SklandClient(
     ): PlatformRunResult {
         val cred = cookies["cred"].orEmpty()
         val token = cookies["token"].orEmpty()
+        val hasOauth = !cookies["oauth_token"].isNullOrBlank()
         if (cred.isBlank() || token.isBlank()) {
-            return PlatformRunResult.failure(
-                "登录已过期，请重新扫码",
-                FailureKind.SESSION,
-                sessionExpired = true,
-            )
+            return sessionExpired(hasOauth)
         }
         val games = SklandGame.entries.filter { it.id in options.games }
         if (games.isEmpty()) return PlatformRunResult.failure("没有选择要签到的游戏")
@@ -284,7 +281,7 @@ internal class SklandClient(
         val allRoles = try {
             fetchBindings(cred, token)
         } catch (e: SessionExpired) {
-            return sessionExpired()
+            return sessionExpired(hasOauth)
         } catch (e: IOException) {
             return PlatformRunResult.failure("读取森空岛角色失败：${e.message}", FailureKind.NETWORK)
         } catch (e: Exception) {
@@ -325,7 +322,7 @@ internal class SklandClient(
                         SignState.FAILED -> gameFailed++
                     }
                 } catch (e: SessionExpired) {
-                    return sessionExpired()
+                    return sessionExpired(hasOauth)
                 } catch (e: IOException) {
                     networkError = e
                     gameFailed++
@@ -363,8 +360,11 @@ internal class SklandClient(
         )
     }
 
-    private fun sessionExpired() = PlatformRunResult.failure(
-        "登录已过期，请重新扫码",
+    private fun sessionExpired(hasOauth: Boolean) = PlatformRunResult.failure(
+        // 森空岛是网页登录，不是扫码。两种情况的处理不同：
+        // 有 OAuth token → 下次执行能自己换新 cred，用户只要重新登一次就好；
+        // 没有 → 是老版本登录留下的凭据，只能重新登一次。
+        if (hasOauth) "登录已过期，请重新登录一次（下次会自动续期）" else "登录已过期，请重新登录一次",
         FailureKind.SESSION,
         sessionExpired = true,
     )
