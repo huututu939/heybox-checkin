@@ -484,6 +484,16 @@ private fun previewInboxMessages(): List<InboxMessage> {
     val now = System.currentTimeMillis()
     return listOf(
         InboxMessage(
+            id = "preview-feedback",
+            title = "问题反馈",
+            body = "有问题或者建议，欢迎发邮件告诉我。\n\n反馈邮箱：muse-htt@muse.ai\n\n" +
+                "如果是执行、奖励到账这类问题，附上「关于盒签 → 遇到问题 → 生成诊断包」导出的文件，能省掉很多来回。",
+            publishedAt = now - 300_000L,
+            level = InboxLevel.INFO,
+            pinned = true,
+            link = "mailto:muse-htt@muse.ai",
+        ),
+        InboxMessage(
             id = "preview-release",
             title = "v2.3.5 已更新",
             body = "### 移除\n\n- B 站自动投币：B 站对网页端投币一律要求人机验证，官方 App 才能正常投，这个功能绕不过去就撤掉了。需要投币请在 B 站官方 App 里手动投\n\n" +

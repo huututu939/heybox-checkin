@@ -62,8 +62,12 @@ internal data class InboxMessage(
             val id = json.optString("id").trim().takeIf { it.isNotEmpty() && it.length <= 64 } ?: return null
             val title = json.optString("title").trim().takeIf { it.isNotEmpty() && it.length <= 80 } ?: return null
             val body = json.optString("body").replace("\r\n", "\n").trim().take(2_000)
+            // 链接只放行 https 与 mailto：前者是公告里的详情页，
+            // 后者让「反馈邮箱」那条公告能直接拉起邮件 App。
             val link = json.optString("link").trim()
-                .takeIf { it.startsWith("https://") && it.length <= 300 }
+                .takeIf {
+                    (it.startsWith("https://") || it.startsWith("mailto:")) && it.length <= 300
+                }
             val image = json.optString("image").trim()
                 .takeIf { it.startsWith("https://") && it.length <= 500 }
             return InboxMessage(

@@ -1,9 +1,12 @@
 package com.heybox.checkin.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.data.NextKindText
 import com.heybox.checkin.data.RunRecord
 import java.time.Instant
@@ -24,8 +27,65 @@ internal fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         .onFailure {
             MainActivity.skipHideOnLeave = false
-            Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                if (url.startsWith("mailto:")) "没有可用的邮件应用" else "没有可用的浏览器",
+                Toast.LENGTH_SHORT,
+            ).show()
         }
+}
+
+/** 问题反馈邮箱：App 内入口与收件箱公告都指向这里。 */
+internal const val FEEDBACK_EMAIL = "muse-htt@muse.ai"
+
+/**
+ * 反馈邮件的链接。
+ *
+ * 主题带上版本号，正文预填版本与机型——排查最常问的就是这两句。
+ * 正文刻意不放完整诊断信息：它有几 KB，`mailto:` 编码后容易被邮件客户端截断，
+ * 完整日志走「生成诊断包」单独发。
+ */
+internal fun feedbackMailto(device: String = deviceLabel()): String {
+    val body = buildString {
+        append("版本：").append(BuildConfig.VERSION_NAME)
+        append(" (").append(BuildConfig.VERSION_CODE).append(")\n")
+        append("机型：").append(device).append("\n\n")
+        append("问题描述：\n")
+    }
+    return "mailto:$FEEDBACK_EMAIL" +
+        "?subject=" + urlEncode("盒签 ${BuildConfig.VERSION_NAME} 反馈") +
+        "&body=" + urlEncode(body)
+}
+
+/** 机型与系统版本：排查最常问的两句。 */
+private fun deviceLabel(): String =
+    "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} / Android ${android.os.Build.VERSION.RELEASE}"
+
+/** 链接里的参数编码：空格用 %20 而不是 +，部分邮件客户端只认前者。 */
+private fun urlEncode(value: String): String =
+    java.net.URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
+/**
+ * 拉起邮件 App 写一封反馈。
+ *
+ * 手机没装邮件 App 时拉不起来，就把地址复制到剪贴板，让用户粘到别处。
+ */
+internal fun writeFeedbackEmail(context: Context) {
+    val ok = runCatching {
+        MainActivity.skipHideOnLeave = true
+        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(feedbackMailto())))
+    }.isSuccess
+    if (!ok) {
+        MainActivity.skipHideOnLeave = false
+        copyToClipboard(context, FEEDBACK_EMAIL)
+        Toast.makeText(context, "没有可用的邮件应用，邮箱地址已复制", Toast.LENGTH_LONG).show()
+    }
+}
+
+/** 复制一段文字到剪贴板，并提示一句。 */
+internal fun copyToClipboard(context: Context, text: String) {
+    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    manager.setPrimaryClip(ClipData.newPlainText("盒签", text))
 }
 
 /**

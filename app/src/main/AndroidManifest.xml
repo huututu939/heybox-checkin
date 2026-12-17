@@ -25,6 +25,11 @@
             <action android:name="android.intent.action.SEND" />
             <data android:mimeType="text/plain" />
         </intent>
+        <!-- 拉起邮件 App 写反馈：Android 11+ 不显式声明就看不到任何邮件应用 -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
         <!-- Android 11+ 要显式声明才能看到官方 App 的 statusprovider；
              只读它的 device_id / x_xhh_tokenid，不读 pkey -->
         <provider android:authorities="com.max.xiaoheihe.statusprovider" />

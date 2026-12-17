@@ -80,6 +80,42 @@ android {
     }
 }
 
+/**
+ * 发版前扫一遍占位符。
+ *
+ * 敏感值（邮箱、手机号）在会话里是掩码形态，写进文件后如果忘了替换，
+ * 就会带着 `{{XXX_xxx}}` 发出去——用户看到的是一串看不懂的东西。
+ * 这里只警告不拦：拦下来会让发版流程莫名其妙地失败。
+ */
+val checkPlaceholders by tasks.registering {
+    group = "verification"
+    description = "检查发布内容里有没有残留的占位符"
+    val sources = file("src/main/java")
+    val inbox = rootProject.file("docs/inbox.json")
+    doLast {
+        val pattern = Regex("\\{\\{[A-Z][A-Z0-9_]*_[a-z0-9]+\\}\\}")
+        val files = buildList {
+            if (sources.exists()) addAll(sources.walkTopDown().filter { it.isFile && it.extension == "kt" })
+            if (inbox.exists()) add(inbox)
+        }
+        val hits = files.mapNotNull { file ->
+            val found = pattern.findAll(file.readText()).map { it.value }.distinct().toList()
+            if (found.isEmpty()) null else file.name to found
+        }
+        if (hits.isNotEmpty()) {
+            logger.warn("")
+            logger.warn("⚠️  发布内容里还有占位符，发版前请替换成真实值：")
+            hits.forEach { (name, found) -> logger.warn("   $name → ${found.joinToString()}") }
+            logger.warn("")
+        }
+    }
+}
+
+// assembleRelease 是 variant 任务，配置期还不在 tasks 容器里，用惰性匹配
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    dependsOn(checkPlaceholders)
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")

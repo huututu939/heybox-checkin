@@ -1,7 +1,5 @@
 package com.heybox.checkin.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -254,6 +252,36 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
                         color = Ink.accent,
                     )
                 }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "或者直接发邮件告诉我：",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.muted,
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { writeFeedbackEmail(context) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                ) {
+                    Text(
+                        "写封反馈 →",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.accent,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    FEEDBACK_EMAIL,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.clickable {
+                        copyToClipboard(context, FEEDBACK_EMAIL)
+                        Toast.makeText(context, "邮箱地址已复制", Toast.LENGTH_SHORT).show()
+                    },
+                )
             }
         }
 
@@ -630,11 +658,6 @@ private fun LinkAction(text: String, action: () -> Unit) {
     ) {
         Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.accent)
     }
-}
-
-private fun copyToClipboard(context: Context, text: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    cm.setPrimaryClip(ClipData.newPlainText("盒签诊断信息", text))
 }
 
 @Composable

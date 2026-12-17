@@ -1,7 +1,6 @@
 package com.heybox.checkin.ui
 
 import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -294,8 +293,3 @@ private fun shareLog(context: Context, text: String): Boolean = runCatching {
     })
     true
 }.getOrDefault(false)
-
-private fun copyToClipboard(context: Context, text: String) {
-    val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    manager.setPrimaryClip(ClipData.newPlainText("盒签日志", text))
-}

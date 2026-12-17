@@ -2,6 +2,15 @@
   "schema": 1,
   "messages": [
     {
+      "id": "feedback-channel",
+      "title": "问题反馈",
+      "body": "有问题或者建议，欢迎发邮件告诉我。\n\n反馈邮箱：muse-htt@muse.ai\n\n如果是执行、奖励到账这类问题，附上「关于盒签 → 遇到问题 → 生成诊断包」导出的文件，能省掉很多来回。",
+      "published_at": "2026-12-17T12:30:00+08:00",
+      "level": "info",
+      "pinned": true,
+      "link": "mailto:muse-htt@muse.ai"
+    },
+    {
       "id": "example-expired",
       "title": "示例公告（已过期，不会显示）",
       "body": "复制这一条，改 id、title、body、published_at，删掉 expires_at 就会出现在收件箱。published_at 写未来时间可以预约发布；id 要稳定，改 id 会让同一条公告重新变成未读。可选 image 填 https 图片地址，展开公告时按卡片宽度显示。",
