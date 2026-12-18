@@ -99,6 +99,22 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
     fun accountSlots(): List<Int> = accounts().map { it.slot }
 
+    /**
+     * 今日页的账号顺序（`AccountRef.id` 列表）。
+     *
+     * 用户长按拖过才有内容；没拖过就是空列表，各平台按自己的槽位排。
+     * 一键执行也按这个顺序跑——排序不只是好看。
+     */
+    internal fun accountOrder(): List<String> =
+        prefs.getString(KEY_ACCOUNT_ORDER, "").orEmpty()
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+    internal fun setAccountOrder(ids: List<String>) {
+        prefs.edit().putString(KEY_ACCOUNT_ORDER, ids.joinToString("\n")).apply()
+    }
+
     internal fun accountSummaries(): List<AccountSummary> {
         val current = currentSlot()
         return accounts().map { meta ->
@@ -848,6 +864,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_INBOX_CHECKED_AT = "inbox_checked_at"
         private const val KEY_INBOX_CHECK_OK = "inbox_check_ok"
         private const val KEY_ACCOUNTS = "accounts"
+        private const val KEY_ACCOUNT_ORDER = "account_order"
         private const val KEY_CURRENT_SLOT = "current_slot"
         private const val KEY_DEVICE_TOKEN = "device_token"
         private const val KEY_OFFICIAL_DEVICE_ID = "official_device_id"

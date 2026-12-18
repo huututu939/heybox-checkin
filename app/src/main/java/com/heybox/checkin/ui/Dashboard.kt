@@ -21,6 +21,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -100,6 +101,8 @@ internal fun AccountCard(
     onResume: () -> Unit,
     /** 有账号在跑（包括别人）：其余卡要退后，让正在跑的那张凸显出来。 */
     runningAny: Boolean = false,
+    /** 被长按拿起来正在拖：描一圈强调色，说明「这张现在听你的」。 */
+    dragRing: Boolean = false,
     /** 进场编排：整页打开时错开上浮；null 表示不参与编排。 */
     reveal: Animatable<Float, AnimationVector1D>? = null,
     /** 编排里的次序：越靠后越晚上浮。 */
@@ -227,6 +230,13 @@ internal fun AccountCard(
                 alpha = enterAlpha * (1f - 0.28f * rec)
             }
             .glass(24.dp, raised = false)
+            .then(
+                if (dragRing) {
+                    Modifier.border(1.5.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
+                } else {
+                    Modifier
+                },
+            )
             .drawBehind {
                 // 归档竖线：左侧一条 success 色的短线，从顶端长下来
                 val grow = barGrow.value

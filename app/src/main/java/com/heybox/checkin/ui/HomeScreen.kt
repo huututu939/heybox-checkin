@@ -948,6 +948,14 @@ internal fun HomeScreen(
                                 onAccountsChanged()
                             },
                             onInbox = { inboxOpen = true },
+                            onReorder = { refs ->
+                                // 走查时账号是假的：写进存储会打乱真实账号的顺序，
+                                // 回读也会把假账号冲成空列表。界面靠 DashboardTab 自己的本地顺序。
+                                if (previewHistory == null) {
+                                    AccountRegistry.setOrder(context, refs)
+                                    onAccountsChanged()
+                                }
+                            },
                         )
 
                         HomeTab.Record -> RecordsTab(

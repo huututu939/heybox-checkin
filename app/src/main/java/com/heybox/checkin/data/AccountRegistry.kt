@@ -53,7 +53,7 @@ data class AccountEntry(
  */
 object AccountRegistry {
 
-    /** 所有账号，按平台顺序、槽位顺序排列。 */
+    /** 所有账号，按平台顺序、槽位顺序排列——用户拖过就按他拖的顺序。 */
     fun all(context: Context): List<AccountEntry> {
         val heybox = SessionStore(context).accounts().map { meta ->
             val store = SessionStore(context, meta.slot)
@@ -80,7 +80,24 @@ object AccountRegistry {
                 expiresAt = store.expiresAt(summary.ref),
             )
         }
-        return heybox + others
+        return applyOrder(SessionStore(context).accountOrder(), heybox + others)
+    }
+
+    /**
+     * 按用户拖出来的顺序排。
+     *
+     * 没拖过（顺序为空）就按平台、槽位排；顺序里没有的账号（新加的）排到最后，
+     * 彼此保持原来的先后——`sortedBy` 是稳定排序，所以新加的不会乱跳。
+     */
+    private fun applyOrder(order: List<String>, entries: List<AccountEntry>): List<AccountEntry> {
+        if (order.isEmpty()) return entries
+        val rank = order.withIndex().associate { (index, id) -> id to index }
+        return entries.sortedBy { rank[it.ref.id] ?: Int.MAX_VALUE }
+    }
+
+    /** 记住用户拖出来的顺序；只存当前还在的账号，删掉的自动清掉。 */
+    fun setOrder(context: Context, refs: List<AccountRef>) {
+        SessionStore(context).setAccountOrder(refs.map { it.id })
     }
 
     /** 账号的稳定身份：小黑盒是 heyboxId，新平台是登录时记下的 accountId。 */

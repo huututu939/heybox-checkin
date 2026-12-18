@@ -3,6 +3,7 @@ package com.heybox.checkin.ui
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +32,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +78,8 @@ internal fun DashboardTab(
     onRelogin: (AccountRef) -> Unit,
     onResume: (AccountRef) -> Unit,
     onInbox: () -> Unit,
+    /** 长按拖完一次顺序：传回完整的新顺序。 */
+    onReorder: (List<AccountRef>) -> Unit,
 ) {
     val scroll = rememberLazyListState()
     // 进场编排：进度卡先落下，账号卡再错开上浮。
@@ -81,6 +90,25 @@ internal fun DashboardTab(
     LaunchedEffect(Unit) {
         reveal.animateTo(1f, tween(Motion.scaledMs(680, scale), easing = Motion.Ease))
     }
+    // 拖完先本地生效，不等存储回读——回读要一次 IO，中间会闪回旧顺序
+    var order by remember { mutableStateOf(accounts.map { it.ref }) }
+    LaunchedEffect(accounts) {
+        val fresh = accounts.map { it.ref }
+        if (fresh != order) order = fresh
+    }
+    val sorted = remember(accounts, order) {
+        if (order.isEmpty()) {
+            accounts
+        } else {
+            val rank = order.withIndex().associate { (i, ref) -> ref to i }
+            accounts.sortedBy { rank[it.ref] ?: Int.MAX_VALUE }
+        }
+    }
+
+    // 长按拖拽的现场：拖的是谁、拖到第几位、手指移了多少
+    var drag by remember { mutableStateOf<DragState?>(null) }
+    val haptic = LocalHapticFeedback.current
+    val gapPx = with(LocalDensity.current) { 10.dp.toPx() }
     // 正在跑的是谁：顶部「执行现场」要写平台和账号
     val runningEntry = remember(accounts, runningRef) {
         runningRef?.let { ref -> accounts.firstOrNull { it.ref == ref } }
@@ -154,17 +182,98 @@ internal fun DashboardTab(
             item(key = "empty") { EmptyBoard(onAddPlatform) }
         } else {
             itemsIndexed(
-                items = accounts,
+                items = sorted,
                 key = { _, entry -> entry.ref.id },
             ) { index, entry ->
+                val isDragged = drag?.ref == entry.ref
+                val info = drag
                 // 已完成的卡会收矮；animateItem 让下面的卡平滑补位，而不是「跳」上来
-                Column(modifier = Modifier.animateItem()) {
+                Column(
+                    modifier = Modifier
+                        .animateItem()
+                        .zIndex(if (isDragged) 1f else 0f)
+                        .graphicsLayer {
+                            // 拖拽期间只做视觉位移，不动布局——布局一动 LazyColumn 就会重排，
+                            // 跟手会断。松手时才真的改顺序，那时交给 animateItem 过渡。
+                            if (info != null) {
+                                translationY = when {
+                                    isDragged -> info.offset
+                                    info.to < info.from && index in info.to until info.from ->
+                                        info.height + gapPx
+                                    info.to > info.from && index in (info.from + 1)..info.to ->
+                                        -(info.height + gapPx)
+                                    else -> 0f
+                                }
+                                if (isDragged) {
+                                    scaleX = 1.03f
+                                    scaleY = 1.03f
+                                }
+                            }
+                        }
+                        .pointerInput(entry.ref.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    // 用 ref 反查位置：item 被 LazyColumn 复用时，
+                                    // 组合期捕获的 index 可能是旧的，会拖错卡
+                                    val idx = sorted.indexOfFirst { it.ref == entry.ref }
+                                    val box = scroll.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == entry.ref.id }
+                                    if (idx >= 0 && box != null) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        drag = DragState(
+                                            ref = entry.ref,
+                                            from = idx,
+                                            to = idx,
+                                            offset = 0f,
+                                            height = box.size.toFloat(),
+                                        )
+                                    }
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    val d = drag ?: return@detectDragGesturesAfterLongPress
+                                    val offset = d.offset + amount.y
+                                    val box = scroll.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == d.ref.id }
+                                        ?: return@detectDragGesturesAfterLongPress
+                                    // 目标位置 = 有几张卡的中心在被拖卡中心之上。
+                                    // 用「中心」而不是指针：手指在卡片任何位置按下去都算数。
+                                    val center = box.offset + box.size / 2f + offset
+                                    var target = 0
+                                    sorted.forEachIndexed { i, other ->
+                                        if (i == d.from) return@forEachIndexed
+                                        val oi = scroll.layoutInfo.visibleItemsInfo
+                                            .firstOrNull { it.key == other.ref.id }
+                                            ?: return@forEachIndexed
+                                        if (oi.offset + oi.size / 2f < center) target++
+                                    }
+                                    if (target != d.to) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    }
+                                    drag = d.copy(offset = offset, to = target)
+                                },
+                                onDragEnd = {
+                                    val d = drag
+                                    drag = null
+                                    if (d != null && d.to != d.from) {
+                                        val next = sorted.map { it.ref }.toMutableList()
+                                        val moved = next.removeAt(d.from)
+                                        next.add(d.to.coerceIn(0, next.size), moved)
+                                        order = next
+                                        onReorder(next)
+                                    }
+                                },
+                                onDragCancel = { drag = null },
+                            )
+                        },
+                ) {
                     if (index > 0) Spacer(Modifier.height(10.dp))
                     val state = states[entry.ref] ?: AccountCardState(AccountState.NONE, "—")
                     AccountCard(
                         entry = entry,
                         state = state,
                         runningAny = running,
+                        dragRing = isDragged,
                         onClick = { onOpenAccount(entry.ref) },
                         onRelogin = { onRelogin(entry.ref) },
                         onResume = { onResume(entry.ref) },
@@ -261,3 +370,21 @@ private fun AddPlatformRow(onClick: () -> Unit) {
         Text("添加平台", style = MaterialTheme.typography.bodyMedium, color = Ink.muted, fontSize = 13.sp)
     }
 }
+
+/**
+ * 一次拖拽的现场。
+ *
+ * 只记「拖到第几位」，不真的改列表——拖拽中改顺序会让 LazyColumn 重排、跟手断掉。
+ * 松手时才把新顺序交出去。
+ */
+private data class DragState(
+    val ref: AccountRef,
+    /** 在账号列表里的位置。 */
+    val from: Int,
+    /** 松手后会落在的位置。 */
+    val to: Int,
+    /** 手指移动了多少 px。 */
+    val offset: Float,
+    /** 被拖那张卡的高度（让位要用）。 */
+    val height: Float,
+)
