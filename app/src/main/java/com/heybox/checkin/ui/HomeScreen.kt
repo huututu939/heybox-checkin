@@ -153,6 +153,8 @@ internal fun HomeScreen(
     previewInbox: List<InboxMessage>? = null,
     /** 走查用：直接落在指定页签，不点也能看。 */
     previewTab: HomeTab? = null,
+    /** 走查用：假装正在执行，检查执行中的界面。 */
+    previewRunning: Boolean = false,
     onAppearanceChange: (String) -> Unit,
     onAccountsChanged: () -> Unit,
     onAddPlatform: (Platform) -> Unit,
@@ -265,9 +267,16 @@ internal fun HomeScreen(
     }
     // 运行态：哪个账号在跑、跑到哪一步。放在 states 之前，卡片要用它。
     val runningAny by RunState.running.collectAsStateWithLifecycle()
-    val runningRef by RunState.account.collectAsStateWithLifecycle()
+    val runningAccount by RunState.account.collectAsStateWithLifecycle()
     val stage by RunState.stage.collectAsStateWithLifecycle()
-    val running = runningAny && runningRef != null
+    // 走查用：预览时假造一个正在跑的账号，执行中的界面才看得见
+    val previewRunningRef = remember(previewRunning, accounts) {
+        if (!previewRunning) null
+        else accounts.firstOrNull { it.ref == AccountRef(Platform.BILIBILI, 0) }?.ref
+            ?: accounts.firstOrNull()?.ref
+    }
+    val runningRef = runningAccount ?: previewRunningRef
+    val running = (runningAny && runningRef != null) || previewRunning
 
     // 每个账号今天的状态；平台差异在 [accountState] 里消化
     val states = remember(accounts, resumeTick, previewHistory, dataTick, runningRef, stage, dayTick) {
@@ -719,7 +728,7 @@ internal fun HomeScreen(
                 mutableStateOf(AccountRegistry.options(context, detail.ref))
             }
             // 走查用：假数据里的 B 站账号固定显示「执行中」，方便看进度反馈
-            val previewRunning = previewHistory != null && detail.ref == AccountRef(Platform.BILIBILI, 0)
+            val previewDetailRunning = previewHistory != null && detail.ref == AccountRef(Platform.BILIBILI, 0)
             // 分享开关跟随当前打开的小黑盒账号，而不是固定的 0 号槽
             val detailShares = remember(detail.ref, sharesRevision, enabledShares) {
                 when {
@@ -734,9 +743,9 @@ internal fun HomeScreen(
                 options = detailOptions,
                 cells = cells,
                 enabledShares = detailShares,
-                running = previewRunning || (running && runningRef == detail.ref),
+                running = previewDetailRunning || (running && runningRef == detail.ref),
                 busy = running,
-                stage = if (previewRunning) "正在观看视频…" else stage,
+                stage = if (previewDetailRunning) "正在观看视频…" else stage,
                 onBack = { detailRef = null },
                 onRun = {
                     runCatching { CheckInService.start(context, detail.ref, force = true) }
@@ -781,6 +790,8 @@ internal fun HomeScreen(
                             games = if (on) detailOptions.games + key else detailOptions.games - key,
                         )
                         "bbs" -> detailOptions.copy(bbsSign = on)
+                        "auto_renew" -> detailOptions.copy(autoRenew = on)
+                        "vip_sign" -> detailOptions.copy(vipSign = on)
                         else -> detailOptions
                     }
                     detailOptions = next

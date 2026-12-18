@@ -1,11 +1,15 @@
 package com.heybox.checkin.ui
 
+import android.content.Context
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -74,6 +78,30 @@ internal object Motion {
 
     fun dialogExit(): ExitTransition =
         scaleOut(tween(PageMs, easing = Ease), targetScale = 0.96f) + fadeOut(tween(FadeMs))
+
+    /**
+     * 系统「减弱动态效果」的倍率。
+     *
+     * 0 = 关掉动画（无障碍里的「移除动画」），1 = 正常，0.5 = 放慢一半。
+     * 大幅位移的进场编排最容易让人不适，倍率低的时候就不做位移。
+     */
+    fun scale(context: Context): Float = runCatching {
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        )
+    }.getOrDefault(1f)
+
+    /** 按倍率缩放一个时长；倍率为 0 时时长就是 0（直接到位）。 */
+    fun scaledMs(base: Int, scale: Float): Int = (base * scale).toInt().coerceAtLeast(0)
+}
+
+/** 读一次系统的动画倍率（配置变了要重启 App 才生效，缓存住就够）。 */
+@Composable
+internal fun rememberMotionScale(): Float {
+    val context = LocalContext.current
+    return remember(context) { Motion.scale(context) }
 }
 
 /**

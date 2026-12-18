@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,6 +73,18 @@ internal fun DashboardTab(
     onInbox: () -> Unit,
 ) {
     val scroll = rememberLazyListState()
+    // 进场编排：进度卡先落下，账号卡再错开上浮。
+    // 这条进度由父级持有，账号卡只按自己的次序取一段——所以滑下去再滑回来
+    // 不会重放动画（那时进度已经走完了）。
+    val reveal = remember { Animatable(0f) }
+    val scale = rememberMotionScale()
+    LaunchedEffect(Unit) {
+        reveal.animateTo(1f, tween(Motion.scaledMs(680, scale), easing = Motion.Ease))
+    }
+    // 正在跑的是谁：顶部「执行现场」要写平台和账号
+    val runningEntry = remember(accounts, runningRef) {
+        runningRef?.let { ref -> accounts.firstOrNull { it.ref == ref } }
+    }
     // 用 LazyColumn：以前是 Column + verticalScroll，屏外的账号卡也全部组合一遍，
     // 账号一多就白花时间。列表长的时候只有看得见的那些会被组合。
     LazyColumn(
@@ -129,6 +143,9 @@ internal fun DashboardTab(
                 onAction = action,
                 segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
                 running = running,
+                runningLabel = runningEntry?.let { "${it.platform.label} · ${it.label}" },
+                runningStage = runningEntry?.let { states[it.ref]?.subtitle.orEmpty() }.orEmpty(),
+                reveal = reveal,
             )
             Spacer(Modifier.height(14.dp))
         }
@@ -148,6 +165,8 @@ internal fun DashboardTab(
                     onClick = { onOpenAccount(entry.ref) },
                     onRelogin = { onRelogin(entry.ref) },
                     onResume = { onResume(entry.ref) },
+                    reveal = reveal,
+                    revealIndex = index,
                 )
             }
             if (accounts.size < MAX_ACCOUNTS_TOTAL) {

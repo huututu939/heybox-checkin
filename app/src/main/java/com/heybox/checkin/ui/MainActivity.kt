@@ -423,8 +423,8 @@ private fun platformPreview(
             summary = "28 个吧已签到 · 2 个失败 · 1 个被屏蔽\n关注 40 个吧，本次签到前 30 个"
         }
         Platform.NETEASE -> {
-            rewards = mapOf("point" to 2L, "yunbei" to 100L)
-            summary = "成长值 +2 · 云贝 +100"
+            rewards = mapOf("point" to 2L, "yunbei" to 100L, "vip_points" to 3L)
+            summary = "成长值 +2 · 云贝 +100 · 黑胶 +3"
         }
         Platform.MIHOYO -> {
             rewards = mapOf("signed" to 4L, "roles" to 6L, "bbs_points" to 50L)
@@ -670,6 +670,12 @@ private fun App(
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         debuggable && activity?.intent?.getBooleanExtra("preview_inbox", false) == true
     }
+    // 设计走查用：假装正在执行，检查执行中的界面（进度卡、账号卡联动）
+    val previewRunning = remember {
+        val activity = context as? ComponentActivity
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        debuggable && activity?.intent?.getBooleanExtra("preview_running", false) == true
+    }
     // 设计走查用：造几个不同平台的假账号，只看界面不写任何会话
     val previewAccounts = remember {
         val activity = context as? ComponentActivity
@@ -827,6 +833,7 @@ private fun App(
                     previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
                     previewInbox = previewInboxData,
                     previewTab = previewTab,
+                    previewRunning = previewRunning,
                     onAppearanceChange = onAppearanceChange,
                     onAccountsChanged = {
                         accounts = AccountRegistry.all(context)
