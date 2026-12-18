@@ -1,9 +1,13 @@
 package com.heybox.checkin.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -60,7 +64,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +80,7 @@ import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.NumberStyle
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
+import kotlin.math.roundToInt
 
 /**
  * 统一签到看板里的一个账号卡。
@@ -89,53 +98,166 @@ internal fun AccountCard(
     onClick: () -> Unit,
     onRelogin: () -> Unit,
     onResume: () -> Unit,
+    /** 有账号在跑（包括别人）：其余卡要退后，让正在跑的那张凸显出来。 */
+    runningAny: Boolean = false,
     /** 进场编排：整页打开时错开上浮；null 表示不参与编排。 */
     reveal: Animatable<Float, AnimationVector1D>? = null,
     /** 编排里的次序：越靠后越晚上浮。 */
     revealIndex: Int = 0,
 ) {
     val running = state.kind == AccountState.RUNNING
+    val done = state.kind == AccountState.DONE
     val accent = Ink.accent
+    val success = Ink.success
+    val canvasTone = Ink.canvas
     val scale = rememberMotionScale()
+    val haptic = LocalHapticFeedback.current
     // 正在跑的那张卡：底部有一条一直在走的亮线
     val flow = rememberShimmerOffset(running, scale)
+
+    // 「正在跑」的姿态：抬起来一点；其余卡退后，一列卡里有一张离你更近
+    val lifted = remember { Animatable(0f) }
+    LaunchedEffect(running) {
+        lifted.animateTo(
+            if (running && scale > 0f) 1f else 0f,
+            tween(Motion.scaledMs(420, scale), easing = Motion.EaseOut),
+        )
+    }
+    val recede = animateFloatAsState(
+        if (runningAny && !running && !done && scale > 0f) 1f else 0f,
+        tween(Motion.scaledMs(420, scale), easing = Motion.EaseOut),
+        label = "cardRecede",
+    )
+
+    // 完成的时间线：一条 0→1，姿态在 graphicsLayer 里按关键帧取。
+    // 不拆成几个 Animatable 串行——那样每段都要单独收尾，改一处就得重排后面。
+    val timeline = remember { Animatable(0f) }
+    // 刚完成那一下：对勾要「画」出来
+    var justDone by remember { mutableStateOf(false) }
+    var lastKind by remember { mutableStateOf(state.kind) }
+    LaunchedEffect(state.kind) {
+        val was = lastKind
+        lastKind = state.kind
+        if (state.kind != AccountState.DONE || was == AccountState.DONE) {
+            // 回到没完成（跨天重置）：时间线归位，姿态交还「浮起」
+            if (state.kind != AccountState.DONE) timeline.snapTo(0f)
+            justDone = false
+            return@LaunchedEffect
+        }
+        justDone = true
+        // 手比眼睛快：震动先到
+        launch {
+            delay(Motion.scaledMs(60, scale).toLong())
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        if (scale <= 0f) {
+            // 系统关了动画：直接到终态
+            timeline.snapTo(1f)
+            return@LaunchedEffect
+        }
+        // 从「正在跑」的姿态起步：同一帧接管，视觉上不跳
+        timeline.snapTo(0f)
+        timeline.animateTo(1f, tween(CompleteMs, easing = LinearEasing))
+    }
+
+    // 完成后收矮：已完成的账号不该和待执行的占一样大的地方。
+    // 收矮比顶起晚 160ms，让「顶起 → 落下」先走完。
+    val collapseMs = Motion.scaledMs(440, scale)
+    val collapseDelay = Motion.scaledMs(160, scale)
+    val collapseSpec: FiniteAnimationSpec<Dp> =
+        tween(collapseMs, delayMillis = collapseDelay, easing = Motion.Ease)
+    val minHeight by animateDpAsState(if (done) 48.dp else 76.dp, collapseSpec, label = "cardHeight")
+    val verticalPad by animateDpAsState(if (done) 7.dp else 13.dp, collapseSpec, label = "cardPad")
+    val subGap by animateDpAsState(if (done) 1.dp else 4.dp, collapseSpec, label = "cardGap")
+    val nameSize by animateFloatAsState(
+        if (done) 13.5f else 15f,
+        tween(collapseMs, delayMillis = collapseDelay, easing = Motion.Ease),
+        label = "cardNameSize",
+    )
+    val subSize by animateFloatAsState(
+        if (done) 11f else 13f,
+        tween(collapseMs, delayMillis = collapseDelay, easing = Motion.Ease),
+        label = "cardSubSize",
+    )
+    val iconSize by animateFloatAsState(
+        if (done) 26f else 38f,
+        tween(collapseMs, delayMillis = collapseDelay, easing = Motion.Ease),
+        label = "cardIconSize",
+    )
+    // 归档竖线：比收矮再晚一点长出来
+    val barGrow = animateFloatAsState(
+        if (done) 1f else 0f,
+        tween(
+            Motion.scaledMs(340, scale),
+            delayMillis = Motion.scaledMs(260, scale),
+            easing = Motion.Ease,
+        ),
+        label = "cardDoneBar",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 76.dp)
+            .heightIn(min = minHeight)
             .graphicsLayer {
+                // 进场编排
+                var enterAlpha = 1f
+                var enterShift = 0f
                 val r = reveal
                 if (r != null) {
                     val step = revealIndex.coerceAtMost(7)
                     val p = ((r.value - step * 0.055f) / 0.58f).coerceIn(0f, 1f)
-                    alpha = p
-                    translationY = (1f - p) * 16.dp.toPx()
+                    enterAlpha = p
+                    enterShift = (1f - p) * 16.dp.toPx()
                 }
+                // 完成时间线一旦接管，姿态就只认它——两套叠加会打架
+                val t = timeline.value
+                val rec = recede.value
+                if (t > 0f) {
+                    val frame = cardFrameAt(t)
+                    translationY = enterShift + frame.lift.dp.toPx()
+                    scaleX = frame.scaleX
+                    scaleY = frame.scaleY
+                } else {
+                    val l = lifted.value
+                    val shrink = 1f - 0.035f * rec
+                    translationY = enterShift - 7.dp.toPx() * l
+                    scaleX = (1f + 0.045f * l) * shrink
+                    scaleY = (1f + 0.045f * l) * shrink
+                }
+                alpha = enterAlpha * (1f - 0.28f * rec)
             }
             .glass(24.dp, raised = false)
-            .then(
+            .drawBehind {
+                // 归档竖线：左侧一条 success 色的短线，从顶端长下来
+                val grow = barGrow.value
+                if (grow > 0f) {
+                    // 收起后整张卡退后一点：完成的不该和待执行的抢注意力
+                    drawRect(canvasTone.copy(alpha = 0.42f * grow))
+                    // 竖线按高度取比例：卡片收矮的过程中不会顶到圆角的弧上
+                    val barW = 2.5.dp.toPx()
+                    val insetY = size.height * 0.22f
+                    drawRoundRect(
+                        color = success.copy(alpha = 0.85f),
+                        topLeft = Offset(5.dp.toPx(), insetY),
+                        size = Size(barW, size.height * 0.56f * grow),
+                        cornerRadius = CornerRadius(barW / 2),
+                    )
+                }
                 if (running) {
-                    Modifier.drawBehind {
-                        // 内描边：正在跑的那张卡自己会说话
-                        drawRoundRect(
-                            color = accent.copy(alpha = 0.45f),
-                            topLeft = Offset(1.2.dp.toPx(), 1.2.dp.toPx()),
-                            size = Size(
-                                size.width - 2.4.dp.toPx(),
-                                size.height - 2.4.dp.toPx(),
-                            ),
-                            cornerRadius = CornerRadius(22.8.dp.toPx()),
-                            style = Stroke(width = 1.dp.toPx()),
-                        )
-                        // 底部流动线
-                        val f = flow?.value ?: return@drawBehind
+                    // 内描边：正在跑的那张卡自己会说话
+                    drawRoundRect(
+                        color = accent.copy(alpha = 0.45f),
+                        topLeft = Offset(1.2.dp.toPx(), 1.2.dp.toPx()),
+                        size = Size(size.width - 2.4.dp.toPx(), size.height - 2.4.dp.toPx()),
+                        cornerRadius = CornerRadius(22.8.dp.toPx()),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                    // 底部流动线
+                    val f = flow?.value
+                    if (f != null) {
                         drawRect(
                             brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    accent,
-                                    Color.Transparent,
-                                ),
+                                colors = listOf(Color.Transparent, accent, Color.Transparent),
                                 startX = (f - 1f) * size.width,
                                 endX = (f + 1f) * size.width,
                             ),
@@ -143,15 +265,26 @@ internal fun AccountCard(
                             size = Size(size.width - 30.dp.toPx(), 2.dp.toPx()),
                         )
                     }
-                } else {
-                    Modifier
-                },
-            )
+                }
+                // 完成时光点从对勾那儿散开。等卡片顶到最高才开始，收矮前散完。
+                val sp = sparkProgressAt(timeline.value)
+                if (sp > 0f && sp < 1f) {
+                    val cx = size.width - 40.dp.toPx()
+                    val cy = size.height / 2f
+                    SparkOffsets.forEach { (dx, dy) ->
+                        drawCircle(
+                            color = success.copy(alpha = (1f - sp) * 0.9f),
+                            radius = 2.5.dp.toPx() * (1f - 0.75f * sp),
+                            center = Offset(cx + dx.dp.toPx() * sp, cy + dy.dp.toPx() * sp),
+                        )
+                    }
+                }
+            }
             .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 13.dp),
+            .padding(horizontal = 15.dp, vertical = verticalPad),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlatformIcon(platform = entry.platform)
+        PlatformIcon(platform = entry.platform, iconSize = iconSize.roundToInt())
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -159,7 +292,8 @@ internal fun AccountCard(
                     entry.label,
                     style = MaterialTheme.typography.titleMedium,
                     color = Ink.ink,
-                    fontSize = 15.sp,
+                    fontSize = nameSize.sp,
+                    lineHeight = (nameSize * 1.4f).sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -169,21 +303,27 @@ internal fun AccountCard(
                     entry.platform.label,
                     style = NumberTiny,
                     color = Ink.muted,
-                    fontSize = 11.sp,
+                    fontSize = (subSize * 0.85f).sp,
                 )
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(subGap))
             Text(
                 state.subtitle,
                 style = NumberSmall,
                 color = Ink.muted,
-                fontSize = 13.sp,
+                fontSize = subSize.sp,
+                lineHeight = (subSize * 1.5f).sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(10.dp))
-        StatusMark(state = state, onRelogin = onRelogin, onResume = onResume)
+        StatusMark(
+            state = state,
+            justDone = justDone,
+            onRelogin = onRelogin,
+            onResume = onResume,
+        )
     }
 }
 
@@ -191,12 +331,13 @@ internal fun AccountCard(
 @Composable
 internal fun StatusMark(
     state: AccountCardState,
+    justDone: Boolean,
     onRelogin: () -> Unit,
     onResume: () -> Unit,
 ) {
     when (state.kind) {
         AccountState.DONE -> Row(verticalAlignment = Alignment.CenterVertically) {
-            MarkCheck()
+            MarkCheck(play = justDone)
             Spacer(Modifier.width(6.dp))
             Text(state.time, style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
         }
@@ -437,10 +578,33 @@ internal fun Platform.tint(): Color = when (this) {
     Platform.WEIBO -> Color(0xFFD46F6F)
 }
 
+/**
+ * 对勾。
+ *
+ * 刚签完的那一下是「画」出来的，不是凭空出现：两段线段按比例推进。
+ * 这里不用 `PathMeasure` —— 对勾就是两笔直线，分开推进比裁路径简单也更稳。
+ */
 @Composable
-internal fun MarkCheck() {
+internal fun MarkCheck(play: Boolean = false) {
     // Ink 的颜色是 @Composable getter，Canvas 的画布里拿不到，先取出来再画
     val color = Ink.success
+    val scale = rememberMotionScale()
+    val draw = remember { Animatable(if (play) 0f else 1f) }
+    LaunchedEffect(play) {
+        if (!play) {
+            draw.snapTo(1f)
+            return@LaunchedEffect
+        }
+        draw.snapTo(0f)
+        draw.animateTo(
+            1f,
+            tween(
+                Motion.scaledMs(420, scale),
+                delayMillis = Motion.scaledMs(100, scale),
+                easing = Motion.Ease,
+            ),
+        )
+    }
     Box(
         modifier = Modifier
             .size(18.dp)
@@ -449,16 +613,23 @@ internal fun MarkCheck() {
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(9.dp)) {
-            val path = Path().apply {
-                moveTo(size.width * 0.15f, size.height * 0.56f)
-                lineTo(size.width * 0.38f, size.height * 0.8f)
-                lineTo(size.width * 0.85f, size.height * 0.24f)
+            val p = draw.value
+            if (p <= 0f) return@Canvas
+            val w = size.width
+            val h = size.height
+            // 先短的一撇（42%），再长的一捺
+            val first = (p / 0.42f).coerceIn(0f, 1f)
+            val second = ((p - 0.42f) / 0.58f).coerceIn(0f, 1f)
+            val a = Offset(w * 0.15f, h * 0.56f)
+            val b = Offset(w * 0.38f, h * 0.8f)
+            val c = Offset(w * 0.85f, h * 0.24f)
+            val stroke = 1.6.dp.toPx()
+            if (first > 0f) {
+                drawLine(color, a, a + (b - a) * first, stroke, StrokeCap.Round)
             }
-            drawPath(
-                path,
-                color = color,
-                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
+            if (second > 0f) {
+                drawLine(color, b, b + (c - b) * second, stroke, StrokeCap.Round)
+            }
         }
     }
 }
@@ -604,6 +775,32 @@ internal fun ProgressHeader(
         sweep.animateTo(1f, tween(Motion.scaledMs(900, scale), easing = Motion.Ease))
     }
 
+    // 收尾：数字从墨色变绿，斜杠退到后面去——「今天做完了」不该只是多一个勾
+    val success = Ink.success
+    val inkColor = Ink.ink
+    val numColor by animateColorAsState(
+        if (allDone) success else inkColor,
+        tween(Motion.scaledMs(500, scale), easing = Motion.Ease),
+        label = "numColor",
+    )
+    val slashAlpha by animateFloatAsState(
+        if (allDone) 0.45f else 1f,
+        tween(Motion.scaledMs(500, scale), easing = Motion.Ease),
+        label = "slashAlpha",
+    )
+
+    // 起手：点「执行」的那一刻，一圈光从按钮那儿扩散出去
+    val accent = Ink.accent
+    var lastRunning by remember { mutableStateOf(running) }
+    val ripple = remember { Animatable(1f) }
+    LaunchedEffect(running) {
+        val was = lastRunning
+        lastRunning = running
+        if (!running || was || scale <= 0f) return@LaunchedEffect
+        ripple.snapTo(0f)
+        ripple.animateTo(1f, tween(Motion.scaledMs(780, scale), easing = Motion.EaseOut))
+    }
+
     // 数字底下垫一层柔光：完成得越多越亮
     val halo = Ink.success
     val haloAlpha = if (total > 0) {
@@ -624,6 +821,25 @@ internal fun ProgressHeader(
             }
             .glass(24.dp, raised = false)
             .drawBehind {
+                // 起手：一圈光从按钮那儿扩散出去，扫过整张卡
+                val rp = ripple.value
+                if (rp > 0f && rp < 1f) {
+                    val center = Offset(size.width - 60.dp.toPx(), 35.dp.toPx())
+                    val radius = size.maxDimension * 0.95f * rp
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accent.copy(alpha = 0.20f * (1f - rp)),
+                                accent.copy(alpha = 0.05f * (1f - rp)),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = radius,
+                        ),
+                        radius = radius,
+                        center = center,
+                    )
+                }
                 // 完成光波：一道光从左扫到右
                 val s = sweep.value
                 if (s < 1f) {
@@ -683,7 +899,7 @@ internal fun ProgressHeader(
                         Text(
                             "$value",
                             style = NumberStyle,
-                            color = Ink.ink,
+                            color = numColor,
                             fontSize = 34.sp,
                         )
                     }
@@ -693,6 +909,7 @@ internal fun ProgressHeader(
                     style = NumberSmall,
                     color = Ink.muted,
                     fontSize = 18.sp,
+                    modifier = Modifier.graphicsLayer { alpha = slashAlpha },
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -879,16 +1096,38 @@ internal fun SegmentedBar(
     allDone: Boolean = false,
     scale: Float = 1f,
 ) {
-    // 全部完成的那一下：整条闪一下光
+    // 全部完成的那一下：整条闪一下光，并且整体呼吸一次
     val flash = remember { Animatable(0f) }
+    val breathe = remember { Animatable(1f) }
     LaunchedEffect(allDone) {
         if (!allDone) return@LaunchedEffect
+        val dur = Motion.scaledMs(700, scale)
         flash.snapTo(0f)
-        flash.animateTo(1f, tween(Motion.scaledMs(700, scale), easing = Motion.Ease))
+        breathe.snapTo(1f)
+        // 闪光要「闪一下就回去」：停在 1 的话那层白会一直盖着，格子看起来永远发浅
+        launch {
+            flash.animateTo(
+                0f,
+                keyframes {
+                    durationMillis = dur
+                    1f at (dur / 2)
+                    0f at dur
+                },
+            )
+        }
+        breathe.animateTo(
+            1f,
+            keyframes {
+                durationMillis = dur
+                1.55f at (dur * 0.38f).toInt()
+                1f at dur
+            },
+        )
     }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { scaleY = breathe.value }
             .padding(top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -913,12 +1152,36 @@ private fun RowScope.SegmentCell(
         delay(index * 70L)
         fill.animateTo(if (filled) 1f else 0f, tween(Motion.scaledMs(380, scale), easing = Motion.Ease))
     }
+    // 完成那一下：这一格纵向弹起来再收住。
+    // 和账号卡各自监听同一个 kind，同一次重组里触发——不用事件冒泡就是同帧的。
+    val pop = remember { Animatable(1f) }
+    var lastKind by remember { mutableStateOf(kind) }
+    LaunchedEffect(kind) {
+        val was = lastKind
+        lastKind = kind
+        if (kind != AccountState.DONE || was == AccountState.DONE || scale <= 0f) {
+            return@LaunchedEffect
+        }
+        val popMs = Motion.scaledMs(500, scale)
+        pop.snapTo(1f)
+        pop.animateTo(
+            1f,
+            keyframes {
+                durationMillis = popMs
+                2.2f at Motion.scaledMs(140, scale)
+                0.92f at Motion.scaledMs(275, scale)
+                1.06f at Motion.scaledMs(375, scale)
+                1f at popMs
+            },
+        )
+    }
     val color = segmentColor(kind)
     val shimmer = rememberShimmerOffset(kind == AccountState.RUNNING, scale)
     Box(
         modifier = Modifier
             .weight(1f)
             .height(7.dp)
+            .graphicsLayer { scaleY = pop.value }
             .clip(RoundedCornerShape(3.5.dp))
             .background(Ink.line)
             .drawBehind {

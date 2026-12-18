@@ -155,6 +155,8 @@ internal fun HomeScreen(
     previewTab: HomeTab? = null,
     /** 走查用：假装正在执行，检查执行中的界面。 */
     previewRunning: Boolean = false,
+    /** 走查用：循环演示「待执行 → 执行中 → 已完成」，专门看完成那一刻的动效。 */
+    previewMotion: Boolean = false,
     onAppearanceChange: (String) -> Unit,
     onAccountsChanged: () -> Unit,
     onAddPlatform: (Platform) -> Unit,
@@ -278,10 +280,31 @@ internal fun HomeScreen(
     val runningRef = runningAccount ?: previewRunningRef
     val running = (runningAny && runningRef != null) || previewRunning
 
+    // 走查用：每 2.6 秒推一格，循环演一遍完成动效（含收起与展开）
+    var motionPhase by remember { mutableStateOf(0) }
+    LaunchedEffect(previewMotion) {
+        while (previewMotion) {
+            delay(2600)
+            motionPhase = (motionPhase + 1) % 3
+        }
+    }
+
     // 每个账号今天的状态；平台差异在 [accountState] 里消化
-    val states = remember(accounts, resumeTick, previewHistory, dataTick, runningRef, stage, dayTick) {
+    val states = remember(
+        accounts, resumeTick, previewHistory, dataTick, runningRef, stage, dayTick, motionPhase,
+    ) {
         if (previewHistory != null) {
-            previewStates(accounts, previewPendingAt)
+            val base = previewStates(accounts, previewPendingAt)
+            val target = accounts.firstOrNull { it.hasCredentials && !it.paused }?.ref
+            if (previewMotion && target != null) {
+                base + (target to when (motionPhase) {
+                    0 -> AccountCardState(AccountState.PENDING, "今天还没执行", "08:40")
+                    1 -> AccountCardState(AccountState.RUNNING, "正在签到…")
+                    else -> AccountCardState(AccountState.DONE, "经验 +90 · H币 +300", "09:12")
+                })
+            } else {
+                base
+            }
         } else {
             accounts.associate { entry ->
                 entry.ref to if (entry.ref == runningRef) {

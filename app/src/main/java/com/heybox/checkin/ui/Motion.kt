@@ -31,6 +31,12 @@ internal object Motion {
     /** iOS 的标准缓动：起步快、收尾稳。 */
     val Ease = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
 
+    /** 起步更快、收尾极稳：位移和缩放类用它，动作会「落得住」。 */
+    val EaseOut = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
+    /** 机械感：数字滚动用，像里程表「咔」地到位。 */
+    val EaseMech = CubicBezierEasing(0.2f, 0.9f, 0.15f, 1f)
+
     const val PageMs = 300
     const val TabMs = 240
     const val FadeMs = 200

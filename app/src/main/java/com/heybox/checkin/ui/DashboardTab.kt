@@ -157,17 +157,21 @@ internal fun DashboardTab(
                 items = accounts,
                 key = { _, entry -> entry.ref.id },
             ) { index, entry ->
-                if (index > 0) Spacer(Modifier.height(10.dp))
-                val state = states[entry.ref] ?: AccountCardState(AccountState.NONE, "—")
-                AccountCard(
-                    entry = entry,
-                    state = state,
-                    onClick = { onOpenAccount(entry.ref) },
-                    onRelogin = { onRelogin(entry.ref) },
-                    onResume = { onResume(entry.ref) },
-                    reveal = reveal,
-                    revealIndex = index,
-                )
+                // 已完成的卡会收矮；animateItem 让下面的卡平滑补位，而不是「跳」上来
+                Column(modifier = Modifier.animateItem()) {
+                    if (index > 0) Spacer(Modifier.height(10.dp))
+                    val state = states[entry.ref] ?: AccountCardState(AccountState.NONE, "—")
+                    AccountCard(
+                        entry = entry,
+                        state = state,
+                        runningAny = running,
+                        onClick = { onOpenAccount(entry.ref) },
+                        onRelogin = { onRelogin(entry.ref) },
+                        onResume = { onResume(entry.ref) },
+                        reveal = reveal,
+                        revealIndex = index,
+                    )
+                }
             }
             if (accounts.size < MAX_ACCOUNTS_TOTAL) {
                 item(key = "add") {

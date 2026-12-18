@@ -676,6 +676,12 @@ private fun App(
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         debuggable && activity?.intent?.getBooleanExtra("preview_running", false) == true
     }
+    // 设计走查用：循环演示「待执行 → 执行中 → 已完成」，专门看完成动效
+    val previewMotion = remember {
+        val activity = context as? ComponentActivity
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        debuggable && activity?.intent?.getBooleanExtra("preview_motion", false) == true
+    }
     // 设计走查用：造几个不同平台的假账号，只看界面不写任何会话
     val previewAccounts = remember {
         val activity = context as? ComponentActivity
@@ -834,6 +840,7 @@ private fun App(
                     previewInbox = previewInboxData,
                     previewTab = previewTab,
                     previewRunning = previewRunning,
+                    previewMotion = previewMotion,
                     onAppearanceChange = onAppearanceChange,
                     onAccountsChanged = {
                         accounts = AccountRegistry.all(context)

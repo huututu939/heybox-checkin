@@ -1,0 +1,77 @@
+package com.heybox.checkin.ui
+
+/**
+ * 一个账号「完成」时，卡片那条 顶起 → 落下 → 压扁 → 弹回 的时间线。
+ *
+ * 写成一张关键帧表，而不是几个 [androidx.compose.animation.core.Animatable] 串行：
+ * 串行的话每段都要单独收尾，改一处就得重排后面几段，还容易前后错位。
+ * 这里只用一条 0→1 的进度，[cardFrameAt] 把进度映射成姿态——
+ * 想调手感只改 [CompleteKeys] 这一张表。
+ *
+ * 关键帧和原型 `today-motion.html` 的 `@keyframes cardComplete` 一一对应。
+ */
+internal data class CardFrame(
+    /** 上移多少 dp；负值往上。 */
+    val lift: Float,
+    val scaleX: Float,
+    val scaleY: Float,
+)
+
+/** 时间点（0~1）→ 卡片的姿态。 */
+internal val CompleteKeys: List<Pair<Float, CardFrame>> = listOf(
+    // 从「正在跑」的位置起步，接着往上顶
+    0.00f to CardFrame(lift = -7f, scaleX = 1.045f, scaleY = 1.045f),
+    // 顶到最高：光点在这一刻炸开
+    0.18f to CardFrame(lift = -14f, scaleX = 1.052f, scaleY = 1.052f),
+    // 落下
+    0.40f to CardFrame(lift = -1f, scaleX = 1f, scaleY = 1f),
+    // 落地压扁
+    0.52f to CardFrame(lift = 0f, scaleX = 1.010f, scaleY = 0.978f),
+    // 弹回
+    0.70f to CardFrame(lift = 0f, scaleX = 0.998f, scaleY = 1.004f),
+    1.00f to CardFrame(lift = 0f, scaleX = 1f, scaleY = 1f),
+)
+
+/** 整条时间线的时长（毫秒，还没按系统动画倍率缩放）。 */
+internal const val CompleteMs = 620
+
+/** 进度 → 卡片姿态，段内线性插值。 */
+internal fun cardFrameAt(progress: Float): CardFrame {
+    val p = progress.coerceIn(0f, 1f)
+    for (i in 1 until CompleteKeys.size) {
+        val (endAt, end) = CompleteKeys[i]
+        if (p > endAt) continue
+        val (startAt, start) = CompleteKeys[i - 1]
+        val span = endAt - startAt
+        if (span <= 0f) return end
+        val k = (p - startAt) / span
+        return CardFrame(
+            lift = start.lift + (end.lift - start.lift) * k,
+            scaleX = start.scaleX + (end.scaleX - start.scaleX) * k,
+            scaleY = start.scaleY + (end.scaleY - start.scaleY) * k,
+        )
+    }
+    return CompleteKeys.last().second
+}
+
+/**
+ * 光点从对勾那儿散开的方向与距离（dp）。
+ *
+ * 六个点往六个方向去，不对称——对称会显得像装饰图形。
+ */
+internal val SparkOffsets: List<Pair<Float, Float>> = listOf(
+    -18f to -16f,
+    16f to -18f,
+    -24f to 3f,
+    24f to 1f,
+    -11f to 18f,
+    13f to 17f,
+)
+
+/** 光点在时间线的哪一段里散开。 */
+internal const val SparkFrom = 0.10f
+internal const val SparkTo = 0.55f
+
+/** 光点在这一段的进度；不在这一段就是 0（还没开始）或 1（已经散完）。 */
+internal fun sparkProgressAt(progress: Float): Float =
+    ((progress - SparkFrom) / (SparkTo - SparkFrom)).coerceIn(0f, 1f)
