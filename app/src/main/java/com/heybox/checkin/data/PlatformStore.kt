@@ -132,6 +132,8 @@ internal class PlatformStore(context: Context) {
         val editor = prefs.edit()
             .putString(key(ref, KEY_COOKIE), encryptOrThrow(json))
             .putBoolean(key(ref, KEY_EXPIRED), false)
+            // 换了凭据就不知道它什么时候到期了：等下次响应头里带了再记
+            .remove(key(ref, KEY_EXPIRES_AT))
         displayName?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
             ?.let { editor.putString(key(ref, KEY_DISPLAY_NAME), it) }
         editor.apply()
@@ -156,9 +158,27 @@ internal class PlatformStore(context: Context) {
         .remove(key(ref, KEY_COOKIE))
         .remove(key(ref, KEY_DISPLAY_NAME))
         .remove(key(ref, KEY_EXPIRED))
+        .remove(key(ref, KEY_EXPIRES_AT))
         .apply()
 
-    fun markExpired(ref: AccountRef) = prefs.edit().putBoolean(key(ref, KEY_EXPIRED), true).apply()
+    /**
+     * 凭据什么时候到期（毫秒时间戳）。
+     *
+     * 网易云这类会话凭据会过期，只是「过期时间」平时拿不到——
+     * 只有服务端在 Set-Cookie 里给了 `Max-Age` / `Expires` 才知道。
+     * 存下来就能在掉登录之前提醒用户重新登录，而不是等签到失败才发现。
+     */
+    fun setExpiresAt(ref: AccountRef, at: Long) {
+        prefs.edit().putLong(key(ref, KEY_EXPIRES_AT), at).apply()
+    }
+
+    fun expiresAt(ref: AccountRef): Long? =
+        prefs.getLong(key(ref, KEY_EXPIRES_AT), 0L).takeIf { it > 0L }
+
+    fun markExpired(ref: AccountRef) = prefs.edit()
+        .putBoolean(key(ref, KEY_EXPIRED), true)
+        .remove(key(ref, KEY_EXPIRES_AT))
+        .apply()
 
     fun expired(ref: AccountRef): Boolean = prefs.getBoolean(key(ref, KEY_EXPIRED), false)
 
@@ -481,6 +501,7 @@ internal class PlatformStore(context: Context) {
         const val KEY_COOKIE = "cookie"
         const val KEY_DISPLAY_NAME = "display_name"
         const val KEY_EXPIRED = "session_expired"
+        const val KEY_EXPIRES_AT = "expires_at"
         const val KEY_PAUSED = "paused"
         const val KEY_LAST_RESULT = "last_result"
         const val KEY_OPTIONS = "options"
@@ -506,7 +527,7 @@ internal class PlatformStore(context: Context) {
 
         /** 退出账号时要一起清掉的账号级 key（实际用时再拼平台与槽位）。 */
         val ACCOUNT_KEYS = listOf(
-            KEY_COOKIE, KEY_DISPLAY_NAME, KEY_EXPIRED, KEY_PAUSED,
+            KEY_COOKIE, KEY_DISPLAY_NAME, KEY_EXPIRED, KEY_PAUSED, KEY_EXPIRES_AT,
             KEY_LAST_RESULT, KEY_OPTIONS,
             KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
             KEY_TODAY_DAY, KEY_TODAY_RECORD,

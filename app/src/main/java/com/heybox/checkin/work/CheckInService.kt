@@ -393,6 +393,10 @@ class CheckInService : Service() {
             com.heybox.checkin.data.PlatformStore(this).saveCookies(ref, fresh)
             AppLog.info(this, "run", "凭据已刷新 账号=$label 键=${fresh.keys.sorted().joinToString(",")}")
         }
+        // 凭据什么时候到期：网易云这类会话能提前几天提醒用户重新登录
+        result.expiresAt?.let { at ->
+            com.heybox.checkin.data.PlatformStore(this).setExpiresAt(ref, at)
+        }
         if (result.success) {
             // 断网漏项：预算还在就在摘要里说一句，让用户知道漏掉的那部分会补回来，
             // 不用自己再点一次执行

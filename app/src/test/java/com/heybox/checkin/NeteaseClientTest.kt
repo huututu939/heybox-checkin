@@ -9,6 +9,7 @@ import com.heybox.checkin.core.platform.netease.NeteaseClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import com.heybox.checkin.data.PlatformOptions
 import org.junit.Test
 
 /** 网易云：扫码状态机、从 Set-Cookie 取凭据、签到结果映射。 */
@@ -96,7 +97,7 @@ class NeteaseClientTest {
             yunbei = """{"code":200,"data":{"sign":true,"yunbeiNum":5}}""",
         )
 
-        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t")) {}
+        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t"), PlatformOptions()) {}
 
         assertTrue(result.success)
         assertEquals(2L, result.rewards["point"])
@@ -118,7 +119,7 @@ class NeteaseClientTest {
             yunbei = """{"code":200,"data":{"sign":false}}""",
         )
 
-        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t")) {}
+        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t"), PlatformOptions()) {}
 
         assertTrue(result.success)
         assertEquals("成长值 +2 · 云贝已领", result.summary)
@@ -133,7 +134,7 @@ class NeteaseClientTest {
             yunbei = """{"code":301,"message":"用户未登录"}""",
         )
 
-        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t")) {}
+        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t"), PlatformOptions()) {}
 
         assertTrue(result.success)
         assertEquals("成长值 +2 · 云贝签到失败", result.summary)
@@ -147,7 +148,7 @@ class NeteaseClientTest {
             yunbei = """{"code":200,"data":{"sign":true,"yunbeiNum":5}}""",
         )
 
-        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t")) {}
+        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t"), PlatformOptions()) {}
 
         assertTrue(!result.success)
         assertEquals("签到失败：功能暂不支持", result.summary)
@@ -162,7 +163,7 @@ class NeteaseClientTest {
             yunbei = """{"code":200,"data":{"sign":true,"yunbeiNum":3}}""",
         )
 
-        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t")) {}
+        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t"), PlatformOptions()) {}
 
         assertTrue(result.success)
         assertEquals("今天已签 · 云贝 +3", result.summary)
@@ -177,7 +178,7 @@ class NeteaseClientTest {
             yunbei = """{"code":200,"data":{"sign":true,"yunbeiNum":5}}""",
         )
 
-        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t")) {}
+        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t"), PlatformOptions()) {}
 
         assertTrue(result.sessionExpired)
         assertEquals("登录已过期，请重新登录", result.summary)
@@ -197,5 +198,161 @@ class NeteaseClientTest {
             "网易云拦截了扫码登录：请切换其他登录方式或升级新版本再试",
             (state as QrState.Blocked).message,
         )
+    }
+
+    @Test
+    fun `登录过期时用长期凭据续期并重跑`() {
+        // 网易云轮换 MUSIC_U：不续期就一直拿旧值，次日必然 301
+        var growthCalls = 0
+        val fake = Fake { request ->
+            when {
+                request.url.startsWith(NeteaseClient.RENEW) -> json(
+                    """{"code":200}""",
+                    mapOf("set-cookie" to listOf("MUSIC_U=fresh-token; Path=/")),
+                )
+                request.url.startsWith(NeteaseClient.YUNBEI_SIGN) ->
+                    json("""{"code":200,"data":{"sign":true,"yunbeiNum":5}}""")
+                else -> {
+                    growthCalls++
+                    if (growthCalls == 1) json("""{"code":301,"message":"用户未登录"}""")
+                    else json("""{"code":200,"point":2}""")
+                }
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("MUSIC_U" to "old-token", "__csrf" to "csrf-1"),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals(2L, result.rewards["point"])
+        // 新凭据要带回去：下次不用再拿同一张过期的
+        assertEquals("fresh-token", result.refreshedCookies?.get("MUSIC_U"))
+    }
+
+    @Test
+    fun `续期接口换不到新凭据时仍按过期处理`() {
+        val fake = Fake { request ->
+            if (request.url.startsWith(NeteaseClient.RENEW)) {
+                json("""{"code":200}""", mapOf("set-cookie" to listOf("MUSIC_U=old-token; Path=/")))
+            } else {
+                json("""{"code":301,"message":"用户未登录"}""")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("MUSIC_U" to "old-token", "__csrf" to "csrf-1"),
+            PlatformOptions(),
+        ) {}
+
+        assertTrue(result.sessionExpired)
+        assertEquals("登录已过期，请重新登录", result.summary)
+    }
+
+    @Test
+    fun `关掉自动续期就不去调续期接口`() {
+        val fake = Fake { request ->
+            if (request.url.startsWith(NeteaseClient.RENEW)) json("""{"code":200}""")
+            else json("""{"code":301,"message":"用户未登录"}""")
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("MUSIC_U" to "old-token", "__csrf" to "csrf-1"),
+            PlatformOptions(autoRenew = false),
+        ) {}
+
+        assertTrue(result.sessionExpired)
+        assertTrue(fake.requests.none { it.url.startsWith(NeteaseClient.RENEW) })
+    }
+
+    @Test
+    fun `不是会员就不签黑胶乐签`() {
+        val fake = Fake { request ->
+            when {
+                request.url.startsWith(NeteaseClient.VIP_BASIC) ->
+                    json("""{"code":200,"data":{"vipType":0,"latestVipStatus":0}}""")
+                else -> json("""{"code":200,"point":2}""")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("MUSIC_U" to "t", "__csrf" to "csrf-1"),
+            PlatformOptions(vipSign = true),
+        ) {}
+
+        assertTrue(result.success)
+        assertNull(result.rewards["vip_points"])
+        assertTrue(fake.requests.none { it.url.startsWith(NeteaseClient.VIP_SIGN) })
+    }
+
+    @Test
+    fun `会员签到黑胶乐签记 3 点成长值`() {
+        // 第一次查状态是「还没签」，签完再查才是「签过了」
+        var stateCalls = 0
+        val fake = Fake { request ->
+            when {
+                request.url.startsWith(NeteaseClient.VIP_BASIC) ->
+                    json("""{"code":200,"data":{"vipType":1,"latestVipStatus":1}}""")
+                request.url.startsWith(NeteaseClient.VIP_SIGN_STATE) -> {
+                    stateCalls++
+                    val signed = stateCalls > 1
+                    json("""{"code":200,"data":{"signInfoList":[{"today":true,"sign":$signed}]}}""")
+                }
+                request.url.startsWith(NeteaseClient.VIP_SIGN) -> json("""{"code":200}""")
+                request.url.startsWith(NeteaseClient.YUNBEI_SIGN) ->
+                    json("""{"code":200,"data":{"sign":true,"yunbeiNum":5}}""")
+                else -> json("""{"code":200,"point":2}""")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("MUSIC_U" to "t", "__csrf" to "csrf-1"),
+            PlatformOptions(vipSign = true),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals(3L, result.rewards["vip_points"])
+        assertEquals("finish", result.tasks["vip"])
+    }
+
+    @Test
+    fun `从 Set-Cookie 的 Max-Age 读出凭据有效期`() {
+        // 掉登录之前能提前几天提醒用户，取决于能不能读到这个头
+        val fake = Fake { request ->
+            if (request.url.startsWith(NeteaseClient.YUNBEI_SIGN)) {
+                json("""{"code":200,"data":{"sign":true,"yunbeiNum":5}}""")
+            } else {
+                json(
+                    """{"code":200,"point":2}""",
+                    mapOf(
+                        "set-cookie" to listOf(
+                            "MUSIC_U=token-1; Path=/; Max-Age=1296000; HttpOnly",
+                        ),
+                    ),
+                )
+            }
+        }
+
+        val before = System.currentTimeMillis()
+        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t"), PlatformOptions()) {}
+
+        val expiresAt = result.expiresAt
+        assertTrue(expiresAt != null)
+        // 15 天后，误差留给执行耗时
+        assertTrue(expiresAt!! >= before + 1296000L * 1000)
+        assertTrue(expiresAt <= System.currentTimeMillis() + 1296000L * 1000)
+    }
+
+    @Test
+    fun `没有有效期信息时就不报有效期`() {
+        val fake = dailyFake(
+            growth = """{"code":200,"point":2}""",
+            yunbei = """{"code":200,"data":{"sign":true,"yunbeiNum":5}}""",
+        )
+
+        val result = client(fake).runDaily(mapOf("MUSIC_U" to "t"), PlatformOptions()) {}
+
+        assertNull(result.expiresAt)
     }
 }

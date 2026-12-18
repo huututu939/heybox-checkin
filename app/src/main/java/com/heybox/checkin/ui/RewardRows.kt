@@ -89,6 +89,7 @@ internal object RewardRows {
             Platform.NETEASE -> {
                 rewards["point"]?.let { out += "成长值 +$it" }
                 rewards["yunbei"]?.let { out += "云贝 +$it" }
+                rewards["vip_points"]?.let { out += "黑胶 +$it" }
             }
             Platform.MIHOYO -> {
                 rewards["signed"]?.let { out += "签到 $it 个角色" }

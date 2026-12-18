@@ -216,7 +216,7 @@ internal fun AccountDetailScreen(
         }
 
         Spacer(Modifier.height(16.dp))
-        SummaryCard(entry = entry, record = record)
+        SummaryCard(entry = entry, record = record, onRelogin = onRelogin)
 
         when (entry.platform) {
             Platform.HEYBOX -> {
@@ -250,7 +250,11 @@ internal fun AccountDetailScreen(
             Platform.NETEASE -> {
                 Spacer(Modifier.height(18.dp))
                 DetailSection("今日任务") {
-                    NeteaseTaskRows(record = record)
+                    NeteaseTaskRows(
+                        options = options,
+                        record = record,
+                        onToggle = onToggleOption,
+                    )
                 }
             }
             Platform.MIHOYO -> {
@@ -396,13 +400,54 @@ internal fun AccountDetailScreen(
 
 /** 详情页顶部那张卡：平台自己的口径，不要把小黑盒的 H 币套到别的平台。 */
 @Composable
-private fun SummaryCard(entry: AccountEntry, record: RunRecord?) {
+private fun SummaryCard(
+    entry: AccountEntry,
+    record: RunRecord?,
+    onRelogin: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .glass(24.dp)
             .padding(18.dp),
     ) {
+        // 凭据快到期：先提醒，别等签到失败才发现登录掉了
+        val daysLeft = entry.expiresAt?.let {
+            ((it - System.currentTimeMillis()) / 86_400_000L).toInt()
+        }
+        if (daysLeft != null && daysLeft <= 3) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Ink.raised)
+                    .clickable(onClick = onRelogin)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(Ink.accent),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (daysLeft > 0) "登录态 $daysLeft 天后到期" else "登录态已到期",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.ink,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    "重新登录",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.accent,
+                    fontSize = 12.sp,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+        }
         when (entry.platform) {
             Platform.HEYBOX -> {
                 Row(verticalAlignment = Alignment.Bottom) {
@@ -839,9 +884,13 @@ private fun TiebaTaskRows(
     }
 }
 
-/** 网易云：成长值和云贝是两个入口，各记一行。 */
+/** 网易云：成长值和云贝是两个入口，各记一行；下面两个是账号级的开关。 */
 @Composable
-private fun NeteaseTaskRows(record: RunRecord?) {
+private fun NeteaseTaskRows(
+    options: PlatformOptions,
+    record: RunRecord?,
+    onToggle: (String, Boolean) -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -868,6 +917,37 @@ private fun NeteaseTaskRows(record: RunRecord?) {
             },
             note = "每天领一次云贝",
             trailing = null,
+        )
+        val vipState = record?.taskStates?.get("vip")
+        DetailTaskRow(
+            label = "黑胶乐签",
+            state = when (vipState) {
+                "finish" -> "已完成"
+                "executed" -> "未完成"
+                else -> "待执行"
+            },
+            note = if (options.vipSign) "VIP 每天 3 成长值" else "默认关闭 · 每天领 3 成长值",
+            trailing = {
+                Switch(
+                    checked = options.vipSign,
+                    onCheckedChange = { onToggle("vip_sign", it) },
+                    colors = switchColors(),
+                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                )
+            },
+        )
+        DetailTaskRow(
+            label = "登录态续期",
+            state = null,
+            note = "登录过期时自动换一张，不用天天重登",
+            trailing = {
+                Switch(
+                    checked = options.autoRenew,
+                    onCheckedChange = { onToggle("auto_renew", it) },
+                    colors = switchColors(),
+                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                )
+            },
         )
     }
 }

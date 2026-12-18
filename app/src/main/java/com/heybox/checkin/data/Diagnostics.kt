@@ -52,6 +52,11 @@ object Diagnostics {
                 sb.append(if (entry.hasCredentials) "有" else "无")
                 if (entry.expired) sb.append("·已过期")
                 if (entry.paused) sb.append("·已暂停")
+                // 凭据有效期：网易云这类会话会过期，掉了登录用户只觉得「莫名其妙」
+                entry.expiresAt?.let { at ->
+                    val days = ((at - System.currentTimeMillis()) / 86_400_000L).toInt()
+                    sb.append("·" + if (days > 0) "$days 天后到期" else "已到期")
+                }
                 sb.appendLine()
             }
         }

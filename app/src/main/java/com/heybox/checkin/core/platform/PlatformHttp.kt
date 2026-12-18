@@ -67,6 +67,22 @@ internal class PlatformHttp(
         ),
     )
 
+    /** POST 表单并保留响应头：weapi 续期要从 Set-Cookie 里取新凭据。 */
+    fun postFormWithHeaders(
+        url: String,
+        form: Map<String, String>,
+        cookies: Map<String, String> = emptyMap(),
+        headers: Map<String, String> = emptyMap(),
+    ): TransportResponse = transport.executeWithHeaders(
+        PreparedRequest(
+            url = url,
+            headers = headers + cookieHeader(cookies) + mapOf(
+                "Content-Type" to "application/x-www-form-urlencoded",
+            ),
+            body = encodeForm(form),
+        ),
+    )
+
     /** JSON 提交。 */
     fun postJson(
         url: String,

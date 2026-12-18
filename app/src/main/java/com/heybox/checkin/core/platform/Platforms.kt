@@ -64,7 +64,7 @@ internal object Platforms {
                         }
                     }
                 }
-                Platform.NETEASE -> NeteaseClient(http).runDaily(cookies, onStage)
+                Platform.NETEASE -> NeteaseClient(http).runDaily(cookies, options, onStage)
                 Platform.MIHOYO -> MihoyoClient(http, MihoyoDevice.id(context))
                     .runDaily(cookies, options, onStage)
                 Platform.SKLAND -> SklandClient(http, SklandDevice.id(context))

@@ -50,6 +50,13 @@ data class PlatformRunResult(
      * 记录页据此画「余额走势」；没有余额的平台留空，画每日收益。
      */
     val balance: Long? = null,
+    /**
+     * 凭据什么时候到期（毫秒时间戳）。
+     *
+     * 只有服务端给了 `Max-Age` / `Expires` 的平台才有——网易云是其中之一。
+     * 调用方把它记下来，就能在掉登录之前提醒用户，而不是等签到失败才发现。
+     */
+    val expiresAt: Long? = null,
 ) {
     companion object {
         fun failure(

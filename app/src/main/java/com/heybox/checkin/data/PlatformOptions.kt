@@ -17,10 +17,11 @@ internal val KNOWN_GAMES = MIHOYO_GAMES + SKLAND_GAMES + KURO_GAMES
  *
  * v1 只有米游社三款、森空岛两款和「库街区 = 鸣潮」；
  * v2 加了崩坏3与战双；
- * v3 加了米游社社区打卡（酒馆），默认关。
+ * v3 加了米游社社区打卡（酒馆），默认关；
+ * v4 加了网易云的登录态续期（默认开）与黑胶乐签（默认关）。
  * 旧配置在 [migratedFor] 里按版本分段补一次，补完带当前版本，用户关掉也不会再被打开。
  */
-internal const val PLATFORM_OPTIONS_VERSION = 3
+internal const val PLATFORM_OPTIONS_VERSION = 4
 
 /**
  * 新平台的账号级选项。默认值按「保守」来：B 站分享关，贴吧最多签 30 个吧。
@@ -36,6 +37,10 @@ data class PlatformOptions(
     val games: Set<String> = KNOWN_GAMES,
     /** 米游社社区打卡（原神·酒馆）。默认关，需要额外扫码补全 stoken。 */
     val bbsSign: Boolean = false,
+    /** 网易云：登录态掉了自动续期。默认开——这是补一个丢凭据的坑。 */
+    val autoRenew: Boolean = true,
+    /** 网易云：黑胶 VIP 每日签到。默认关，收益小且要动私有接口，由用户自己开。 */
+    val vipSign: Boolean = false,
     val version: Int = PLATFORM_OPTIONS_VERSION,
 ) {
     fun toJson(): org.json.JSONObject = org.json.JSONObject().apply {
@@ -46,6 +51,8 @@ data class PlatformOptions(
         put("max_forums", maxForums)
         put("games", org.json.JSONArray(games.toList()))
         put("bbs_sign", bbsSign)
+        put("auto_renew", autoRenew)
+        put("vip_sign", vipSign)
         put("v", version)
     }
 
@@ -68,6 +75,10 @@ data class PlatformOptions(
         if (next.version < 3) {
             // 社区打卡是 v3 新增，默认关；旧配置没有这个字段
             next = next.copy(bbsSign = false)
+        }
+        if (next.version < 4) {
+            // v4 新增：续期默认开（补坑），乐签默认关（收益小、用户自己开）
+            next = next.copy(autoRenew = true, vipSign = false)
         }
         return next.copy(version = PLATFORM_OPTIONS_VERSION)
     }
@@ -102,6 +113,8 @@ data class PlatformOptions(
                     maxForums = json.optInt("max_forums", 30).coerceIn(1, 100),
                     games = games,
                     bbsSign = json.optBoolean("bbs_sign", false),
+                    autoRenew = json.optBoolean("auto_renew", true),
+                    vipSign = json.optBoolean("vip_sign", false),
                     // 旧配置没有 v 字段，按 v1 处理
                     version = json.optInt("v", 1),
                 )

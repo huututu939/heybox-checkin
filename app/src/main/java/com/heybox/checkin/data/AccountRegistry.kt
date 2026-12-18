@@ -42,6 +42,8 @@ data class AccountEntry(
     val expired: Boolean,
     val paused: Boolean,
     val hasCredentials: Boolean,
+    /** 凭据什么时候到期（毫秒时间戳）；平台不给这个头就是 null。 */
+    val expiresAt: Long? = null,
 )
 
 /**
@@ -65,7 +67,8 @@ object AccountRegistry {
                 hasCredentials = store.hasCredentials(),
             )
         }
-        val others = PlatformStore(context).accountSummaries().map { summary ->
+        val store = PlatformStore(context)
+        val others = store.accountSummaries().map { summary ->
             AccountEntry(
                 ref = summary.ref,
                 label = summary.label,
@@ -73,7 +76,8 @@ object AccountRegistry {
                 slot = summary.ref.slot,
                 expired = summary.expired,
                 paused = summary.paused,
-                hasCredentials = PlatformStore(context).hasCookies(summary.ref),
+                hasCredentials = store.hasCookies(summary.ref),
+                expiresAt = store.expiresAt(summary.ref),
             )
         }
         return heybox + others
@@ -204,6 +208,16 @@ object AccountRegistry {
     fun hasCredentials(context: Context, ref: AccountRef): Boolean = when (ref.platform) {
         Platform.HEYBOX -> SessionStore(context, ref.slot).hasCredentials()
         else -> PlatformStore(context).hasCookies(ref)
+    }
+
+    /**
+     * 凭据什么时候到期（毫秒时间戳）。
+     *
+     * 只有服务端给了 `Max-Age` / `Expires` 的平台才有；小黑盒没有这概念。
+     */
+    fun expiresAt(context: Context, ref: AccountRef): Long? = when (ref.platform) {
+        Platform.HEYBOX -> null
+        else -> PlatformStore(context).expiresAt(ref)
     }
 
     fun ranToday(context: Context, ref: AccountRef, day: Int = todayKey()): Boolean = when (ref.platform) {
