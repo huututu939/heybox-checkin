@@ -29,6 +29,14 @@
       "image": "https://gitee.com/hututu00/heybox-checkin/raw/master/docs/sponsor-qr.png"
     },
     {
+      "id": "release-2.3.7",
+      "title": "v2.3.7 已更新",
+      "body": "### 优化\n\n- 减少小黑盒签到过程中的重复请求：任务列表不再一轮查三遍，游戏推荐只拉一次，被平台判「请求太频繁」的情况会少很多\n\n### 修复\n\n- 被平台限流不再算作漏签",
+      "published_at": "2026-12-18T12:20:00+08:00",
+      "level": "important",
+      "pinned": false
+    },
+    {
       "id": "release-2.3.6",
       "title": "v2.3.6 已更新",
       "body": "### 修复\n\n- 修复森空岛每天签到后第二天就掉登录、需要重新登录的问题",

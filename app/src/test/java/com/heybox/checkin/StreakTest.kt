@@ -49,6 +49,17 @@ class StreakTest {
     }
 
     @Test
+    fun `被平台限流不算漏签`() {
+        // 真机诊断：请求打得太密被小黑盒回「请求过于频繁」，
+        // 记录写成失败后界面显示「连续漏签 1」，用户会以为账号出问题。
+        val now = at(2026, 11, 25, 14)
+        val rateLimited = RunRecord.failure(at(2026, 11, 25), "请求太频繁", FailureKind.RATE_LIMIT)
+            .withBalanceOf(done(at(2026, 11, 25)))
+        val history = listOf(rateLimited, done(at(2026, 11, 24)))
+        assertEquals(0, missStreak(history, now))
+    }
+
+    @Test
     fun `今天还没到点不算漏签`() {
         val now = at(2026, 11, 25, 7)
         val history = listOf(failed(at(2026, 11, 24)), failed(at(2026, 11, 23)))

@@ -31,6 +31,9 @@ fun missStreak(
         val record = byDay[key]
         // signed = 真签上了；!executed = 今天已被别的入口做完，也算完成
         if (record != null && (record.signed || !record.executed)) break
+        // 被平台限流（「请求太频繁」）不是用户漏签，是这一轮请求打得太密。
+        // 计进去会让用户看到「连续漏签 1」，误以为账号出了问题。
+        if (record?.errorKind == FailureKind.RATE_LIMIT.key) continue
         if (offset == 0 && record == null) continue
         streak++
     }

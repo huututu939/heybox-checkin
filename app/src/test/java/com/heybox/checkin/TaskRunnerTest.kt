@@ -60,6 +60,8 @@ class TaskRunnerTest {
         var signed = false
         var signCalls = 0
         var reportCalls = 0
+        /** 任务列表被查了几次：一轮执行里这个数字直接决定会不会被限流。 */
+        var taskListCalls = 0
         private val finishedShares = mutableSetOf<String>()
         private var shareIndex = 0
         private var reportsForShare = 0
@@ -92,7 +94,10 @@ class TaskRunnerTest {
                     ok("""{"state":"ok"$reward}""")
                 }
 
-                "/task/list_v2/" in url -> ok(tasks())
+                "/task/list_v2/" in url -> {
+                    taskListCalls++
+                    ok(tasks())
+                }
 
                 "/store/hcoin/history/" in url -> {
                     val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA).apply {
@@ -223,6 +228,18 @@ class TaskRunnerTest {
         assertEquals(0, api.signCalls)
         assertEquals(0, api.reportCalls)
         assertEquals(0L, report.expDelta)
+    }
+
+    @Test
+    fun `收尾不再重查任务列表`() {
+        // 真机诊断里一轮执行打了 3 次 task/list_v2（其中两次隔 0.4 秒连着），
+        // 小黑盒回「请求过于频繁」。收尾那次可以直接复用结算轮询拿到的快照。
+        val api = FakeApi().apply { signed = true }
+        runBlocking { runner(api).runDaily() }
+
+        // 只有开头那次 inspect 需要任务列表；三个分享的结算轮询各一次，
+        // 但这里都第一轮就 finish 了，所以合计是「开头 1 次 + 每分享 1 次」
+        assertEquals(4, api.taskListCalls)
     }
 
     @Test

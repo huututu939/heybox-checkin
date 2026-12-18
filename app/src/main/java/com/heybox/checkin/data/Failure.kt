@@ -87,7 +87,7 @@ fun classifyFailure(error: Throwable): Failure = when (error) {
         error.rateLimited -> Failure(
             FailureKind.RATE_LIMIT,
             "请求太频繁",
-            "今天先别手动重试，明天会自动继续",
+            "别反复手动点，稍后会自动再试一次",
         )
 
         else -> Failure(FailureKind.SERVER, error.message ?: "接口未成功", "稍后会自动重试")
@@ -95,7 +95,7 @@ fun classifyFailure(error: Throwable): Failure = when (error) {
 
     is HeyboxHttpException -> when {
         error.status == 401 -> Failure(FailureKind.SESSION, "登录已过期", "打开 App 重新登录")
-        error.status == 429 -> Failure(FailureKind.RATE_LIMIT, "请求太频繁", "今天先别手动重试，明天会自动继续")
+        error.status == 429 -> Failure(FailureKind.RATE_LIMIT, "请求太频繁", "别反复手动点，稍后会自动再试一次")
         error.status in 500..599 -> Failure(FailureKind.SERVER, "小黑盒服务器 ${error.status}", "上游异常，稍后会自动重试")
         error.status == 403 -> Failure(FailureKind.SERVER, "请求被拒绝", "可能被风控挡了，先停一天再试")
         else -> Failure(FailureKind.SERVER, "HTTP ${error.status}", "稍后会自动重试")

@@ -178,13 +178,21 @@ class TaskRunner(
         }
 
         onStage("verify")
-        val after = inspect()
+        // 收尾只补查签到状态，**不再重查任务列表**：上面每个分享的结算轮询
+        // 都已经把最新快照 absorb 进 current 了，再查一次只是在同一个接口上多打一发。
+        // 真机诊断里一轮执行打了 3 次 task/list_v2（隔 0.4 秒连着两次），
+        // 小黑盒会回「请求过于频繁」。
+        val afterSign = runCatching { TaskParser.signState(client.signStateResult()) }.getOrNull()
         checkpoint("最终校验")
-        absorb(after.snapshot)
-        after.sign?.let { sign ->
+        afterSign?.let { sign ->
             signReward = keepReward(signReward, sign.totalCoin)
             signExp = keepReward(signExp, sign.exp)
         }
+        val after = Inspection(
+            snapshot = current,
+            signed = afterSign?.let { TaskParser.signedToday(it, dayAnchorMs) } ?: false,
+            sign = afterSign,
+        )
         if (!after.signed || TaskParser.SHARE_IDS.any { it in enabledShares && after.snapshot.stateOf(it) != "finish" }) {
             throw IllegalStateException("最终状态未通过检查，可能跨日或任务状态已变化")
         }
@@ -304,7 +312,7 @@ class TaskRunner(
         null
     }
 
-    private fun selectShare(id: String): ShareContent {
+    private suspend fun selectShare(id: String): ShareContent {
         if (id == "1") {
             val feed = client.webResult(
                 "/bbs/app/feeds",
@@ -316,7 +324,7 @@ class TaskRunner(
             return ShareContent.Link(post.first, post.second)
         }
 
-        val games = TaskParser.games(client.webResult("/game/all_recommend/v2"))
+        val games = recommendedGames()
         if (games.isEmpty()) throw IllegalStateException("没有找到可分享的游戏")
         if (id == "19") {
             val game = games.take(10).random()
@@ -324,12 +332,30 @@ class TaskRunner(
         }
         if (id != "31") throw IllegalStateException("不支持的任务")
 
-        for (game in games.take(6).shuffled()) {
-            val comments = client.webResult(
-                "/bbs/app/link/game/comments",
-                mapOf("appid" to game.appId, "api_version" to "4", "offset" to "0", "limit" to "20"),
-            )
-            val review = TaskParser.reviews(comments).take(8).randomOrNull() ?: continue
+        // 「分享游戏」和「分享游戏评价」用的是同一份推荐列表，一次执行只拉一次。
+        // 而且这个接口的响应近九万字，反复拉本身就是在给限流递刀。
+        //
+        // 循环从 6 个候选收到 3 个，每次之间停一下：
+        // 真机诊断里正是在 link/game/comments 上被回「请求过于频繁」，
+        // 前面那个游戏没评论时会立刻接着试下一个，几个请求连成一串。
+        for (game in games.take(3).shuffled()) {
+            val comments = runCatching {
+                client.webResult(
+                    "/bbs/app/link/game/comments",
+                    mapOf("appid" to game.appId, "api_version" to "4", "offset" to "0", "limit" to "20"),
+                )
+            }.getOrElse {
+                // 撞限流就收手：继续试下一个只会更糟，这次不分享总比被拦好
+                if (it.message?.contains("频繁") == true) {
+                    throw IllegalStateException("游戏评价接口请求过于频繁，稍后再试")
+                }
+                throw it
+            }
+            val review = TaskParser.reviews(comments).take(8).randomOrNull()
+            if (review == null) {
+                pause(800L + Random.nextLong(0, 700))
+                continue
+            }
             val detail = client.webResult(
                 "/game/comment/share_data/",
                 mapOf("appid" to game.appId, "userid" to review.first),
@@ -339,6 +365,13 @@ class TaskRunner(
         }
         throw IllegalStateException("没有找到可分享的游戏评价")
     }
+
+    /** 推荐游戏列表：一次执行内只拉一次，「分享游戏」和「分享游戏评价」共用。 */
+    private var gamesCache: List<GameCandidate>? = null
+
+    private fun recommendedGames(): List<GameCandidate> =
+        gamesCache ?: TaskParser.games(client.webResult("/game/all_recommend/v2"))
+            .also { gamesCache = it }
 
     private fun experienceDelta(before: TaskSnapshot, after: TaskSnapshot): Long? {
         if (before.level == null || after.level == null) return null
