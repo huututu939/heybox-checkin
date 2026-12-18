@@ -1,6 +1,14 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -12,6 +20,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,12 +34,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
@@ -40,6 +54,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import kotlinx.coroutines.delay
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -463,6 +479,12 @@ internal fun SmallAction(text: String, color: Color, onClick: () -> Unit) {
 }
 
 /** 看板顶部的总进度：一串等宽数字 + 一条分段条。 */
+/**
+ * 看板顶部的总进度：一串等宽数字 + 一条分段条。
+ *
+ * 卡片不只是「显示当前状态」——它要让人**看见**今天是怎么一步步走完的：
+ * 数字从 0 滚到位，进度条一格一格填上，文案与按钮依次浮现。
+ */
 @Composable
 internal fun ProgressHeader(
     done: Int,
@@ -472,7 +494,17 @@ internal fun ProgressHeader(
     onAction: (() -> Unit)?,
     /** 每个账号一格的状态条：放在卡片里，和上面的数字是一件事。 */
     segments: List<AccountState> = emptyList(),
+    /** 正在执行：按钮换成转动的环，别让用户以为点了没反应。 */
+    running: Boolean = false,
 ) {
+    // 文案与按钮依次浮现
+    val textIn = remember { Animatable(0f) }
+    val buttonIn = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        textIn.animateTo(1f, tween(300, delayMillis = 240, easing = Motion.Ease))
+        buttonIn.animateTo(1f, tween(380, delayMillis = 420, easing = Motion.Ease))
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -481,12 +513,26 @@ internal fun ProgressHeader(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    "$done",
-                    style = NumberStyle,
-                    color = Ink.ink,
-                    fontSize = 34.sp,
-                )
+                // 数字变化时向上滚出、新的滚进来：不是突然换一个
+                AnimatedContent(
+                    targetState = done,
+                    transitionSpec = {
+                        val out = slideOutVertically(tween(280, easing = Motion.Ease)) { -it / 2 } +
+                            fadeOut(tween(150))
+                        val incoming = slideInVertically(tween(280, easing = Motion.Ease)) { it / 2 } +
+                            fadeIn(tween(200))
+                        incoming togetherWith out
+                    },
+                    modifier = Modifier.width(26.dp),
+                    label = "doneCount",
+                ) { value ->
+                    Text(
+                        "$value",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 34.sp,
+                    )
+                }
                 Text(
                     " / $total",
                     style = NumberSmall,
@@ -495,22 +541,39 @@ internal fun ProgressHeader(
                 )
             }
             Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .graphicsLayer {
+                        alpha = textIn.value
+                        translationY = (1f - textIn.value) * 6.dp.toPx()
+                    },
+            ) {
                 Text("已完成", style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
                 Spacer(Modifier.height(2.dp))
                 Text(nextText, style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
             }
-            if (actionLabel != null && onAction != null) {
+            if (running || (actionLabel != null && onAction != null)) {
                 Text(
-                    actionLabel,
+                    text = when {
+                        running -> "执行中"
+                        else -> actionLabel.orEmpty()
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Ink.onInk,
+                    color = if (running) Ink.accent else Ink.onInk,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 12.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Ink.ink)
-                        .clickable(onClick = onAction)
+                        .background(if (running) Ink.accent.copy(alpha = 0.12f) else Ink.ink)
+                        .graphicsLayer {
+                            alpha = buttonIn.value
+                            scaleX = 0.86f + 0.14f * buttonIn.value
+                            scaleY = 0.86f + 0.14f * buttonIn.value
+                        }
+                        .then(
+                            if (running) Modifier else Modifier.clickable { onAction?.invoke() },
+                        )
                         .padding(horizontal = 14.dp, vertical = 9.dp),
                 )
             }
@@ -518,30 +581,101 @@ internal fun ProgressHeader(
         // 分段条放进卡片里：它和上面的数字讲的是同一件事，
         // 放在卡片外面会像一条游离的装饰条
         if (segments.isNotEmpty()) {
-            SegmentedBar(segments)
+            SegmentedBar(segments, allDone = total > 0 && done >= total)
         }
     }
 }
 
-/** 看板里的分段条：每个账号一段，颜色跟着状态走。 */
+/**
+ * 看板里的分段条：每个账号一段，颜色跟着状态走。
+ *
+ * 完成的那格是「填」上去的：一格一格错开落，像事情真的一件件做完。
+ */
 @Composable
-internal fun SegmentedBar(states: List<AccountState>) {
+internal fun SegmentedBar(states: List<AccountState>, allDone: Boolean = false) {
+    // 全部完成的那一下：整条闪一下光
+    val flash = remember { Animatable(0f) }
+    LaunchedEffect(allDone) {
+        if (!allDone) return@LaunchedEffect
+        flash.snapTo(0f)
+        flash.animateTo(1f, tween(700, easing = Motion.Ease))
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        states.forEach { kind ->
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(segmentColor(kind)),
-            )
+        states.forEachIndexed { index, kind ->
+            SegmentCell(kind = kind, index = index, flash = flash)
         }
     }
+}
+
+/** 分段条里的一格：自己的填充进度与状态色。 */
+@Composable
+private fun RowScope.SegmentCell(
+    kind: AccountState,
+    index: Int,
+    flash: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+) {
+    val filled = kind == AccountState.DONE || kind == AccountState.RUNNING
+    val fill = remember { Animatable(0f) }
+    LaunchedEffect(filled) {
+        // 错开落：一格一格来，像事情真的一件件做完
+        delay(index * 70L)
+        fill.animateTo(if (filled) 1f else 0f, tween(380, easing = Motion.Ease))
+    }
+    val color = segmentColor(kind)
+    val shimmer = rememberShimmerOffset(kind == AccountState.RUNNING)
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .height(7.dp)
+            .clip(RoundedCornerShape(3.5.dp))
+            .background(Ink.line)
+            .drawBehind {
+                // 只画左边填到的那一段：写在 drawBehind 里只重绘，不重组
+                clipRect(right = size.width * fill.value) {
+                    drawRect(color)
+                    if (shimmer != null) {
+                        // 正在跑的那格有高光扫过：一眼看出在动
+                        val x = shimmer * size.width
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.9f),
+                                    Color.Transparent,
+                                ),
+                                startX = x,
+                                endX = x + size.width * 0.7f,
+                            ),
+                        )
+                    }
+                    // 全部完成时整条闪一下
+                    val f = flash.value
+                    if (f > 0f) drawRect(Color.White.copy(alpha = f * 0.55f))
+                }
+            },
+    )
+}
+
+/** 正在跑的那格的流光位置；不跑时返回 null（不闪）。 */
+@Composable
+private fun rememberShimmerOffset(active: Boolean): Float? {
+    if (!active) return null
+    val transition = rememberInfiniteTransition(label = "shimmer")
+    val x by transition.animateFloat(
+        initialValue = -1.4f,
+        targetValue = 1.4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "shimmerX",
+    )
+    return x
 }
 
 @Composable

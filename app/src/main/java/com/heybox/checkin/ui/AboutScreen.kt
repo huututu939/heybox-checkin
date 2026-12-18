@@ -175,31 +175,32 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
 
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "遇到问题") {
-            Text(
-                "常见现象先看这里，多数问题能自己解决：",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-            )
-            Spacer(Modifier.height(6.dp))
-            TextButton(
-                onClick = { showFaq = true },
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            // 全部入口压成「一行 + 一排按钮 + 一行邮箱」：
+            // 以前每个入口各占一行、中间还夹三句说明，整张卡占了半屏。
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showFaq = true }
+                    .padding(vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "常见问题 →",
+                    "常见问题",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.accent,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier.weight(1f),
                 )
+                Text("›", color = Ink.muted, fontSize = 14.sp)
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "解决不了就生成诊断包发给我：环境、自检、最近日志和 14 天记录一次打包。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-            )
-            Spacer(Modifier.height(6.dp))
-            TextButton(
-                onClick = {
+            Spacer(Modifier.height(7.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToolButton(
+                    text = if (bundling) "正在生成…" else "生成诊断包",
+                    enabled = !bundling,
+                    modifier = Modifier.weight(1f),
+                ) {
                     if (!bundling) {
                         bundling = true
                         scope.launch {
@@ -216,71 +217,42 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
                                 }
                         }
                     }
-                },
-                enabled = !bundling,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-            ) {
-                Text(
-                    if (bundling) "正在生成…" else "生成诊断包 →",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (bundling) Ink.muted else Ink.accent,
-                )
+                }
+                ToolButton(
+                    text = if (copied) "已复制" else "复制诊断信息",
+                    modifier = Modifier.weight(1f),
+                ) {
+                    copyToClipboard(context, Diagnostics.report(context))
+                    copied = true
+                    Toast.makeText(context, "诊断信息已复制", Toast.LENGTH_SHORT).show()
+                }
+                ToolButton(text = "抓取日志", modifier = Modifier.weight(1f)) { showLog = true }
             }
             Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                TextButton(
-                    onClick = {
-                        copyToClipboard(context, Diagnostics.report(context))
-                        copied = true
-                        Toast.makeText(context, "诊断信息已复制", Toast.LENGTH_SHORT).show()
-                    },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                ) {
-                    Text(
-                        if (copied) "已复制 · 再复制一次" else "复制诊断信息",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.accent,
-                    )
-                }
-                TextButton(
-                    onClick = { showLog = true },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                ) {
-                    Text(
-                        "抓取日志",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.accent,
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "或者直接发邮件告诉我：",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-            )
-            Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(
-                    onClick = { writeFeedbackEmail(context) },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                ) {
-                    Text(
-                        "写封反馈 →",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.accent,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
+                Text(
+                    "写封反馈 →",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.accent,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { writeFeedbackEmail(context) }
+                        .padding(vertical = 6.dp),
+                )
+                Spacer(Modifier.width(10.dp))
                 Text(
                     FEEDBACK_EMAIL,
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.muted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.clickable {
-                        copyToClipboard(context, FEEDBACK_EMAIL)
-                        Toast.makeText(context, "邮箱地址已复制", Toast.LENGTH_SHORT).show()
-                    },
+                    fontSize = 10.5.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            copyToClipboard(context, FEEDBACK_EMAIL)
+                            Toast.makeText(context, "邮箱地址已复制", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(vertical = 6.dp),
                 )
             }
         }
@@ -658,6 +630,29 @@ private fun LinkAction(text: String, action: () -> Unit) {
     ) {
         Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.accent)
     }
+}
+
+/** 卡片里的次要动作：浅底小按钮，一排几个时共用。 */
+@Composable
+private fun ToolButton(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = if (enabled) Ink.accent else Ink.muted,
+        fontSize = 11.5.sp,
+        maxLines = 1,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(11.dp))
+            .background(Ink.raised.copy(alpha = 0.55f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+    )
 }
 
 @Composable

@@ -128,6 +128,7 @@ internal fun DashboardTab(
                 actionLabel = actionLabel,
                 onAction = action,
                 segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
+                running = running,
             )
             Spacer(Modifier.height(14.dp))
         }
