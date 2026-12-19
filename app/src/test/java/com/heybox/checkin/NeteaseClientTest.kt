@@ -11,6 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import com.heybox.checkin.data.PlatformOptions
 import org.junit.Test
+import java.io.IOException
 
 /** 网易云：扫码状态机、从 Set-Cookie 取凭据、签到结果映射。 */
 class NeteaseClientTest {
@@ -266,54 +267,231 @@ class NeteaseClientTest {
         assertTrue(fake.requests.none { it.url.startsWith(NeteaseClient.RENEW) })
     }
 
-    @Test
-    fun `不是会员就不签黑胶乐签`() {
-        val fake = Fake { request ->
+    private val vipCookies = mapOf("MUSIC_U" to "t", "__csrf" to "csrf-1")
+
+    /** 会员状态：在 data.userLevel 下面，不在 data 下面。 */
+    private fun vipBasic(
+        growthPoint: Long = 11379L,
+        vipType: Int = 100,
+        latestVipStatus: Int = 1,
+        maxLevel: Boolean = false,
+    ) = """{"code":200,"message":"success","data":{"userLevel":{"userId":"1","level":5,
+        |"growthPoint":$growthPoint,"levelName":"黑胶·伍","vipType":$vipType,"latestVipType":100,
+        |"latestVipStatus":$latestVipStatus,"normal":true,"maxLevel":$maxLevel
+        |},"levelCard":{}}}""".trimMargin()
+
+    /**
+     * 乐签卡片：signInfoList 里 today 那一项的 sign 就是今天签没签。
+     * [markToday] 关掉就是未登录时见过的那种卡片：不标 today，只有日期文字。
+     */
+    private fun vipCard(signed: Boolean, markToday: Boolean = true): String {
+        val day = java.time.LocalDate.now().dayOfMonth
+        return """{"code":200,"data":{"text":"12月黑胶乐签","subText":"再打卡4天得3天高清臻音","redPrize":false,
+            |"redDay":true,"btnText":"查看乐签","bgTexture":"","signInfoList":[
+            |{"dayText":"17日","sign":true,"songCoverUrl":null,"signTime":1797500000000,"today":false},
+            |{"dayText":"${day}日","sign":$signed,"songCoverUrl":null,"signTime":0,"today":$markToday}]},"message":""}
+        """.trimMargin().trim()
+    }
+
+    /**
+     * 黑胶乐签的假服务端。
+     *
+     * 几条接口的返回形状照真机日志和开源实现的抓包整理，ID 都是假的——
+     * 上一版假数据把会员状态少包了一层，测试全绿、真机上永远不跑。
+     * [basic] 和 [state] 按第几次调用来给，其余固定。
+     */
+    private fun vipFake(
+        growth: String = """{"code":200,"point":2}""",
+        yunbei: String = """{"code":200,"data":{"sign":true,"yunbeiNum":5}}""",
+        basic: (call: Int) -> String = { vipBasic() },
+        state: (call: Int) -> String = { vipCard(signed = it > 1) },
+        sign: () -> String = { """{"code":200,"data":true,"message":""}""" },
+        detail: () -> String = { """{"code":200,"data":{"monthCheckInTotalDay":3},"message":""}""" },
+        claim: () -> String = { """{"code":200,"data":{"result":true},"message":""}""" },
+    ): Fake {
+        var basicCalls = 0
+        var stateCalls = 0
+        return Fake { request ->
+            val path = request.url.substringAfter("/weapi/", "")
             when {
-                request.url.startsWith(NeteaseClient.VIP_BASIC) ->
-                    json("""{"code":200,"data":{"vipType":0,"latestVipStatus":0}}""")
-                else -> json("""{"code":200,"point":2}""")
+                path == NeteaseClient.VIP_BASIC -> json(basic(++basicCalls))
+                path == NeteaseClient.VIP_SIGN_STATE -> json(state(++stateCalls))
+                path == NeteaseClient.VIP_SIGN -> json(sign())
+                path == NeteaseClient.VIP_CHECKIN_DETAIL -> json(detail())
+                path == NeteaseClient.VIP_REWARD_ALL -> json(claim())
+                request.url.startsWith(NeteaseClient.YUNBEI_SIGN) -> json(yunbei)
+                else -> json(growth)
             }
         }
+    }
 
-        val result = client(fake).runDaily(
-            mapOf("MUSIC_U" to "t", "__csrf" to "csrf-1"),
-            PlatformOptions(vipSign = true),
-        ) {}
+    /** 这次执行打过的 weapi 路径，按先后。 */
+    private fun weapiCalls(fake: Fake): List<String> =
+        fake.requests.map { it.url.substringAfter("/weapi/", "") }.filter { it.isNotEmpty() }
 
-        assertTrue(result.success)
-        assertNull(result.rewards["vip_points"])
-        assertTrue(fake.requests.none { it.url.startsWith(NeteaseClient.VIP_SIGN) })
+    @Test
+    fun `当日详情带今天的时间、类型 1 和 csrf`() {
+        // 请求体是加密的，没法从发出去的请求里读回来，只能验拼出来的这一份
+        assertEquals(
+            """{"signDayTime":"1797500000000","type":"1","csrf_token":"a\"b"}""",
+            NeteaseClient.checkinDetailPayload(1797500000000L, """a"b"""),
+        )
     }
 
     @Test
-    fun `会员签到黑胶乐签记 3 点成长值`() {
-        // 第一次查状态是「还没签」，签完再查才是「签过了」
-        var stateCalls = 0
-        val fake = Fake { request ->
-            when {
-                request.url.startsWith(NeteaseClient.VIP_BASIC) ->
-                    json("""{"code":200,"data":{"vipType":1,"latestVipStatus":1}}""")
-                request.url.startsWith(NeteaseClient.VIP_SIGN_STATE) -> {
-                    stateCalls++
-                    val signed = stateCalls > 1
-                    json("""{"code":200,"data":{"signInfoList":[{"today":true,"sign":$signed}]}}""")
-                }
-                request.url.startsWith(NeteaseClient.VIP_SIGN) -> json("""{"code":200}""")
-                request.url.startsWith(NeteaseClient.YUNBEI_SIGN) ->
-                    json("""{"code":200,"data":{"sign":true,"yunbeiNum":5}}""")
-                else -> json("""{"code":200,"point":2}""")
-            }
-        }
+    fun `不是会员就不签黑胶乐签`() {
+        // 会员状态在 data.userLevel 下面：读对了层级才知道不是会员，后面一步都不发
+        val fake = vipFake(basic = { vipBasic(vipType = -2, latestVipStatus = 0) })
 
-        val result = client(fake).runDaily(
-            mapOf("MUSIC_U" to "t", "__csrf" to "csrf-1"),
-            PlatformOptions(vipSign = true),
-        ) {}
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertTrue(result.success)
+        assertEquals("waiting", result.tasks["vip"])
+        assertNull(result.rewards["vip_points"])
+        assertEquals("成长值 +2 · 云贝 +5", result.summary)
+        assertEquals(listOf(NeteaseClient.VIP_BASIC), weapiCalls(fake))
+    }
+
+    @Test
+    fun `会员第一次签走完整流程并记下到账的成长值`() {
+        var basicCalls = 0
+        val fake = vipFake(
+            // 领取之后再查一次会员状态：成长值多了 3
+            basic = { vipBasic(growthPoint = if (++basicCalls == 1) 11379L else 11382L) },
+        )
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
 
         assertTrue(result.success)
         assertEquals(3L, result.rewards["vip_points"])
         assertEquals("finish", result.tasks["vip"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶 +3", result.summary)
+        assertEquals(
+            listOf(
+                NeteaseClient.VIP_BASIC,
+                NeteaseClient.VIP_SIGN_STATE,
+                NeteaseClient.VIP_SIGN,
+                NeteaseClient.VIP_CHECKIN_DETAIL,
+                NeteaseClient.VIP_SIGN_STATE,
+                NeteaseClient.VIP_REWARD_ALL,
+                NeteaseClient.VIP_BASIC,
+            ),
+            weapiCalls(fake),
+        )
+        // 每一步都是加密表单，也都带着凭据
+        fake.requests.filter { "/weapi/" in it.url }.forEach { request ->
+            assertTrue(request.body.orEmpty().contains("params="))
+            assertTrue(request.headers["Cookie"].orEmpty().contains("MUSIC_U=t"))
+        }
+    }
+
+    @Test
+    fun `今天已经签过乐签就不再签也不再领`() {
+        val fake = vipFake(
+            growth = """{"code":-2,"msg":"重复签到"}""",
+            yunbei = """{"code":200,"data":{"sign":false}}""",
+            state = { vipCard(signed = true) },
+        )
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertTrue(result.success)
+        assertEquals("finish", result.tasks["vip"])
+        assertNull(result.rewards["vip_points"])
+        assertEquals("今天已签 · 云贝已领 · 黑胶今日已签", result.summary)
+        assertEquals(listOf(NeteaseClient.VIP_BASIC, NeteaseClient.VIP_SIGN_STATE), weapiCalls(fake))
+    }
+
+    @Test
+    fun `签到接口说成了但回查没签上就不算成功`() {
+        // 光看签到接口的返回不可靠：它回了 data=true，状态卡片却还是没签
+        val fake = vipFake(state = { vipCard(signed = false) })
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertTrue(result.success)
+        assertEquals("executed", result.tasks["vip"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶签到失败", result.summary)
+        assertNull(result.rewards["vip_points"])
+        // 没签上就不去领
+        assertTrue(fake.requests.none { it.url.contains(NeteaseClient.VIP_REWARD_ALL) })
+    }
+
+    @Test
+    fun `签到接口回今日已乐签且状态确认签过就算已完成`() {
+        // 预查被服务端缓存坑了，回查才是真的
+        val fake = vipFake(sign = { """{"code":200,"data":false,"message":"今日已乐签"}""" })
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertTrue(result.success)
+        assertEquals("finish", result.tasks["vip"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶今日已签", result.summary)
+        // 不是这次签的：不拉详情，也不领
+        assertTrue(fake.requests.none { it.url.contains(NeteaseClient.VIP_CHECKIN_DETAIL) })
+        assertTrue(fake.requests.none { it.url.contains(NeteaseClient.VIP_REWARD_ALL) })
+    }
+
+    @Test
+    fun `领取成长值失败不影响乐签结果`() {
+        val fake = vipFake(claim = { throw IOException("boom") })
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertTrue(result.success)
+        assertEquals("finish", result.tasks["vip"])
+        assertNull(result.rewards["vip_points"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶乐签已签", result.summary)
+    }
+
+    @Test
+    fun `一键领取连别的任务一起领了就按实际到账记`() {
+        var basicCalls = 0
+        val fake = vipFake(
+            basic = { vipBasic(growthPoint = if (++basicCalls == 1) 11379L else 11392L) },
+        )
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertEquals(13L, result.rewards["vip_points"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶 +13", result.summary)
+    }
+
+    @Test
+    fun `满级会员只签不领`() {
+        val fake = vipFake(basic = { vipBasic(maxLevel = true) })
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertEquals("finish", result.tasks["vip"])
+        assertNull(result.rewards["vip_points"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶乐签已签", result.summary)
+        assertTrue(fake.requests.none { it.url.contains(NeteaseClient.VIP_REWARD_ALL) })
+    }
+
+    @Test
+    fun `卡片没标 today 时按日期文字认今天`() {
+        // 未登录时的卡片就是这样：一项都不标 today，只有「19日」这种日期文字
+        val fake = vipFake(state = { vipCard(signed = true, markToday = false) })
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertEquals("finish", result.tasks["vip"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶今日已签", result.summary)
+        assertEquals(listOf(NeteaseClient.VIP_BASIC, NeteaseClient.VIP_SIGN_STATE), weapiCalls(fake))
+    }
+
+    @Test
+    fun `卡片里认不出今天就不当成已签`() {
+        // 查不到状态不能当「签过了」：那会从此一天都不再签
+        val fake = vipFake(state = { """{"code":200,"data":{"signInfoList":[]},"message":""}""" })
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertTrue(fake.requests.any { it.url.contains(NeteaseClient.VIP_SIGN) })
+        // 回查也认不出来：只能记成「签了没确认」，不能记成功
+        assertEquals("executed", result.tasks["vip"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶签到失败", result.summary)
     }
 
     @Test

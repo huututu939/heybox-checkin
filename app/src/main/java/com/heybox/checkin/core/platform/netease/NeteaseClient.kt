@@ -21,10 +21,11 @@ internal data class NeteaseUser(val id: String, val nickname: String?)
  *
  * 登录走扫码或官方网页手机号；扫码被风控拦（8821）时只能换手机号。
  *
- * 每日签到有两笔：
+ * 每日签到有三笔：
  * 1. 网页端 `GET /api/point/dailyTask?type=1` → +2 成长值（安卓端 type=0 已被停用）；
- * 2. 云贝中心 `POST /api/pointmall/user/sign` → 当天云贝（`data.yunbeiNum`）。
- * 两个入口互不影响，云贝失败也不让成长值的成功作废。
+ * 2. 云贝中心 `POST /api/pointmall/user/sign` → 当天云贝（`data.yunbeiNum`）；
+ * 3. 黑胶乐签 → 黑胶成长值，开了开关且是会员才做，见 [signVipDaily]。
+ * 三笔互不影响，云贝或乐签失败也不让成长值的成功作废。
  */
 internal class NeteaseClient(private val http: PlatformHttp) {
 
@@ -40,14 +41,23 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         /** 续期登录态：拿现有会话换一张新的 `MUSIC_U`。 */
         const val RENEW = "https://music.163.com/weapi/login/token/refresh"
 
-        /** 黑胶成长值：先问是不是会员，再签乐签，最后回查状态确认。 */
-        const val VIP_BASIC = "https://music.163.com/weapi/vipnewcenter/app/level/growhpoint/basic"
-        const val VIP_SIGN = "https://music.163.com/weapi/vip-center-bff/task/sign"
-        const val VIP_SIGN_STATE =
-            "https://music.163.com/weapi/vipnewcenter/app/minidesk/music/sign/pc"
+        /**
+         * 黑胶乐签的几条 weapi 路径，都挂在主站 `music.163.com` 上：
+         * 会员状态与成长值、签到、签完拉当日详情、乐签卡片、一键领成长值。
+         */
+        const val VIP_BASIC = "vipnewcenter/app/level/growhpoint/basic"
+        const val VIP_SIGN = "vip-center-bff/task/sign"
+        const val VIP_CHECKIN_DETAIL = "vipnewcenter/app/level/user/checkin/history/detail"
+        const val VIP_SIGN_STATE = "vipnewcenter/app/minidesk/music/sign/pc"
+        const val VIP_REWARD_ALL = "vipnewcenter/app/level/task/reward/getall"
 
-        /** 黑胶乐签每天给的成长值。 */
-        private const val VIP_SIGN_POINTS = 3L
+        /** 签完拉当日详情的请求体：带今天的时间、问类型 1。 */
+        internal fun checkinDetailPayload(now: Long, csrf: String): String =
+            """{"signDayTime":"$now","type":"1","csrf_token":"${escapeJson(csrf)}"}"""
+
+        /** JSON 字符串里的转义：只处理引号和反斜杠。 */
+        private fun escapeJson(value: String): String =
+            value.replace("\\", "\\\\").replace("\"", "\\\"")
 
         /** 二维码内容是网页登录页，接口也按浏览器身份返回。 */
         private const val UA =
@@ -223,7 +233,7 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         val yunbei = signYunbei(fresh)
 
         // 黑胶乐签：另一套成长值体系，只有开了开关且确实是会员才做
-        val vip = if (options.vipSign) signVipDaily(fresh) else VipResult()
+        val vip = if (options.vipSign) signVipDaily(fresh, onStage) else VipResult()
 
         val growthPart = if (growthAlready) "今天已签" else "成长值 +$point"
         val yunbeiPart = when {
@@ -234,6 +244,8 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         val vipPart = when {
             vip.amount > 0 -> "黑胶 +${vip.amount}"
             vip.failed != null -> "黑胶签到失败"
+            // 签上了但没记到成长值也要说一声：不然看不出这一步到底跑没跑
+            vip.taskState == "finish" -> if (vip.already) "黑胶今日已签" else "黑胶乐签已签"
             else -> ""
         }
         return PlatformRunResult(
@@ -270,7 +282,7 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         return try {
             val response = http.postFormWithHeaders(
                 "$RENEW?csrf_token=${encode(csrf)}",
-                WeApi.encrypt("""{"csrf_token":"${escape(csrf)}"}"""),
+                WeApi.encrypt("""{"csrf_token":"${escapeJson(csrf)}"}"""),
                 cookies,
                 HEADERS,
             )
@@ -309,65 +321,122 @@ internal class NeteaseClient(private val http: PlatformHttp) {
     /**
      * 黑胶乐签：VIP 的每日签到，单独一套成长值体系。
      *
-     * 只做这一项：听歌、红心、分享那些要伪造行为，风控代价大，
-     * 而每月成长值上限也就 300。
+     * 照桌面端的流程走，一共四步，少一步都不算签上：
+     * 1. 问是不是会员——状态在 `data.userLevel` 下面，不在 `data` 下面；
+     * 2. 查今天签没签，签过的不再动；
+     * 3. 签到（`data == true` 才是签上了，光 `code == 200` 不算），签完拉一次当日详情——
+     *    桌面端签完就是这么做的，缺了这一步乐签不生效；
+     * 4. 回查第 2 步确认，再一键领成长值——乐签的成长值不是签完自动到账的。
+     *
+     * 只做乐签这一项：听歌、红心、分享那些要伪造行为，风控代价大。
+     * 一键领取领的是账号里已经完成的任务，不替用户做任务。
      */
-    private fun signVipDaily(cookies: Map<String, String>): VipResult {
+    private fun signVipDaily(cookies: Map<String, String>, onStage: (String) -> Unit): VipResult {
         val csrf = cookies["__csrf"].orEmpty()
         if (csrf.isBlank()) return VipResult(failed = "缺少 csrf")
+        val authed = """{"csrf_token":"${escapeJson(csrf)}"}"""
 
         // 不是会员就跳过：连签都不用签
-        val basic = weapiPost(VIP_BASIC, """{"csrf_token":"${escape(csrf)}"}""", cookies)
-            ?: return VipResult(failed = "接口异常")
-        val data = basic.optJSONObject("data")
-        val isVip = (data?.optInt("vipType", 0) ?: 0) > 0 && (data?.optInt("latestVipStatus", 0) ?: 0) == 1
+        val basic = weapiPost(VIP_BASIC, authed, cookies) ?: return VipResult(failed = "接口异常")
+        val level = basic.optJSONObject("data")?.optJSONObject("userLevel")
+        if (basic.optInt("code") != 200 || level == null) {
+            return VipResult(failed = apiMessage(basic, "会员状态查询失败"))
+        }
+        val isVip = level.optInt("latestVipStatus", 0) == 1 &&
+            (level.optInt("vipType", 0) > 0 || level.optInt("latestVipType", 0) > 0)
         if (!isVip) return VipResult(taskState = "waiting")
 
-        // 今天是不是已经签过了：签过的不要再领
-        val before = vipSignedToday(cookies, csrf)
-        if (before == true) return VipResult(taskState = "finish")
-
-        weapiPost(VIP_SIGN, """{"csrf_token":"${escape(csrf)}"}""", cookies)
-            ?: return VipResult(failed = "签到失败")
-
-        // 单看 code=200 不算数（匿名也返 200），得回查状态
-        val after = vipSignedToday(cookies, csrf)
-        return if (after == true) {
-            VipResult(amount = VIP_SIGN_POINTS, taskState = "finish")
-        } else {
-            VipResult(failed = "签到未确认", taskState = "executed")
+        // 今天是不是已经签过了：签过的不再签，也不再领（官方端签完自己会领）
+        if (vipSignedToday(cookies, csrf) == true) {
+            return VipResult(taskState = "finish", already = true)
         }
+
+        onStage("正在签黑胶乐签…")
+        val sign = weapiPost(VIP_SIGN, authed, cookies)
+            ?: return VipResult(failed = "接口异常", taskState = "executed")
+        if (sign.optInt("code") != 200) {
+            return VipResult(failed = apiMessage(sign, "签到失败"), taskState = "executed")
+        }
+        val accepted = sign.optBoolean("data")
+        if (accepted) {
+            weapiPost(VIP_CHECKIN_DETAIL, checkinDetailPayload(System.currentTimeMillis(), csrf), cookies)
+        }
+
+        // 回查状态才算数：单看签到接口的返回不可靠
+        if (vipSignedToday(cookies, csrf) != true) {
+            return VipResult(
+                failed = if (accepted) "签到未确认" else apiMessage(sign, "签到未完成"),
+                taskState = "executed",
+            )
+        }
+
+        // 成长值要另外领。满级没得领；服务端说今天早签过的也不领（官方端签完自己会领）
+        val points = if (accepted && !level.optBoolean("maxLevel")) {
+            claimVipPoints(cookies, authed, level.optLong("growthPoint", 0L))
+        } else {
+            0L
+        }
+        return VipResult(amount = points, taskState = "finish", already = !accepted)
     }
 
-    /** 今天是否已经签过；查不到返回 null。 */
+    /**
+     * 一键领成长值，返回这一趟实际到账多少。
+     *
+     * 领取接口只回成功与否，给几分得自己量：领之前和领之后的成长值相减。
+     * 账号里其它已完成的任务会一起领掉，所以可能比乐签本身给的多——那也是用户自己挣的。
+     * 领取失败不影响乐签的结果，只是这一趟不记成长值。
+     */
+    private fun claimVipPoints(cookies: Map<String, String>, payload: String, before: Long): Long {
+        val claim = weapiPost(VIP_REWARD_ALL, payload, cookies) ?: return 0L
+        if (claim.optInt("code") != 200 || claim.optJSONObject("data")?.optBoolean("result") != true) {
+            return 0L
+        }
+        val after = weapiPost(VIP_BASIC, payload, cookies)
+            ?.optJSONObject("data")?.optJSONObject("userLevel")?.optLong("growthPoint", before)
+            ?: before
+        return (after - before).coerceAtLeast(0L)
+    }
+
+    /** 今天是否已经签过乐签；查不到返回 null。 */
     private fun vipSignedToday(cookies: Map<String, String>, csrf: String): Boolean? {
-        val detail = weapiPost(
-            VIP_SIGN_STATE,
-            """{"type":1,"csrf_token":"${escape(csrf)}"}""",
-            cookies,
-        ) ?: return null
-        val list = detail.optJSONObject("data")?.optJSONArray("signInfoList") ?: return null
+        val card = weapiPost(VIP_SIGN_STATE, """{"type":"1","csrf_token":"${escapeJson(csrf)}"}""", cookies)
+            ?: return null
+        if (card.optInt("code") != 200) return null
+        val list = card.optJSONObject("data")?.optJSONArray("signInfoList") ?: return null
+        val today = java.util.Calendar.getInstance().get(java.util.Calendar.DAY_OF_MONTH)
+        var byDate: Boolean? = null
         for (i in 0 until list.length()) {
             val item = list.optJSONObject(i) ?: continue
-            if (item.optBoolean("today") && item.optBoolean("sign")) return true
+            if (item.optBoolean("today")) return item.optBoolean("sign")
+            // 卡片不一定给今天那一项标 today（未登录时就不标），再按日期文字认一遍
+            if (item.optString("dayText") == "${today}日") byDate = item.optBoolean("sign")
         }
-        return false
+        return byDate
     }
 
     /** 走 weapi 加密发一个请求；返回解析好的 JSON，失败返回 null。 */
-    private fun weapiPost(
-        url: String,
-        payload: String,
-        cookies: Map<String, String>,
-    ): JSONObject? = runCatching {
-        val text = http.postForm(url, WeApi.encrypt(payload), cookies, HEADERS)
-        JSONObject(text)
-    }.getOrNull()
+    private fun weapiPost(path: String, payload: String, cookies: Map<String, String>): JSONObject? =
+        runCatching {
+            val text = http.postForm(
+                "https://music.163.com/weapi/$path",
+                WeApi.encrypt(payload),
+                cookies,
+                HEADERS,
+            )
+            JSONObject(text)
+        }.getOrNull()
+
+    /** 接口没按预期返回时的一句话：优先用服务端给的说明。 */
+    private fun apiMessage(json: JSONObject, fallback: String): String =
+        json.optString("message").ifBlank { json.optString("msg") }.ifBlank { fallback }
 
     /** 黑胶乐签的结果。 */
     private data class VipResult(
         val amount: Long = 0L,
         val failed: String? = null,
+        /** 这次没签：今天早就签过了。 */
+        val already: Boolean = false,
+        /** waiting 没轮到（不是会员）；executed 签了但没确认；finish 签上了。 */
         val taskState: String = "waiting",
     )
 
@@ -504,10 +573,6 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         "EEE MMM dd HH:mm:ss yyyy",
         "yyyy-MM-dd'T'HH:mm:ss'Z'",
     )
-
-    /** JSON 字符串里的转义：只处理引号和反斜杠。 */
-    private fun escape(value: String): String =
-        value.replace("\\", "\\\\").replace("\"", "\\\"")
 
     private fun encode(value: String): String =
         URLEncoder.encode(value, "UTF-8")
