@@ -30,8 +30,12 @@ object Scheduler {
     /** 新版闹钟带的是「平台:槽位」；旧闹钟只有 slot，落到小黑盒槽位 0。 */
     const val EXTRA_ACCOUNT = "account"
 
+    /** 汇总推送的兜底时刻到了：把攒着的结果发出去。 */
+    const val ACTION_DIGEST = "com.heybox.checkin.DIGEST_PUSH"
+
     private const val REQUEST_CODE = 1000
     private const val REQUEST_CODE_DEADLINE = 2000
+    private const val REQUEST_CODE_DIGEST = 3000
     private const val DAY_MS = 24L * 3600 * 1000
 
     /** 窗口结束后再等 10 分钟：给当天最后一个随机点留出执行时间，再判定为漏签。 */
@@ -214,6 +218,34 @@ object Scheduler {
         graceMs: Long = LATE_GRACE_MS,
     ): Long = todayWindowEnd(now, startHour, endHour) + graceMs
 
+    /**
+     * 汇总推送最晚什么时候发：今天的窗口结束 + 迟到容差，和补签的上界是同一个时刻。
+     *
+     * 到这儿还没跑完的账号不再等——再等就拖到深夜了——汇总里给它们各标一句「今天还没执行」。
+     */
+    fun digestDeadline(context: Context, now: Long = System.currentTimeMillis()): Long {
+        val store = SessionStore(context)
+        return lateDeadlineMillis(now, store.windowStart(), store.windowEnd())
+    }
+
+    /** 把汇总推送的兜底闹钟落到某个时刻；排不上返回 false。 */
+    fun armDigest(context: Context, atMillis: Long): Boolean =
+        scheduleAt(context, atMillis, digestPendingIntent(context))
+
+    fun cancelDigest(context: Context) {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pending = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_DIGEST,
+            Intent(context, CheckInReceiver::class.java).setAction(ACTION_DIGEST),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (pending != null) {
+            manager.cancel(pending)
+            pending.cancel()
+        }
+    }
+
     fun schedule(
         context: Context,
         atMillis: Long,
@@ -363,6 +395,14 @@ object Scheduler {
             .setAction(ACTION_DEADLINE)
             .putExtra(EXTRA_ACCOUNT, ref.id)
             .putExtra(EXTRA_SLOT, ref.slot),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** 汇总推送的兜底闹钟：全局只有一个，不带账号。 */
+    private fun digestPendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        REQUEST_CODE_DIGEST,
+        Intent(context, CheckInReceiver::class.java).setAction(ACTION_DIGEST),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 }

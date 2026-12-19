@@ -156,6 +156,11 @@ object Watchdog {
                 Decision.NONE -> Unit
             }
         }
+        // 汇总推送的兜底闹钟也可能被清掉：过了点还没发出去的，改排到一分钟后由闹钟拉起
+        val store = SessionStore(context)
+        if (store.pushDigest() && store.pushInbox().isNotEmpty() && now >= Scheduler.digestDeadline(context, now)) {
+            Scheduler.armDigest(context, now + 60_000L)
+        }
     }
 
     /** 看门狗该做什么：正常补签 / 当晚补签 / 什么都不做。 */

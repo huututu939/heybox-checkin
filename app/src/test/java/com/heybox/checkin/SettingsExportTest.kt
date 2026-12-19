@@ -70,6 +70,7 @@ class SettingsExportTest {
             appearance = "auto",
             successNotify = false,
             nightQuiet = true,
+            pushDigest = true,
         )
         assertEquals(config, SettingsExport.decode(SettingsExport.encode(config)))
     }
@@ -79,6 +80,7 @@ class SettingsExportTest {
         val config = SettingsExport.decode("盒签配置 v1\ndaily=on")!!
         assertTrue(config.successNotify)
         assertTrue(!config.nightQuiet)
+        assertTrue(!config.pushDigest)
     }
 
     @Test

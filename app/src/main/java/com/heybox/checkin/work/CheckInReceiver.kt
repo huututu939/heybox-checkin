@@ -10,6 +10,12 @@ import com.heybox.checkin.data.AppLog
 class CheckInReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
+        // 汇总推送的兜底时刻：把攒着的结果发出去（由精确闹钟触发，允许拉起前台服务）
+        if (intent.action == Scheduler.ACTION_DIGEST) {
+            CheckInService.startDigest(context)
+            return
+        }
+
         // 旧版排下的闹钟没有账号 extra：缺省落到小黑盒槽位 0（升级前唯一的账号），
         // 不能落到「当前账号」——用户升级后可能已经切到第二个号
         val ref = AccountRef.parse(intent.getStringExtra(Scheduler.EXTRA_ACCOUNT))

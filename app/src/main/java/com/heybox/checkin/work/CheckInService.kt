@@ -21,11 +21,14 @@ import com.heybox.checkin.core.platform.Platforms
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.AppLog
+import com.heybox.checkin.data.DigestAccount
 import com.heybox.checkin.data.Failure
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.HistoryBackup
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformStore
+import com.heybox.checkin.data.PushDigest
+import com.heybox.checkin.data.PushEntry
 import com.heybox.checkin.data.PushMessage
 import com.heybox.checkin.data.PushWebhooks
 import com.heybox.checkin.data.RunRecord
@@ -69,6 +72,25 @@ class CheckInService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 汇总推送的兜底时刻到了：不跑账号，把攒着的结果推出去就停
+        if (intent?.action == Scheduler.ACTION_DIGEST) {
+            // 有账号正在跑：它的收尾会接着判断发不发，这里别抢，也别把进度提示刷掉
+            val busy = job?.isActive == true
+            val stage = if (busy) RunState.stage.value.ifEmpty { "准备中…" } else "正在发汇总…"
+            startForeground(SERVICE_ID, Notifications.serviceNotification(this, null, stage))
+            if (busy) return START_NOT_STICKY
+            job = scope.launch {
+                try {
+                    flushDigest()
+                    // 发汇总的这几秒里可能有账号到点被排进了等待队列，顺手接着跑完
+                    drainQueue()
+                } finally {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+            return START_NOT_STICKY
+        }
         val ref = readRef(intent)
         val accountLabel = accountLabel(ref)
         // 同一实例重复收到 start 时，不要用「准备中」覆盖正在跑的那次进度。
@@ -652,7 +674,11 @@ class CheckInService : Service() {
         }
         // 推送放最后：闹钟、小组件、备份都已经落定，墙外网络卡满 10 秒也拖不到它们。
         // 服务不在这里停：队列里可能还有别的账号要跑，停服务会把接续循环一起取消。
-        pushAll(resultMessage(success, text, failure?.hint, streak, label))
+        if (SessionStore(this).pushDigest()) {
+            holdForDigest(PushEntry(ref.id, System.currentTimeMillis(), label, success, text, failure?.hint, streak))
+        } else {
+            pushAll(resultMessage(success, text, failure?.hint, streak, label))
+        }
     }
 
     /** 当天重试预算；小黑盒用自己那份，新平台借同一套逻辑。 */
@@ -722,7 +748,83 @@ class CheckInService : Service() {
                         )
                     }
                 }
-            }.awaitAll()
+                }.awaitAll()
+        }
+    }
+
+    /**
+     * 开了汇总推送：这条结果先攒着，等当天该跑的账号都出了结果再合成一条推。
+     *
+     * 「还有人没出结果」看两件事：今天还有排定没到点的（主闹钟、重试、补跑），
+     * 或者该跑的账号到现在还没有结果。有人等就挂一个兜底闹钟——闹钟被系统清掉、
+     * 账号一直卡住时，不能让攒着的汇总永远发不出去。
+     * 兜底闹钟排不上（没有精确闹钟权限）就不等了，立刻发。
+     */
+    private suspend fun holdForDigest(entry: PushEntry) {
+        val store = SessionStore(this)
+        store.setPushInbox(PushDigest.merge(store.pushInbox(), entry))
+        val now = System.currentTimeMillis()
+        val deadline = Scheduler.digestDeadline(this, now)
+        val waiting = PushDigest.waiting(
+            digestAccounts(now, settled = store.pushInbox().map { it.id }.toSet()),
+        )
+        if (!PushDigest.shouldFlush(waiting, now, deadline) && Scheduler.armDigest(this, deadline)) {
+            AppLog.info(this, "push", "汇总推送：还有 ${waiting.size} 个账号没出结果，先攒着")
+            return
+        }
+        flushDigest()
+    }
+
+    /**
+     * 把攒着的结果推出去：只有一条时沿用单个账号的消息，多条时合成汇总。
+     *
+     * 先清空再发：渠道失败不重发（回执会记下失败），不然同一条结果会推两遍。
+     * 过了兜底时刻还没出结果的账号，在汇总里各占一行「今天还没执行」。
+     */
+    private suspend fun flushDigest() {
+        Scheduler.cancelDigest(this)
+        val store = SessionStore(this)
+        // 账号在执行途中被删掉的，它的结果也不再推
+        val known = AccountRegistry.all(this).map { it.ref.id }.toSet()
+        val entries = store.pushInbox().filter { it.id in known }
+        store.setPushInbox(emptyList())
+        if (entries.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val message = if (entries.size == 1) {
+            val only = entries.first()
+            resultMessage(only.success, only.text, only.hint, only.streak, only.label, only.at)
+        } else {
+            val taken = entries.map { it.id }.toSet()
+            PushDigest.message(
+                entries,
+                PushDigest.waiting(digestAccounts(now, settled = taken)).filter { it.id !in taken },
+                now,
+            )
+        }
+        AppLog.info(this, "push", "汇总推送 ${entries.size} 条：${message.title}")
+        pushAll(message)
+    }
+
+    /**
+     * 汇总推送判断「今天还该不该等」用的账号状态。
+     *
+     * @param settled 已经出了结果、正攒在汇总里的账号。有的收尾不落记录（比如「还没登录」
+     *   那条提前返回），只看记录会把它们当成还没跑，汇总就会干等到兜底时刻。
+     */
+    private fun digestAccounts(now: Long, settled: Set<String> = emptySet()): List<DigestAccount> {
+        // 自动签到关着就没有「等大家跑完」这回事：每个结果照旧立刻发
+        if (!SessionStore(this).scheduledEnabled()) return emptyList()
+        return AccountRegistry.all(this).map { entry ->
+            val next = AccountRegistry.nextTrigger(this, entry.ref)
+            DigestAccount(
+                id = entry.ref.id,
+                label = entry.label,
+                expected = !entry.paused && entry.hasCredentials && !entry.expired,
+                hasResult = entry.ref.id in settled ||
+                    AccountRegistry.ranToday(this, entry.ref, AccountRegistry.todayKey(now)) ||
+                    AccountRegistry.todayRecord(this, entry.ref, now) != null,
+                triggerPending = next > now && Scheduler.isSameLocalDay(next, now),
+            )
         }
     }
 
@@ -807,5 +909,16 @@ class CheckInService : Service() {
         /** 跑当前选中的账号；界面上的「立即执行一次」走这里。 */
         fun startCurrent(context: Context, force: Boolean = false) =
             start(context, Scheduler.currentRef(context), force)
+
+        /** 把攒着的汇总推出去：兜底闹钟到点、关掉汇总开关时用。 */
+        fun startDigest(context: Context) {
+            runCatching {
+                context.startForegroundService(
+                    Intent(context, CheckInService::class.java).setAction(Scheduler.ACTION_DIGEST),
+                )
+            }.onFailure {
+                AppLog.warn(context, "push", "汇总推送的服务起不来：${it.javaClass.simpleName}")
+            }
+        }
     }
 }

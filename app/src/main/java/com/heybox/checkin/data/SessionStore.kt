@@ -641,6 +641,17 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     /** 已开启且配置了地址的渠道数，设置页那行状态文字用。 */
     internal fun enabledPushCount(): Int = PushKind.entries.count { pushEnabled(it) && !pushUrl(it).isNullOrBlank() }
 
+    /** 汇总推送：开了之后结果先攒着，当天该跑的都跑完再推一条。 */
+    fun pushDigest(): Boolean = prefs.getBoolean(KEY_PUSH_DIGEST, false)
+
+    fun setPushDigest(enabled: Boolean) = prefs.edit().putBoolean(KEY_PUSH_DIGEST, enabled).apply()
+
+    /** 攒着等汇总的结果；落在 prefs 里，进程被杀也不丢。 */
+    internal fun pushInbox(): List<PushEntry> = PushDigest.decode(prefs.getString(KEY_PUSH_INBOX, null))
+
+    internal fun setPushInbox(entries: List<PushEntry>) =
+        prefs.edit().putString(KEY_PUSH_INBOX, PushDigest.encode(entries)).apply()
+
     private fun keyPush(kind: PushKind, field: String) = "push_${kind.key}_$field"
 
     /**
@@ -830,6 +841,8 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_WINDOW_BIAS = "window_bias"
         private const val KEY_SUCCESS_NOTIFY = "success_notify"
         private const val KEY_NIGHT_QUIET = "night_quiet"
+        private const val KEY_PUSH_DIGEST = "push_digest"
+        private const val KEY_PUSH_INBOX = "push_inbox"
         // v1.12 的企业微信键：只作为读回落的来源，写入会顺手清掉
         private const val KEY_WECOM_WEBHOOK = "wecom_webhook"
         private const val KEY_WECOM_ENABLED = "wecom_enabled"

@@ -59,6 +59,13 @@ class BootReceiver : BroadcastReceiver() {
                 AppLog.info(context, "schedule", "精确闹钟权限变化，已重排所有账号")
             }
         }
+        // 攒着等汇总的结果：重启会清闹钟，过了兜底时刻还没发出去的一分钟后补发
+        if (store.pushDigest() && store.pushInbox().isNotEmpty()) {
+            Scheduler.armDigest(
+                context,
+                maxOf(Scheduler.digestDeadline(context), System.currentTimeMillis() + 60_000L),
+            )
+        }
         Widgets.refresh(context)
     }
 }

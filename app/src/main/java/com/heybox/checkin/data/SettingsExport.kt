@@ -22,6 +22,7 @@ data class SharedSettings(
     val appearance: String,
     val successNotify: Boolean = true,
     val nightQuiet: Boolean = false,
+    val pushDigest: Boolean = false,
     val windowBias: String = SessionStore.WINDOW_BIAS_UNIFORM,
     /** key 是 `平台id:槽位`，例如 `bilibili:0`。 */
     val platformOptions: Map<String, PlatformOptions> = emptyMap(),
@@ -48,6 +49,7 @@ object SettingsExport {
             appearance = store.appearance(),
             successNotify = store.successNotify(),
             nightQuiet = store.nightQuiet(),
+            pushDigest = store.pushDigest(),
             windowBias = store.windowBias(),
             platformOptions = platformStore.accountSummaries().associate { summary ->
                 summary.ref.id to platformStore.options(summary.ref)
@@ -65,6 +67,7 @@ object SettingsExport {
         appendLine("hideRecent=${if (settings.hideFromRecents) "on" else "off"}")
         appendLine("successNotify=${if (settings.successNotify) "on" else "off"}")
         appendLine("nightQuiet=${if (settings.nightQuiet) "on" else "off"}")
+        appendLine("pushDigest=${if (settings.pushDigest) "on" else "off"}")
         // 平台选项直接用各自的 JSON 序列化，字段增减都跟着 PlatformOptions 走
         settings.platformOptions.toSortedMap().forEach { (key, options) ->
             appendLine("$PLATFORM_PREFIX$key=${options.toJson()}")
@@ -100,6 +103,7 @@ object SettingsExport {
             appearance = map["appearance"]?.takeIf { it in APPEARANCES } ?: "auto",
             successNotify = map["successNotify"] != "off",
             nightQuiet = map["nightQuiet"] == "on",
+            pushDigest = map["pushDigest"] == "on",
             windowBias = map["windowBias"].takeIf { it == SessionStore.WINDOW_BIAS_EARLY }
                 ?: SessionStore.WINDOW_BIAS_UNIFORM,
             platformOptions = decodePlatformOptions(map),
@@ -138,6 +142,7 @@ object SettingsExport {
         store.setHideFromRecents(settings.hideFromRecents)
         store.setSuccessNotify(settings.successNotify)
         store.setNightQuiet(settings.nightQuiet)
+        store.setPushDigest(settings.pushDigest)
         store.setAppearance(settings.appearance)
         // 只写回本机真实存在的账号：配置里带着别的机器的槽位时不该凭空造出账号
         val platformStore = PlatformStore(context)

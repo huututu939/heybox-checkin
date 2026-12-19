@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,6 +46,7 @@ import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.pushReceipt
 import com.heybox.checkin.data.testMessage
 import com.heybox.checkin.ui.theme.Ink
+import com.heybox.checkin.work.CheckInService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,6 +111,21 @@ private fun ChannelList(
     DialogTitle("推送渠道")
     Spacer(Modifier.height(8.dp))
     DialogBody("签到成功或失败都会推到群里。备用机不在身边时，用主力手机也能看到结果。")
+    Spacer(Modifier.height(6.dp))
+    // 汇总开关跟渠道放一起：它改的是「一天推几条」，不是「推到哪」
+    var digest by remember { mutableStateOf(store.pushDigest()) }
+    val context = LocalContext.current
+    ToggleRow(
+        title = "全部跑完再推",
+        note = "所有账号跑完后合成一条，不再每个账号各推一次",
+        checked = digest,
+        onChange = { on ->
+            store.setPushDigest(on)
+            digest = on
+            // 关掉时把已经攒着的先发出去，别让它们干等到兜底时刻
+            if (!on && store.pushInbox().isNotEmpty()) CheckInService.startDigest(context)
+        },
+    )
     Spacer(Modifier.height(10.dp))
 
     PushKind.entries.forEachIndexed { index, kind ->
