@@ -20,6 +20,7 @@ enum class Platform(val id: String, val label: String) {
     KURO("kuro", "库街区"),
     SONKWO("sonkwo", "杉果"),
     WEIBO("weibo", "微博"),
+    CLOUD189("cloud189", "天翼云盘"),
     ;
 
     companion object {

@@ -128,6 +128,41 @@ class RewardRowsTest {
     }
 
     @Test
+    fun `天翼云盘只列空间奖励，容量与签到次数不单列`() {
+        val rows = RewardRows.rows(
+            Platform.CLOUD189,
+            cell(
+                platform = Platform.CLOUD189,
+                rewards = mapOf("signed" to 1L, "bonus" to 30L, "capacity" to 10_240L),
+            ),
+        )
+        assertEquals(listOf("空间 +30 MB"), rows)
+    }
+
+    @Test
+    fun `天翼云盘新签那天首行与明细重复，只留明细`() {
+        val lines = RewardRows.lines(
+            Platform.CLOUD189,
+            cell(
+                platform = Platform.CLOUD189,
+                rewards = mapOf("signed" to 1L, "bonus" to 30L),
+                summary = "天翼云盘 签到成功 +30 MB",
+            ),
+        )
+        assertEquals(listOf("空间 +30 MB"), lines.map { it.text })
+    }
+
+    @Test
+    fun `天翼云盘已签过的那天没有明细，摘要要留着`() {
+        // 已签过时不记 bonus，明细是空的：首行「今日已签到」不能跟着被去掉
+        val lines = RewardRows.lines(
+            Platform.CLOUD189,
+            cell(platform = Platform.CLOUD189, rewards = mapOf("signed" to 1L), summary = "天翼云盘 今日已签到"),
+        )
+        assertEquals(listOf("天翼云盘 今日已签到"), lines.map { it.text })
+    }
+
+    @Test
     fun `摘要首行和明细重复时不重复显示`() {
         // B 站的首行就是「经验 +15 · 投币 2」，第二行才是失败原因
         val lines = RewardRows.lines(

@@ -348,7 +348,7 @@ class MihoyoClientTest {
         ) {}
 
         assertTrue(result.success)
-        assertEquals("原神 1/1 · 社区打卡 失败：社区打卡需要人机验证", result.summary)
+        assertEquals("原神 1/1 · 社区打卡 失败：需要人机验证，去米游社 App 手动打卡一次", result.summary)
         assertEquals("finish", result.tasks["genshin"])
         assertEquals("executed", result.tasks["bbs"])
     }

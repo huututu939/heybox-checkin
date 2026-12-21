@@ -271,7 +271,7 @@ internal fun AccountDetailScreen(
                     MihoyoBbsRow(
                         enabled = options.bbsSign,
                         state = record?.taskStates?.get("bbs"),
-                        recordError = record?.error,
+                        record = record,
                         hasStoken = hasStoken,
                         busy = bbsBusy,
                         error = bbsError,
@@ -312,6 +312,12 @@ internal fun AccountDetailScreen(
                 Spacer(Modifier.height(18.dp))
                 DetailSection("今日任务") {
                     WeiboTaskRows(record = record)
+                }
+            }
+            Platform.CLOUD189 -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("今日任务") {
+                    Cloud189TaskRows(record = record)
                 }
             }
         }
@@ -730,8 +736,57 @@ private fun SummaryCard(
                     }
                 }
             }
+            Platform.CLOUD189 -> {
+                val bonus = record?.rewards?.get("bonus")
+                val capacity = record?.rewards?.get("capacity")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        when {
+                            bonus != null -> "+$bonus MB"
+                            record?.signed == true -> "已签到"
+                            else -> "—"
+                        },
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (record?.signed == true) "天翼云盘 今日已签" else "天翼云盘 今日未签",
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                        if (capacity != null) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "总容量 ${formatCloudCapacity(capacity)}",
+                                style = NumberTiny,
+                                color = Ink.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
+}
+
+/** 容量以 MB 存；全程整数运算，不受系统语言的小数点影响。 */
+internal fun formatCloudCapacity(mb: Long): String {
+    val units = listOf("MB", "GB", "TB")
+    var value = mb
+    var unit = 0
+    // 换到「不足十个下一级单位」为止，再往上小数位就太粗了
+    while (value >= 10_240L && unit < units.lastIndex) {
+        value /= 1024
+        unit++
+    }
+    if (value < 1024L || unit == units.lastIndex) return "$value ${units[unit]}"
+    val tenths = value * 10 / 1024
+    return "${tenths / 10}.${tenths % 10} ${units[unit + 1]}"
 }
 
 /** 详情页的小节标题 + 内容槽。 */
@@ -1026,13 +1081,17 @@ private fun MihoyoGameRow(
 private fun MihoyoBbsRow(
     enabled: Boolean,
     state: String?,
-    recordError: String?,
+    record: RunRecord?,
     hasStoken: Boolean,
     busy: Boolean,
     error: String?,
     onToggle: (Boolean) -> Unit,
     onRescan: () -> Unit,
 ) {
+    // 米游社的社区打卡被判风控人机验证（1034）时，重新扫码和反复重试都没用：
+    // 要用户去官方 App 手动打完卡、过掉弹窗验证，凭据不改也会自己恢复。
+    val captcha = state != "finish" &&
+        listOfNotNull(record?.error, record?.summary).any { it.contains("人机验证") }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1044,6 +1103,7 @@ private fun MihoyoBbsRow(
             state = when {
                 busy -> "补全凭据中…"
                 state == "finish" -> "已完成"
+                captcha -> "需验证"
                 state == "executed" -> "未完成"
                 state == "waiting" -> "待扫码"
                 else -> null
@@ -1051,7 +1111,8 @@ private fun MihoyoBbsRow(
             note = when {
                 error != null -> error
                 !enabled -> "默认关闭 · 每天领米游币"
-                recordError != null && recordError.contains("社区") -> "社区打卡失败，可重新扫码"
+                captcha -> "去米游社 App 手动打卡一次"
+                record?.error?.contains("社区") == true -> "社区打卡失败，可重新扫码"
                 !hasStoken -> "缺少社区凭据"
                 state == "executed" -> "打卡失败，可重新扫码"
                 else -> "每天领米游币"
@@ -1066,7 +1127,8 @@ private fun MihoyoBbsRow(
                 )
             },
         )
-        if (enabled) {
+        // 风控验证时重新扫码没用，别把这个入口摆在提示下面误导人
+        if (enabled && !captcha) {
             Text(
                 "重新扫码",
                 style = MaterialTheme.typography.bodySmall,
@@ -1141,6 +1203,32 @@ private fun WeiboTaskRows(record: RunRecord?) {
                 record == null -> "逐个签到自己关注的超话"
                 record.signed -> record.rewards["signed"]?.let { "已签 $it 个" } ?: "今日已签"
                 else -> "逐个签到自己关注的超话"
+            },
+            trailing = null,
+        )
+    }
+}
+
+/** 天翼云盘：每天一次网页端签到，奖励是随机的网盘空间。 */
+@Composable
+private fun Cloud189TaskRows(record: RunRecord?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(24.dp, raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "每日签到",
+            state = when {
+                record == null -> "—"
+                record.signed -> "已完成"
+                else -> "待执行"
+            },
+            note = when {
+                record == null -> "每天领一次网盘空间"
+                record.signed -> record.rewards["bonus"]?.let { "今日 +$it MB" } ?: "今日已签到"
+                else -> "每天领一次网盘空间"
             },
             trailing = null,
         )

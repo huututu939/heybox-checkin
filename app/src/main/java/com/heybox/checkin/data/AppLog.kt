@@ -241,6 +241,9 @@ object AppLog {
         "pkey", "x_pkey", "heybox_id", "x_heybox_id", "x_xhh_tokenid",
         "hkey", "nonce", "_time", "_rnd", "imei", "device_id", "phone_num", "code",
         "login_ticket", "ticket", "stoken",
+        // 天翼云盘：会话密钥、换会话的回调地址（里面是一次性票据）、扫码轮询的票据
+        "sessionkey", "accesstoken", "refreshtoken", "redirecturl", "uuid", "encryuuid",
+        "lt", "paramid", "reqid",
     )
 
     private val SECRET_JSON_KEYS = listOf(
@@ -256,6 +259,10 @@ object AppLog {
         "oauth_token", "cred", "cred_token", "cookie_token", "cookie_token_v2",
         "ltoken", "ltoken_v2", "sessdata", "bili_jct", "bduss",
         "music_u", "musickey", "unikey", "device_token", "deviceToken",
+        // 天翼云盘：sessionKey 连同 sessionSecret / familySessionKey / familySessionSecret 一起下发；
+        // 键名是精确匹配，四个都要单列。loginName 多半是手机号或邮箱
+        "sessionkey", "sessionsecret", "familysessionkey", "familysessionsecret",
+        "encryuuid", "uuid", "lt", "paramid", "reqid", "redirecturl", "loginname",
     )
 
     /** 这些键在接口里可能是纯数字，字符串正则盖不住。 */

@@ -3,6 +3,7 @@ package com.heybox.checkin.core.platform
 import android.content.Context
 import android.webkit.CookieManager
 import com.heybox.checkin.core.platform.bilibili.BilibiliClient
+import com.heybox.checkin.core.platform.cloud189.Cloud189Client
 import com.heybox.checkin.core.platform.kuro.KuroClient
 import com.heybox.checkin.core.platform.kuro.KuroLoginResult
 import com.heybox.checkin.core.platform.kuro.KuroSmsResult
@@ -43,6 +44,8 @@ internal class PlatformAuthenticator(private val context: Context) {
             Platform.NETEASE -> NeteaseClient(http).generateQr()
             Platform.SKLAND -> SklandClient(http, sklandDeviceId).generateQr()
             Platform.MIHOYO -> MihoyoClient(http, mihoyoDeviceId).generateQr()
+            // 天翼的二维码内容就是一段链接，和上面几家一样由盒签自己画
+            Platform.CLOUD189 -> Cloud189Client(http).generateQr()
             else -> error("${platform.label} 不支持扫码登录")
         }
     }
@@ -54,6 +57,7 @@ internal class PlatformAuthenticator(private val context: Context) {
             Platform.NETEASE -> NeteaseClient(http).pollQr(key)
             Platform.SKLAND -> SklandClient(http, sklandDeviceId).pollQr(key)
             Platform.MIHOYO -> MihoyoClient(http, mihoyoDeviceId).pollQr(key)
+            Platform.CLOUD189 -> Cloud189Client(http).pollQr(key)
             else -> QrState.Failed("${platform.label} 不支持扫码登录")
         }
     }
@@ -111,6 +115,8 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.WEIBO ->
             "https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog" +
                 "&url=https%3A%2F%2Fweibo.com%2F"
+        // 天翼只走扫码（见 Cloud189Client），这里给的地址不会被界面用到
+        Platform.CLOUD189 -> "https://cloud.189.cn/"
         Platform.HEYBOX -> "https://www.xiaoheihe.cn/"
     }
 
@@ -128,6 +134,7 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.KURO -> emptyList()
         Platform.SONKWO -> listOf("https://www.sonkwo.cn/", "https://api.sonkwo.cn/")
         Platform.WEIBO -> listOf("https://weibo.com/", "https://passport.weibo.com/")
+        Platform.CLOUD189 -> emptyList()
         Platform.HEYBOX -> emptyList()
     }
 
@@ -160,6 +167,7 @@ internal class PlatformAuthenticator(private val context: Context) {
                 else main["id"]
             // 微博的 SUB 就是登录态；账号 id 由 resolve() 查 uid，查不到再用哈希兜底
             Platform.WEIBO -> main["SUB"]?.takeIf { it.isNotBlank() }
+            Platform.CLOUD189 -> null
             Platform.HEYBOX -> null
         } ?: return null
 
@@ -262,6 +270,8 @@ internal class PlatformAuthenticator(private val context: Context) {
                         displayName = profile.name,
                     )
                 }
+                // 天翼的账号信息在扫码成功时已经随会话带全，不需要再查
+                Platform.CLOUD189 -> null
             }
         }
 
@@ -278,6 +288,8 @@ internal class PlatformAuthenticator(private val context: Context) {
                     Platform.KURO -> null
                     Platform.SONKWO -> sonkwoName(cookies)
                     Platform.WEIBO -> WeiboClient(http).profile(cookies)?.name
+                    // 天翼的账号名只在换会话的响应里出现，登录时已经写进展示名
+                    Platform.CLOUD189 -> null
                     Platform.HEYBOX -> null
                 }
             }.getOrNull()

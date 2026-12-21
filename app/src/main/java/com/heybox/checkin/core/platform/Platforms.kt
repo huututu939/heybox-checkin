@@ -7,6 +7,7 @@ import com.heybox.checkin.core.RunBudget
 import com.heybox.checkin.core.RunTimeoutException
 import com.heybox.checkin.core.Transport
 import com.heybox.checkin.core.platform.bilibili.BilibiliClient
+import com.heybox.checkin.core.platform.cloud189.Cloud189Client
 import com.heybox.checkin.core.platform.kuro.KuroClient
 import com.heybox.checkin.core.platform.mihoyo.MihoyoClient
 import com.heybox.checkin.core.platform.mihoyo.MihoyoDevice
@@ -72,6 +73,7 @@ internal object Platforms {
                 Platform.KURO -> KuroClient(http).runDaily(cookies, options, onStage)
                 Platform.SONKWO -> SonkwoClient(http).runDaily(cookies, options, onStage)
                 Platform.WEIBO -> WeiboClient(http).runDaily(cookies, options, onStage)
+                Platform.CLOUD189 -> Cloud189Client(http).runDaily(cookies, options, onStage)
                 Platform.HEYBOX -> PlatformRunResult.failure(
                     "小黑盒不走平台通道",
                     FailureKind.OTHER,

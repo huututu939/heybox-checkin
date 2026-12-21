@@ -112,7 +112,34 @@ class RewardTrendTest {
     }
 
     @Test
+    fun `天翼云盘画每天领到的空间`() {
+        val today = java.time.LocalDate.now()
+        val history = (0 until 3).map { i ->
+            val at = today.minusDays(i.toLong()).atStartOfDay(java.time.ZoneId.systemDefault())
+                .toInstant().toEpochMilli()
+            // 已签过的那天没有 bonus，只有标记；不能把那天算成 0 以外的任何数
+            val rewards = if (i == 0) mapOf("signed" to 1L) else mapOf("signed" to 1L, "bonus" to 30L)
+            record(at = at, platform = Platform.CLOUD189, rewards = rewards)
+        }
+
+        val trend = rewardTrend(Platform.CLOUD189, history)
+
+        assertNotNull(trend)
+        assertTrue(trend!!.asBars)
+        assertTrue(trend.title.contains("每日签到空间"))
+        assertEquals(60L, trend.value)
+        assertEquals("签了 2 天", trend.note)
+    }
+
+    @Test
     fun `什么数据都没有就不画`() {
         assertNull(rewardTrend(Platform.WEIBO, emptyList()))
+        // 只有签到标记、没有空间奖励：没有可画的东西
+        assertNull(
+            rewardTrend(
+                Platform.CLOUD189,
+                listOf(record(at = now, platform = Platform.CLOUD189, rewards = mapOf("signed" to 1L))),
+            ),
+        )
     }
 }

@@ -1197,6 +1197,8 @@ private fun previewStates(
                 AccountCardState(AccountState.DONE, "鸣潮 · 战双", "07:58")
             entry.ref == AccountRef(Platform.SONKWO, 0) ->
                 AccountCardState(AccountState.DONE, "果豆 +10", "07:50")
+            entry.ref == AccountRef(Platform.CLOUD189, 0) ->
+                AccountCardState(AccountState.DONE, "空间 +30 MB", "07:42")
             else -> AccountCardState(AccountState.NONE, "还没有登录")
         }
     }

@@ -78,6 +78,8 @@ internal fun rewardTrend(platform: Platform, history: List<RunRecord>): RewardTr
     Platform.KURO -> dailyTrend(history, 30, "每日签到游戏") { it.rewards["signed"] }
     Platform.SONKWO -> dailyTrend(history, 30, "每日果豆") { it.rewards["beans"] }
     Platform.WEIBO -> dailyTrend(history, 30, "每日签到超话") { it.rewards["signed"] }
+    // 天翼云盘：每天签到领到的空间（MB）。已签过的那天接口自报数字含义不确定，不计入
+    Platform.CLOUD189 -> dailyTrend(history, 30, "每日签到空间 MB") { it.rewards["bonus"] }
 }
 
 /** 余额走势：一条线，末点是现在的余额。 */

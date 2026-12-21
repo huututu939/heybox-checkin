@@ -569,6 +569,20 @@ internal fun PlatformIcon(platform: Platform, iconSize: Int = 38) {
                         style = stroke,
                     )
                 }
+                // 天翼云盘：一朵云
+                Platform.CLOUD189 -> {
+                    val cloud = Path().apply {
+                        moveTo(w * 0.24f, w * 0.72f)
+                        quadraticBezierTo(w * 0.04f, w * 0.72f, w * 0.06f, w * 0.56f)
+                        quadraticBezierTo(w * 0.08f, w * 0.40f, w * 0.24f, w * 0.40f)
+                        quadraticBezierTo(w * 0.28f, w * 0.16f, w * 0.52f, w * 0.16f)
+                        quadraticBezierTo(w * 0.74f, w * 0.16f, w * 0.78f, w * 0.38f)
+                        quadraticBezierTo(w * 0.96f, w * 0.40f, w * 0.94f, w * 0.56f)
+                        quadraticBezierTo(w * 0.92f, w * 0.72f, w * 0.78f, w * 0.72f)
+                        close()
+                    }
+                    drawPath(cloud, tint, style = stroke)
+                }
             }
         }
     }
@@ -586,6 +600,7 @@ internal fun Platform.tint(): Color = when (this) {
     Platform.KURO -> Color(0xFF6E93B8)
     Platform.SONKWO -> Color(0xFFD08A4E)
     Platform.WEIBO -> Color(0xFFD46F6F)
+    Platform.CLOUD189 -> Color(0xFF5C9FD6)
 }
 
 /**

@@ -122,6 +122,8 @@ internal fun PlatformLoginScreen(
         SklandLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.KURO) {
         KuroLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+    } else if (platform == Platform.CLOUD189) {
+        Cloud189LoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
     } else {
         Column(
             modifier = Modifier
@@ -286,6 +288,39 @@ private fun SklandLoginScreen(
                     .padding(horizontal = 20.dp),
             )
         }
+    }
+}
+
+/**
+ * 天翼云盘：只扫官方的登录码。
+ *
+ * 扫码换到的是一对能长期续期的 token。不做账号密码（撞设备锁），也不做网页登录：
+ * 手机上打开天翼的网页登录只剩「本机号码一键登录」，没有电信卡加移动数据就是白屏，
+ * 桌面版的登录页又是 1200px 的居中布局，手机上要横向拖动才看得到登录框。
+ */
+@Composable
+private fun Cloud189LoginScreen(
+    onBack: () -> Unit,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginHead(platform = Platform.CLOUD189, onBack = onBack)
+        }
+        Spacer(Modifier.height(10.dp))
+        QrLoginPane(
+            platform = Platform.CLOUD189,
+            onLoggedIn = onLoggedIn,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 20.dp),
+        )
     }
 }
 
@@ -790,6 +825,15 @@ private fun QrLoginPane(
                     .background(Ink.accent.copy(alpha = 0.12f))
                     .clickable { onUsePhone() }
                     .padding(horizontal = 14.dp, vertical = 9.dp),
+            )
+        }
+        if (platform == Platform.CLOUD189) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "小翼管家、支付宝也能扫",
+                style = NumberTiny,
+                color = Ink.muted,
+                fontSize = 11.sp,
             )
         }
         Spacer(Modifier.weight(1f))

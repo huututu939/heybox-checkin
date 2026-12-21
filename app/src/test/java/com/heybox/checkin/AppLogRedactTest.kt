@@ -118,6 +118,38 @@ class AppLogRedactTest {
     }
 
     @Test
+    fun `天翼云盘换会话的响应一个凭据都不能漏`() {
+        // sessionKey / sessionSecret / familySessionKey / familySessionSecret 是精确键名匹配，必须各列一次；loginName 多半是手机号或邮箱
+        val text = """{"res_code":0,"accessToken":"access-secret","refreshToken":"refresh-secret",""" +
+            """"familySessionKey":"fam-key-secret","familySessionSecret":"fam-secret-secret",""" +
+            """"loginName":"user@example.com","sessionKey":"session-secret","sessionSecret":"secret-secret"}"""
+        val redacted = AppLog.redact(text)
+
+        listOf("access-secret", "refresh-secret", "fam-key-secret", "fam-secret-secret", "session-secret", "secret-secret")
+            .forEach { assertFalse(it, redacted.contains(it)) }
+        assertFalse(redacted.contains("user@example.com"))
+        assertTrue(redacted.contains("\"res_code\":0"))
+    }
+
+    @Test
+    fun `天翼云盘的回调地址和扫码票据也要脱敏`() {
+        // 回调地址里带着一次性的登录票据；uuid / lt / paramId / reqId 是轮询用的票据
+        val text = "redirectUrl=https://m.cloud.189.cn/cb?paras=TICKET-1&sign=SIGN-1 " +
+            "uuid=UUID-1&encryuuid=ENCRY-1&lt=LT-1&paramId=PARAM-1&reqId=REQ-1"
+        val redacted = AppLog.redact(text)
+
+        listOf("TICKET-1", "UUID-1", "ENCRY-1", "LT-1", "PARAM-1", "REQ-1")
+            .forEach { assertFalse(it, redacted.contains(it)) }
+    }
+
+    @Test
+    fun `天翼云盘被拒时的英文说明照常保留`() {
+        // 这些是排错要用的信息，不含凭据
+        val text = """{"res_message":"error in login get unifyAccountInfo is null","res_code":"UserInvalidOpenToken","errorMsg":"cookieUserSession is null or invalid","errorCode":"InvalidSessionKey","status":-106}"""
+        assertEquals(text, AppLog.redact(text))
+    }
+
+    @Test
     fun `截断点劈开凭据值时也不会漏出片段`() {
         // 旧实现先截断再脱敏：切点落在值中间，缺了收尾引号，正则匹配不上
         val body = "A".repeat(1_300) + """"token":"secret-token-123"""" + "B".repeat(1_300)

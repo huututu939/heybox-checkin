@@ -58,6 +58,8 @@ internal object RewardRows {
                 summary.any { it.contains("失败") } -> detail() + note()
                 else -> detail() + tail()
             }
+            // 首行就是「签到成功 +30 MB」或「今日已签到」，与明细重复；明细为空时留着首行
+            Platform.CLOUD189 -> if (rows.isEmpty()) note() else detail() + tail()
         }
     }
 
@@ -109,6 +111,10 @@ internal object RewardRows {
             Platform.WEIBO -> {
                 rewards["signed"]?.let { out += "签到 $it 个超话" }
                 rewards["topics"]?.let { out += "关注 $it 个超话" }
+            }
+            Platform.CLOUD189 -> {
+                // `signed` 恒为 1，写出来只是一句「签到 1 次」；有空间奖励才值得单列一行
+                rewards["bonus"]?.let { out += "空间 +$it MB" }
             }
         }
         return out

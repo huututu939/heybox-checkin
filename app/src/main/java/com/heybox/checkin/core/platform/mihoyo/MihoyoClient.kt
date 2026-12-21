@@ -393,7 +393,9 @@ internal class MihoyoClient(
                 points = json.optJSONObject("data")?.optLong("points", 0L) ?: 0L,
             )
             ALREADY_SIGNED, BBS_ALREADY -> BbsOutcome.Success(already = true)
-            BBS_CAPTCHA -> BbsOutcome.Failed("社区打卡需要人机验证", FailureKind.CAPTCHA)
+            // 1034 是米游社对社区打卡的风控人机验证，不是掉登录：重新扫码和连续重试都没用，
+            // 去官方 App 手动完成一次社区打卡并过掉弹窗验证，原凭据才会恢复。
+            BBS_CAPTCHA -> BbsOutcome.Failed("需要人机验证，去米游社 App 手动打卡一次", FailureKind.CAPTCHA)
             AUTH_EXPIRED, AUTH_EXPIRED_2 ->
                 BbsOutcome.Failed("社区凭据失效，请重新扫码", FailureKind.SESSION)
             else -> BbsOutcome.Failed(

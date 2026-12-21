@@ -101,6 +101,7 @@ internal fun PlatformPickerScreen(
                             Platform.KURO -> "网页登录 · 鸣潮/战双"
                             Platform.SONKWO -> "网页登录 · 每日签到"
                             Platform.WEIBO -> "网页登录 · 超话签到"
+                            Platform.CLOUD189 -> "扫码 · 每日签到"
                         },
                         style = NumberTiny,
                         color = Ink.muted,

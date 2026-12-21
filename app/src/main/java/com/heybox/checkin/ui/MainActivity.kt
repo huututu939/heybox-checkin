@@ -297,6 +297,15 @@ private fun previewAccountEntries(): List<AccountEntry> = listOf(
         hasCredentials = true,
     ),
     AccountEntry(
+        ref = AccountRef(Platform.CLOUD189, 0),
+        label = "云上住客",
+        platform = Platform.CLOUD189,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
         ref = AccountRef(Platform.HEYBOX, 1),
         label = "备用号",
         platform = Platform.HEYBOX,
@@ -445,6 +454,11 @@ private fun platformPreview(
         Platform.WEIBO -> {
             rewards = mapOf("signed" to 3L, "topics" to 5L)
             summary = "微博 超话 3/5，1 个失败"
+        }
+        Platform.CLOUD189 -> {
+            // capacity 是签到后读到的个人云总容量（MB），只在详情页当小字显示
+            rewards = mapOf("signed" to 1L, "bonus" to 30L, "capacity" to 10_240L)
+            summary = "天翼云盘 签到成功 +30 MB"
         }
     }
     return (40 downTo 0).map { daysAgo ->

@@ -68,6 +68,7 @@ private const val URL_CHECKIN = "https://github.com/Sitoi/dailycheckin"
 private const val URL_GENSHIN = "https://github.com/seriaati/genshin.py"
 private const val URL_SKLAND = "https://github.com/GuGuMur/nonebot-plugin-skland-arksign"
 private const val URL_BROWSER_CHECKIN = "https://github.com/NameHitherto/browser-checkin"
+private const val URL_CLOUD189_SDK = "https://github.com/wes-lin/cloud189-sdk"
 private const val URL_REPO_GITHUB = "https://github.com/huututu939/heybox-checkin"
 private const val URL_REPO_GITEE = "https://gitee.com/hututu00/heybox-checkin"
 
@@ -131,7 +132,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            "盒签 · 小黑盒 / B 站 / 贴吧 / 网易云 / 米游社 / 森空岛 / 库街区 / 杉果 / 微博",
+            "盒签 · 小黑盒 / B 站 / 贴吧 / 网易云 / 米游社 / 森空岛 / 库街区 / 杉果 / 微博 / 天翼云盘",
             style = MaterialTheme.typography.bodyMedium,
             color = Ink.muted,
         )
@@ -161,14 +162,14 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         Card {
             ChevronRow(
                 text = "参考项目",
-                note = "6 个开源项目 · 均以 MIT License 授权",
+                note = "7 个开源项目 · 均以 MIT License 授权",
                 onClick = { showReferences = true },
             )
         }
 
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "免责声明") {
-            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博官方均无任何关联或授权。")
+            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信官方均无任何关联或授权。")
             Disclaimer("仅供个人学习，请勿用于代签、售卖等商业行为。")
             Disclaimer("因使用本工具产生的账号风险或数据异常，由使用者自行承担。")
         }
@@ -354,6 +355,8 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             )
             RepoDivider()
             ReferenceRepo("browser-checkin", "github.com/NameHitherto/browser-checkin", URL_BROWSER_CHECKIN)
+            RepoDivider()
+            ReferenceRepo("cloud189-sdk", "github.com/wes-lin/cloud189-sdk", URL_CLOUD189_SDK)
         }
 
         Spacer(Modifier.height(14.dp))
@@ -367,6 +370,7 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             ReferenceBullet("森空岛、库街区", "cred / sign 流程与鸣潮活动签到分别参考后两个项目。")
             ReferenceBullet("杉果", "按官网任务中心的公开请求实现。")
             ReferenceBullet("微博", "超话列表与签到按网页端公开请求实现。")
+            ReferenceBullet("天翼云盘", "扫码登录、换会话与续期移植自 cloud189-sdk；签到与容量按网页端公开请求实现。")
         }
 
         Spacer(Modifier.height(14.dp))
