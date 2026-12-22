@@ -24,7 +24,7 @@ internal data class NeteaseUser(val id: String, val nickname: String?)
  * 每日签到有三笔：
  * 1. 网页端 `GET /api/point/dailyTask?type=1` → +2 成长值（安卓端 type=0 已被停用）；
  * 2. 云贝中心 `POST /api/pointmall/user/sign` → 当天云贝（`data.yunbeiNum`）；
- * 3. 黑胶乐签 → 黑胶成长值，开了开关且是会员才做，见 [signVipDaily]。
+ * 3. 黑胶乐签 → 黑胶成长值：开了开关就签，会员才领成长值，见 [signVipDaily]。
  * 三笔互不影响，云贝或乐签失败也不让成长值的成功作废。
  */
 internal class NeteaseClient(private val http: PlatformHttp) {
@@ -232,7 +232,7 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         onStage("正在领云贝…")
         val yunbei = signYunbei(fresh)
 
-        // 黑胶乐签：另一套成长值体系，只有开了开关且确实是会员才做
+        // 黑胶乐签：另一套成长值体系；开了开关就签，非会员也能签，只有领成长值才看会员
         val vip = if (options.vipSign) signVipDaily(fresh, onStage) else VipResult()
 
         val growthPart = if (growthAlready) "今天已签" else "成长值 +$point"
@@ -319,14 +319,15 @@ internal class NeteaseClient(private val http: PlatformHttp) {
     }
 
     /**
-     * 黑胶乐签：VIP 的每日签到，单独一套成长值体系。
+     * 黑胶乐签：日常的音乐打卡，单独一套成长值体系。
      *
      * 照桌面端的流程走，一共四步，少一步都不算签上：
-     * 1. 问是不是会员——状态在 `data.userLevel` 下面，不在 `data` 下面；
+     * 1. 问会员状态——在 `data.userLevel` 下面，不在 `data` 下面。会员身份只决定能不能领成长值，
+     *    乐签本身非会员也能签（参考实现同样是照签，只把领奖那步留给会员）；
      * 2. 查今天签没签，签过的不再动；
      * 3. 签到（`data == true` 才是签上了，光 `code == 200` 不算），签完拉一次当日详情——
      *    桌面端签完就是这么做的，缺了这一步乐签不生效；
-     * 4. 回查第 2 步确认，再一键领成长值——乐签的成长值不是签完自动到账的。
+     * 4. 回查第 2 步确认；是会员再一键领成长值——乐签的成长值不是签完自动到账的。
      *
      * 只做乐签这一项：听歌、红心、分享那些要伪造行为，风控代价大。
      * 一键领取领的是账号里已经完成的任务，不替用户做任务。
@@ -336,7 +337,6 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         if (csrf.isBlank()) return VipResult(failed = "缺少 csrf")
         val authed = """{"csrf_token":"${escapeJson(csrf)}"}"""
 
-        // 不是会员就跳过：连签都不用签
         val basic = weapiPost(VIP_BASIC, authed, cookies) ?: return VipResult(failed = "接口异常")
         val level = basic.optJSONObject("data")?.optJSONObject("userLevel")
         if (basic.optInt("code") != 200 || level == null) {
@@ -344,7 +344,6 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         }
         val isVip = level.optInt("latestVipStatus", 0) == 1 &&
             (level.optInt("vipType", 0) > 0 || level.optInt("latestVipType", 0) > 0)
-        if (!isVip) return VipResult(taskState = "waiting")
 
         // 今天是不是已经签过了：签过的不再签，也不再领（官方端签完自己会领）
         if (vipSignedToday(cookies, csrf) == true) {
@@ -370,8 +369,8 @@ internal class NeteaseClient(private val http: PlatformHttp) {
             )
         }
 
-        // 成长值要另外领。满级没得领；服务端说今天早签过的也不领（官方端签完自己会领）
-        val points = if (accepted && !level.optBoolean("maxLevel")) {
+        // 成长值要另外领，而且只有会员有。满级没得领；服务端说今天早签过的也不领
+        val points = if (accepted && isVip && !level.optBoolean("maxLevel")) {
             claimVipPoints(cookies, authed, level.optLong("growthPoint", 0L))
         } else {
             0L
@@ -436,7 +435,7 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         val failed: String? = null,
         /** 这次没签：今天早就签过了。 */
         val already: Boolean = false,
-        /** waiting 没轮到（不是会员）；executed 签了但没确认；finish 签上了。 */
+        /** waiting 没签（开关没开）；executed 签了但没确认；finish 签上了。 */
         val taskState: String = "waiting",
     )
 

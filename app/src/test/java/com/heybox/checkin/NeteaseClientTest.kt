@@ -339,17 +339,43 @@ class NeteaseClientTest {
     }
 
     @Test
-    fun `不是会员就不签黑胶乐签`() {
-        // 会员状态在 data.userLevel 下面：读对了层级才知道不是会员，后面一步都不发
+    fun `不是会员也能签黑胶乐签但不领成长值`() {
+        // 会员身份只决定能不能领成长值；乐签本身非会员也能签（参考实现同日历，只把领奖留给会员）
         val fake = vipFake(basic = { vipBasic(vipType = -2, latestVipStatus = 0) })
 
         val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
 
         assertTrue(result.success)
-        assertEquals("waiting", result.tasks["vip"])
+        assertEquals("finish", result.tasks["vip"])
         assertNull(result.rewards["vip_points"])
-        assertEquals("成长值 +2 · 云贝 +5", result.summary)
-        assertEquals(listOf(NeteaseClient.VIP_BASIC), weapiCalls(fake))
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶乐签已签", result.summary)
+        assertEquals(
+            listOf(
+                NeteaseClient.VIP_BASIC,
+                NeteaseClient.VIP_SIGN_STATE,
+                NeteaseClient.VIP_SIGN,
+                NeteaseClient.VIP_CHECKIN_DETAIL,
+                NeteaseClient.VIP_SIGN_STATE,
+            ),
+            weapiCalls(fake),
+        )
+        assertTrue(fake.requests.none { it.url.contains(NeteaseClient.VIP_REWARD_ALL) })
+    }
+
+    @Test
+    fun `非会员今天已经签过乐签就记为今日已签`() {
+        val fake = vipFake(
+            basic = { vipBasic(vipType = -2, latestVipStatus = 0) },
+            state = { vipCard(signed = true) },
+        )
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertTrue(result.success)
+        assertEquals("finish", result.tasks["vip"])
+        assertNull(result.rewards["vip_points"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶今日已签", result.summary)
+        assertEquals(listOf(NeteaseClient.VIP_BASIC, NeteaseClient.VIP_SIGN_STATE), weapiCalls(fake))
     }
 
     @Test

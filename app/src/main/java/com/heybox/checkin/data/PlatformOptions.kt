@@ -39,7 +39,7 @@ data class PlatformOptions(
     val bbsSign: Boolean = false,
     /** 网易云：登录态掉了自动续期。默认开——这是补一个丢凭据的坑。 */
     val autoRenew: Boolean = true,
-    /** 网易云：黑胶 VIP 每日签到。默认关，收益小且要动私有接口，由用户自己开。 */
+    /** 网易云：黑胶乐签每日打卡（会员领成长值）。默认关，由用户自己开。 */
     val vipSign: Boolean = false,
     val version: Int = PLATFORM_OPTIONS_VERSION,
 ) {
