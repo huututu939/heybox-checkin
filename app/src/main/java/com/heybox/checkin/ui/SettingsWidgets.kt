@@ -123,7 +123,6 @@ internal fun PermissionRow(
     name: String,
     ok: Boolean?,
     glyph: PermGlyph,
-    action: String = "去设置",
     onClick: () -> Unit,
 ) {
     Row(
@@ -143,7 +142,12 @@ internal fun PermissionRow(
             modifier = Modifier.weight(1f),
         )
         if (ok != true) {
-            Text(action, style = MaterialTheme.typography.bodySmall, color = Ink.accent)
+            Text(
+                "›",
+                style = MaterialTheme.typography.titleMedium,
+                color = Ink.accent,
+                fontSize = 16.sp,
+            )
         }
     }
 }
@@ -462,7 +466,7 @@ internal fun SelfCheckDialog(context: Context, onClose: () -> Unit) {
             // 这一项系统不给接口，探测不到；放在列表外当说明，免得设过的人一直看到「没过」
             Spacer(Modifier.height(10.dp))
             Text(
-                "自启动与最近任务锁定没法自动检测，不参与上面的结果；到设置页「自启动 / 后台运行」按机型确认一次就行。",
+                "自启动与最近任务锁定无法自动检测，请在系统设置里按机型手动确认。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
                 fontSize = 10.8.sp,
@@ -490,9 +494,9 @@ internal fun PermissionHelpDialog(
     onDismiss: () -> Unit,
 ) {
     val missing = buildList {
-        if (!permissions.notify) add("通知权限：签到结果发不出通知")
-        if (!permissions.battery) add("忽略电池优化：后台容易被系统清掉")
-        if (!permissions.exactAlarm) add("精确闹钟：定时会漂到不准的点")
+        if (!permissions.notify) add("通知权限")
+        if (!permissions.battery) add("忽略电池优化")
+        if (!permissions.exactAlarm) add("精确闹钟")
     }
     // 用户在设置里补齐后（回到 App 会重新读权限），这个提示自己消失
     if (missing.isEmpty()) {
@@ -503,11 +507,10 @@ internal fun PermissionHelpDialog(
         DialogTitle("还有 ${missing.size} 项没开")
         Spacer(Modifier.height(10.dp))
         DialogBody(
-            "缺这些的话，夜里定时容易被系统掐掉，签到会漏。\n\n" +
-                missing.joinToString("\n") { "· $it" },
+            "缺了这些，夜里定时可能被系统掐掉，签到会漏：\n\n" +
+                missing.joinToString("\n") { "· $it" } +
+                "\n\n自启动需按机型在系统设置里手动开启。",
         )
-        Spacer(Modifier.height(8.dp))
-        DialogBody("自启动要按机型手动开，设置页里有各家入口。")
         DialogActions(primary = "去设置", onPrimary = onGoSettings, secondary = "稍后", onSecondary = onDismiss)
     }
 }

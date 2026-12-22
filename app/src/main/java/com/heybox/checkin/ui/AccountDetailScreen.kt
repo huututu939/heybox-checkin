@@ -603,10 +603,10 @@ private fun SummaryCard(
                             color = Ink.muted,
                             fontSize = 12.sp,
                         )
-                        if (roles != null) {
+                        if (roles != null && roles > (signed ?: 0L)) {
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "绑定 $roles 个角色",
+                                "共绑定 $roles 个角色",
                                 style = NumberTiny,
                                 color = Ink.muted,
                                 fontSize = 11.sp,
@@ -642,10 +642,10 @@ private fun SummaryCard(
                             color = Ink.muted,
                             fontSize = 12.sp,
                         )
-                        if (roles != null) {
+                        if (roles != null && roles > (signed ?: 0L)) {
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "绑定 $roles 个角色",
+                                "共绑定 $roles 个角色",
                                 style = NumberTiny,
                                 color = Ink.muted,
                                 fontSize = 11.sp,
@@ -658,11 +658,7 @@ private fun SummaryCard(
                 val signed = record?.rewards?.get("signed")
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        when {
-                            signed != null -> "$signed 个游戏"
-                            record?.signed == true -> "已签到"
-                            else -> "—"
-                        },
+                        if (signed != null) "$signed 个游戏" else "—",
                         style = NumberStyle,
                         color = Ink.ink,
                         fontSize = 30.sp,
@@ -670,7 +666,7 @@ private fun SummaryCard(
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (record?.signed == true) "库街区 今日已签" else "库街区 今日未签",
+                            if (record?.signed == true) "今日已签" else "今日未签",
                             style = NumberSmall,
                             color = Ink.muted,
                             fontSize = 12.sp,
@@ -682,11 +678,7 @@ private fun SummaryCard(
                 val beans = record?.rewards?.get("beans")
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        when {
-                            beans != null -> "+$beans 果豆"
-                            record?.signed == true -> "已签到"
-                            else -> "—"
-                        },
+                        if (beans != null) "+$beans 果豆" else "—",
                         style = NumberStyle,
                         color = Ink.ink,
                         fontSize = 30.sp,
@@ -707,11 +699,7 @@ private fun SummaryCard(
                 val signed = record?.rewards?.get("signed")
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        when {
-                            signed != null -> "$signed 个超话"
-                            record?.signed == true -> "已签到"
-                            else -> "—"
-                        },
+                        if (signed != null) "$signed 个超话" else "—",
                         style = NumberStyle,
                         color = Ink.ink,
                         fontSize = 30.sp,
@@ -719,12 +707,12 @@ private fun SummaryCard(
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (record?.signed == true) "微博 今日已签" else "微博 今日未签",
+                            if (record?.signed == true) "今日已签" else "今日未签",
                             style = NumberSmall,
                             color = Ink.muted,
                             fontSize = 12.sp,
                         )
-                        if (topics != null) {
+                        if (topics != null && topics > (signed ?: 0L)) {
                             Spacer(Modifier.height(3.dp))
                             Text(
                                 "关注 $topics 个超话",
@@ -741,11 +729,7 @@ private fun SummaryCard(
                 val capacity = record?.rewards?.get("capacity")
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        when {
-                            bonus != null -> "+$bonus MB"
-                            record?.signed == true -> "已签到"
-                            else -> "—"
-                        },
+                        if (bonus != null) "+$bonus MB" else "—",
                         style = NumberStyle,
                         color = Ink.ink,
                         fontSize = 30.sp,
@@ -753,7 +737,7 @@ private fun SummaryCard(
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            if (record?.signed == true) "天翼云盘 今日已签" else "天翼云盘 今日未签",
+                            if (record?.signed == true) "今日已签" else "今日未签",
                             style = NumberSmall,
                             color = Ink.muted,
                             fontSize = 12.sp,
@@ -923,15 +907,14 @@ private fun TiebaTaskRows(
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(
-            label = "签到全部关注吧",
+            label = "关注吧签到",
             state = null,
-            note = "逐个签到，失败不影响其它",
+            note = "失败不影响其它",
             trailing = null,
         )
         DetailTaskRow(
             label = "单次上限",
             state = null,
-            note = "关注的吧太多时只签前 N 个",
             trailing = {
                 MaxForumsStepper(value = options.maxForums, onChange = onMaxForumsChange)
             },
@@ -959,7 +942,6 @@ private fun NeteaseTaskRows(
                 record.signed -> "已完成"
                 else -> "待执行"
             },
-            note = "每天 2 成长值",
             trailing = null,
         )
         val yunbeiState = record?.taskStates?.get("yunbei")
@@ -970,18 +952,18 @@ private fun NeteaseTaskRows(
                 "failed" -> "失败"
                 else -> if (record?.signed == true) "待执行" else "—"
             },
-            note = "每天领一次云贝",
             trailing = null,
         )
         val vipState = record?.taskStates?.get("vip")
         DetailTaskRow(
             label = "黑胶乐签",
-            state = when (vipState) {
-                "finish" -> "已完成"
-                "executed" -> "未完成"
+            state = when {
+                !options.vipSign -> null
+                vipState == "finish" -> "已完成"
+                vipState == "executed" -> "未完成"
                 else -> "待执行"
             },
-            note = if (options.vipSign) "VIP 每天 3 成长值" else "默认关闭 · 每天领 3 成长值",
+            note = if (options.vipSign) "会员领成长值" else null,
             trailing = {
                 Switch(
                     checked = options.vipSign,
@@ -994,7 +976,7 @@ private fun NeteaseTaskRows(
         DetailTaskRow(
             label = "登录态续期",
             state = null,
-            note = "登录过期时自动换一张，不用天天重登",
+            note = "过期自动换一张",
             trailing = {
                 Switch(
                     checked = options.autoRenew,
@@ -1057,14 +1039,14 @@ private fun MihoyoGameRow(
     val state = record?.taskStates?.get(key)
     DetailTaskRow(
         label = label,
-        state = when (state) {
-            "finish" -> "已完成"
-            "already" -> "今日已签"
-            "failed" -> "失败"
-            "none" -> "无角色"
+        state = when {
+            !enabled -> null
+            state == "finish" -> "已完成"
+            state == "already" -> "今日已签"
+            state == "failed" -> "失败"
+            state == "none" -> "无角色"
             else -> null
         },
-        note = if (enabled) null else "已关闭",
         trailing = {
             Switch(
                 checked = enabled,
@@ -1110,12 +1092,12 @@ private fun MihoyoBbsRow(
             },
             note = when {
                 error != null -> error
-                !enabled -> "默认关闭 · 每天领米游币"
+                !enabled -> "每天领米游币"
                 captcha -> "去米游社 App 手动打卡一次"
-                record?.error?.contains("社区") == true -> "社区打卡失败，可重新扫码"
+                record?.error?.contains("社区") == true -> "社区打卡失败"
                 !hasStoken -> "缺少社区凭据"
-                state == "executed" -> "打卡失败，可重新扫码"
-                else -> "每天领米游币"
+                state == "executed" -> "打卡失败"
+                else -> null
             },
             trailing = {
                 Switch(
@@ -1178,7 +1160,6 @@ private fun SonkwoTaskRows(record: RunRecord?) {
                 record.signed -> "已完成"
                 else -> "待执行"
             },
-            note = "每天领一次果豆",
             trailing = null,
         )
     }
@@ -1198,11 +1179,6 @@ private fun WeiboTaskRows(record: RunRecord?) {
                 record == null -> "—"
                 record.signed -> "已完成"
                 else -> "待执行"
-            },
-            note = when {
-                record == null -> "逐个签到自己关注的超话"
-                record.signed -> record.rewards["signed"]?.let { "已签 $it 个" } ?: "今日已签"
-                else -> "逐个签到自己关注的超话"
             },
             trailing = null,
         )
@@ -1224,11 +1200,6 @@ private fun Cloud189TaskRows(record: RunRecord?) {
                 record == null -> "—"
                 record.signed -> "已完成"
                 else -> "待执行"
-            },
-            note = when {
-                record == null -> "每天领一次网盘空间"
-                record.signed -> record.rewards["bonus"]?.let { "今日 +$it MB" } ?: "今日已签到"
-                else -> "每天领一次网盘空间"
             },
             trailing = null,
         )

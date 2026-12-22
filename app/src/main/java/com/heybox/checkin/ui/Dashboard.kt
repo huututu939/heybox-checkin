@@ -316,16 +316,18 @@ internal fun AccountCard(
                     fontSize = (subSize * 0.85f).sp,
                 )
             }
-            Spacer(Modifier.height(subGap))
-            Text(
-                state.subtitle,
-                style = NumberSmall,
-                color = Ink.muted,
-                fontSize = subSize.sp,
-                lineHeight = (subSize * 1.5f).sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (state.subtitle.isNotBlank()) {
+                Spacer(Modifier.height(subGap))
+                Text(
+                    state.subtitle,
+                    style = NumberSmall,
+                    color = Ink.muted,
+                    fontSize = subSize.sp,
+                    lineHeight = (subSize * 1.5f).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Spacer(Modifier.width(10.dp))
         StatusMark(
@@ -740,8 +742,8 @@ internal fun SmallAction(text: String, color: Color, onClick: () -> Unit) {
  * 卡片不只是「显示当前状态」——它要让人**看见**今天是怎么一步步走完的：
  * 数字从 0 滚到位，进度条一格一格填上，文案与按钮依次浮现。
  *
- * 执行的时候它还要回答两个问题：**现在轮到谁**、**跑到第几步了**——
- * 所以顶部多了一行「执行现场」，按钮也从一个词变成一个转着的环。
+ * 执行的时候它还要回答一个问题：**现在轮到谁**——顶部显示正在执行的「平台 · 账号」，
+ * 具体跑到哪一步由那张跑着的卡片自己显示；按钮也从一个词变成一个转着的环。
  */
 @Composable
 internal fun ProgressHeader(
@@ -756,8 +758,6 @@ internal fun ProgressHeader(
     running: Boolean = false,
     /** 正在跑的是谁：「平台 · 账号」。 */
     runningLabel: String? = null,
-    /** 正在跑到哪一步。 */
-    runningStage: String = "",
     /** 进场编排：整张卡落下来。 */
     reveal: Animatable<Float, AnimationVector1D>? = null,
 ) {
@@ -887,7 +887,7 @@ internal fun ProgressHeader(
             .padding(18.dp),
     ) {
         if (running) {
-            LiveRow(label = runningLabel, stage = runningStage, scale = scale)
+            LiveRow(label = runningLabel, scale = scale)
             Spacer(Modifier.height(12.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -947,8 +947,10 @@ internal fun ProgressHeader(
                     },
             ) {
                 Text("已完成", style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
-                Spacer(Modifier.height(2.dp))
-                Text(nextText, style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
+                if (nextText.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(nextText, style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
+                }
             }
             if (running) {
                 // 执行中：按钮变成进度环，一眼看出跑到哪了
@@ -994,13 +996,13 @@ internal fun ProgressHeader(
 }
 
 /**
- * 执行现场：正在跑谁、跑到哪一步。
+ * 执行现场：正在跑谁。
  *
  * 执行的时候用户最缺的就是「现在轮到谁」——顶上摆一行，
- * 不用去下面的账号卡里找。
+ * 跑到哪一步交给下面那张正在跑的卡片。
  */
 @Composable
-private fun LiveRow(label: String?, stage: String, scale: Float) {
+private fun LiveRow(label: String?, scale: Float) {
     val accent = Ink.accent
     // 小圆点一直在呼吸：不动就看不出是活的
     val pulse = rememberInfiniteTransition(label = "livePulse")
@@ -1033,17 +1035,7 @@ private fun LiveRow(label: String?, stage: String, scale: Float) {
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
-        Spacer(Modifier.weight(1f))
-        if (stage.isNotBlank()) {
-            Text(
-                stage,
-                style = NumberTiny,
-                color = accent.copy(alpha = 0.85f),
-                fontSize = 11.sp,
-                maxLines = 1,
+                modifier = Modifier.weight(1f),
             )
         }
     }

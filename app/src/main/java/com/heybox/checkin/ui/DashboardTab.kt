@@ -147,35 +147,36 @@ internal fun DashboardTab(
             Spacer(Modifier.height(14.dp))
         }
 
-        item(key = "progress") {
-            // 暂停的账号不参与进度：它今天不会跑，算进分母会出现「已完成 0/1 + 全部已完成」
-            val counted = accounts.filter { states[it.ref]?.kind != AccountState.PAUSED }
-            val done = counted.count { states[it.ref]?.kind == AccountState.DONE }
-            // 可重跑的账号：有凭据、没暂停、登录没过期（过期的只能先重登）
-            val runnable = accounts.count { it.hasCredentials && !it.paused && !it.expired }
-            val actionLabel = todayActionLabel(
-                running = running,
-                pendingCount = pendingCount,
-                runnable = runnable,
-            )
-            val action = when {
-                actionLabel == null -> null
-                pendingCount > 0 -> onRunAll
-                else -> onRunAllForce
+        if (accounts.isNotEmpty()) {
+            item(key = "progress") {
+                // 暂停的账号不参与进度：它今天不会跑，算进分母会出现「已完成 0/1 + 全部已完成」
+                val counted = accounts.filter { states[it.ref]?.kind != AccountState.PAUSED }
+                val done = counted.count { states[it.ref]?.kind == AccountState.DONE }
+                // 可重跑的账号：有凭据、没暂停、登录没过期（过期的只能先重登）
+                val runnable = accounts.count { it.hasCredentials && !it.paused && !it.expired }
+                val actionLabel = todayActionLabel(
+                    running = running,
+                    pendingCount = pendingCount,
+                    runnable = runnable,
+                )
+                val action = when {
+                    actionLabel == null -> null
+                    pendingCount > 0 -> onRunAll
+                    else -> onRunAllForce
+                }
+                ProgressHeader(
+                    done = done,
+                    total = counted.size,
+                    nextText = nextText,
+                    actionLabel = actionLabel,
+                    onAction = action,
+                    segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
+                    running = running,
+                    runningLabel = runningEntry?.let { "${it.platform.label} · ${it.label}" },
+                    reveal = reveal,
+                )
+                Spacer(Modifier.height(14.dp))
             }
-            ProgressHeader(
-                done = done,
-                total = counted.size,
-                nextText = nextText,
-                actionLabel = actionLabel,
-                onAction = action,
-                segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
-                running = running,
-                runningLabel = runningEntry?.let { "${it.platform.label} · ${it.label}" },
-                runningStage = runningEntry?.let { states[it.ref]?.subtitle.orEmpty() }.orEmpty(),
-                reveal = reveal,
-            )
-            Spacer(Modifier.height(14.dp))
         }
 
         if (accounts.isEmpty()) {
@@ -324,13 +325,6 @@ private fun EmptyBoard(onAddPlatform: () -> Unit) {
             style = MaterialTheme.typography.titleMedium,
             color = Ink.ink,
             fontSize = 15.sp,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "加一个平台就能开始",
-            style = NumberTiny,
-            color = Ink.muted,
-            fontSize = 12.sp,
         )
         Spacer(Modifier.height(16.dp))
         Text(

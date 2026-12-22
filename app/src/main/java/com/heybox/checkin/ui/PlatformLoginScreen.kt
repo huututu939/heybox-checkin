@@ -140,7 +140,7 @@ internal fun PlatformLoginScreen(
                 platform = platform,
                 onLoggedIn = onLoggedIn,
                 note = if (platform == Platform.WEIBO) {
-                    "短信验证码提示系统错误时，改用「扫码登录」；也可以点下方「粘贴 Cookie」"
+                    "短信验证码提示「系统错误」时，改用扫码或粘贴 Cookie"
                 } else {
                     null
                 },
@@ -231,7 +231,7 @@ private fun MihoyoLoginScreen(
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "走米哈游通行证官方页面；手机号验证码或扫码都行，登录后自动读取凭据",
+            "米哈游通行证官方页面，登录后自动读取凭据",
             style = NumberTiny,
             color = Ink.muted,
             fontSize = 11.sp,
@@ -673,7 +673,6 @@ private fun NeteaseLoginScreen(
             LoginMethod.PHONE -> WebLoginPane(
                 platform = Platform.NETEASE,
                 onLoggedIn = onLoggedIn,
-                note = "走网易云官方登录页；若提示安全验证，按页面提示完成即可",
                 modifier = Modifier.weight(1f),
             )
         }
@@ -785,7 +784,7 @@ private fun QrLoginPane(
         Spacer(Modifier.height(16.dp))
         Text(
             when (val s = state) {
-                is QrState.Waiting -> "等待扫码"
+                is QrState.Waiting -> "用${platform.label} App 扫一扫"
                 is QrState.Scanned -> "已扫码，在手机上确认"
                 is QrState.Success -> "登录成功"
                 is QrState.Expired -> "二维码已过期，正在换一张"
@@ -795,13 +794,6 @@ private fun QrLoginPane(
             style = MaterialTheme.typography.bodyMedium,
             color = Ink.ink,
             fontSize = 14.sp,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "用${platform.label} App 扫一扫",
-            style = NumberTiny,
-            color = Ink.muted,
-            fontSize = 12.sp,
         )
         if (platform == Platform.NETEASE) {
             Spacer(Modifier.height(4.dp))
@@ -853,7 +845,7 @@ internal fun MihoyoStokenDialog(
     GlassDialog(onDismissRequest = onDismiss) {
         DialogTitle("扫码补全社区凭据")
         Spacer(Modifier.height(8.dp))
-        DialogBody("用米游社 App 扫一扫。只用于酒馆打卡，不影响已有的游戏签到。")
+        DialogBody("只用于酒馆打卡，不影响已有的游戏签到。")
         Spacer(Modifier.height(10.dp))
         Box(modifier = Modifier.fillMaxWidth().height(420.dp)) {
             QrLoginPane(
@@ -1320,14 +1312,6 @@ private fun KuroLoginScreen(
         Box(modifier = Modifier.padding(horizontal = 20.dp)) {
             LoginHead(platform = Platform.KURO, onBack = onBack)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "只签鸣潮每日奖励，不发帖、不互动",
-            style = NumberTiny,
-            color = Ink.muted,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
         Spacer(Modifier.height(10.dp))
         Row(
             modifier = Modifier
@@ -1498,7 +1482,7 @@ private fun KuroWebLoginPane(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "会自动打开登录窗；登录后自动继续",
+                "登录后自动继续",
                 style = NumberTiny,
                 color = Ink.muted,
                 fontSize = 11.sp,

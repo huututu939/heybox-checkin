@@ -132,7 +132,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         )
         Spacer(Modifier.height(2.dp))
         Text(
-            "盒签 · 小黑盒 / B 站 / 贴吧 / 网易云 / 米游社 / 森空岛 / 库街区 / 杉果 / 微博 / 天翼云盘",
+                "盒签 · 多平台自动签到",
             style = MaterialTheme.typography.bodyMedium,
             color = Ink.muted,
         )
@@ -407,14 +407,6 @@ private fun ReferenceRepo(name: String, url: String, link: String) {
             )
             Spacer(Modifier.height(2.dp))
             Text(url, style = NumberTiny, color = Ink.accent)
-            Spacer(Modifier.height(3.dp))
-            Text(
-                "MIT License",
-                style = MaterialTheme.typography.labelSmall,
-                color = Ink.muted,
-                fontSize = 10.5.sp,
-                letterSpacing = 0.sp,
-            )
         }
         Text("›", style = MaterialTheme.typography.titleMedium, color = Ink.muted)
     }
@@ -459,14 +451,6 @@ private fun SupportCard() {
                     color = Ink.ink,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.5.sp,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "如果它确实帮到了你，去仓库点个 Star 就是最好的支持，也能让更多人找到它。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
                 )
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

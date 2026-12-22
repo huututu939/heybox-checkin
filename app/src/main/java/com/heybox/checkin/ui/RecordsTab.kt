@@ -121,13 +121,16 @@ internal fun RecordsTab(
                         color = Ink.ink,
                         fontSize = 22.sp,
                     )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        selectedEntry?.let { "${it.platform.label} · ${it.label}" } ?: "全部账号",
-                        style = NumberTiny,
-                        color = Ink.muted,
-                        fontSize = 11.sp,
-                    )
+                    // 选中某个账号时在标题下留个名字：筛选条会横向滚走，选中态可能不在屏幕上
+                    selectedEntry?.let { entry ->
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            "${entry.platform.label} · ${entry.label}",
+                            style = NumberTiny,
+                            color = Ink.muted,
+                            fontSize = 11.sp,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))

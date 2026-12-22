@@ -347,17 +347,16 @@ private fun EmptyInbox(syncing: Boolean, lastCheckOk: Boolean) {
         EnvelopeGlyph(modifier = Modifier.size(46.dp), color = Ink.muted.copy(alpha = 0.65f))
         Spacer(Modifier.height(12.dp))
         Text("暂时没有通知", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
-        Spacer(Modifier.height(5.dp))
-        Text(
-            when {
-                syncing -> "正在同步…"
-                !lastCheckOk -> "拉取失败，检查网络后点右上角刷新"
-                else -> "有新的公告会出现在这里"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
-        )
+        // 同步中的提示在标题下面已经有了；拉取失败才需要在空态里多一句指引
+        if (!syncing && !lastCheckOk) {
+            Spacer(Modifier.height(5.dp))
+            Text(
+                "拉取失败，检查网络后点右上角刷新",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.muted,
+                fontSize = 11.5.sp,
+            )
+        }
     }
 }
 

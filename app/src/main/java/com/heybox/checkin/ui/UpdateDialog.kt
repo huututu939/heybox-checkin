@@ -227,10 +227,10 @@ internal fun UpdateDialog(
 
         when (val s = stage) {
             UpdateStage.Ready -> {
-                DialogBody("可以直接在应用内下载安装，覆盖后登录态和历史都还在。")
+                DialogBody("覆盖安装，登录态与历史保留。")
                 if (cellular) {
                     Spacer(Modifier.height(6.dp))
-                    DialogBody("现在用的是移动网络，建议连 WiFi 再下；连上后回到 App 会自动在后台下载。", color = Ink.accent)
+                    DialogBody("移动网络，建议连 WiFi 再下。", color = Ink.accent)
                 }
             }
 
@@ -262,14 +262,10 @@ internal fun UpdateDialog(
                 }
             }
 
-            is UpdateStage.Downloaded -> DialogBody("已经下好了，点「安装」交给系统安装器。")
+            is UpdateStage.Downloaded -> DialogBody("下载完成，可以安装。")
 
             is UpdateStage.NeedPermission -> DialogBody(
-                if (s.file == null) {
-                    "系统需要你允许「盒签」安装应用。先打开开关，回到 App 会自动接着下载并安装。"
-                } else {
-                    "已经下好了。打开开关后回到 App 会自动弹出安装，不用重新下载。"
-                },
+                "打开系统里的「盒签」安装开关，回到 App 会自动继续。",
             )
 
             is UpdateStage.Failed -> DialogBody(

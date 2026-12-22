@@ -70,13 +70,6 @@ internal fun AccountScreen(
 
         Spacer(Modifier.height(10.dp))
         Text("账号与平台", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "每个平台最多 2 个账号，暂停只影响该账号。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 12.sp,
-        )
 
         Spacer(Modifier.height(16.dp))
         accounts.forEach { account ->

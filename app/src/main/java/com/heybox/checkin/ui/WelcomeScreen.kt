@@ -68,7 +68,7 @@ fun WelcomeScreen(onAccept: () -> Unit) {
         }
     }
 
-    val ready = agreed && remaining <= 0
+    val ready = canContinue(agreed, remaining)
 
     Column(
         modifier = Modifier
@@ -80,12 +80,6 @@ fun WelcomeScreen(onAccept: () -> Unit) {
         Text("盒签", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
         Spacer(Modifier.height(10.dp))
         Text("开始之前", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "三件事，看完再决定要不要用。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Ink.muted,
-        )
 
         Spacer(Modifier.height(26.dp))
         NoticeBlock(
@@ -111,14 +105,14 @@ fun WelcomeScreen(onAccept: () -> Unit) {
                 "请勿用于代签、售卖。若要发给别人，请自行确认平台协议与当地法规。",
         )
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
         Text(
-            "第一个账号登录后，会带你检查权限、自启动并试跑一次；跳过的话，之后也能到「设置 → 值守」补齐。",
+            "登录后会带你检查权限，并试跑一次。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
         )
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
         ConsentRow(agreed = agreed, onToggle = { agreed = !agreed })
 
         Spacer(Modifier.height(16.dp))
@@ -147,7 +141,7 @@ fun WelcomeScreen(onAccept: () -> Unit) {
         }
         Spacer(Modifier.height(12.dp))
         Text(
-            footerText(agreed, remaining),
+            footerText(),
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
             modifier = Modifier.fillMaxWidth(),
@@ -156,12 +150,11 @@ fun WelcomeScreen(onAccept: () -> Unit) {
     }
 }
 
-/** 底部那行小字：倒计时期间说还剩几秒，结束后回到「继续即表示同意」。 */
-internal fun footerText(agreed: Boolean, remaining: Int): String = when {
-    remaining > 0 -> "倒计时结束后才能进入 · 剩余 $remaining 秒"
-    agreed -> "继续即表示你已阅读并同意以上说明 · v${BuildConfig.VERSION_NAME}"
-    else -> "勾选后才能进入 · v${BuildConfig.VERSION_NAME}"
-}
+/** 两道门槛：停留满 [READ_SECONDS] 秒并勾选同意，才能进入。 */
+internal fun canContinue(agreed: Boolean, remaining: Int): Boolean = agreed && remaining <= 0
+
+/** 底部只留版本号：阅读倒计时和勾选提示都在主按钮上，不重复写一遍。 */
+internal fun footerText(): String = "v${BuildConfig.VERSION_NAME}"
 
 @Composable
 private fun ConsentRow(agreed: Boolean, onToggle: () -> Unit) {
@@ -214,16 +207,10 @@ private fun ConsentRow(agreed: Boolean, onToggle: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                "我已阅读并同意",
+                "我已阅读并同意以上说明",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Ink.ink,
                 fontWeight = FontWeight.SemiBold,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                "并自行承担账号风控与平台协议相关风险。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
             )
         }
     }

@@ -30,12 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
 
 /** 一条常见问题：问题 + 可以直接照做的解决办法。 */
@@ -278,13 +278,6 @@ internal fun FaqScreen(onBack: () -> Unit) {
 
         Spacer(Modifier.height(10.dp))
         Text("常见问题", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "先在这里找；找不到再抓日志发出来。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
-        )
 
         SECTIONS.forEach { section ->
             Spacer(Modifier.height(18.dp))
@@ -342,10 +335,11 @@ private fun FaqCard(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
             )
             Spacer(Modifier.size(8.dp))
             Text(
-                if (expanded) "收起" else "展开",
-                style = NumberTiny,
+                "›",
+                style = MaterialTheme.typography.titleMedium,
                 color = Ink.muted,
-                fontSize = 10.sp,
+                fontSize = 16.sp,
+                modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 90f else 0f },
             )
         }
         if (expanded) {

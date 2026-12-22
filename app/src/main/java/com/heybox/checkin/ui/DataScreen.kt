@@ -121,7 +121,7 @@ internal fun DataScreen(
         Text("数据与备份", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
         Spacer(Modifier.height(3.dp))
         Text(
-            "所有账号的签到记录都可以导出成 CSV 或 JSON；换机器时用这两份文件带走历史与设置。",
+            "换机时用备份带走历史与设置。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
             fontSize = 11.5.sp,
@@ -156,7 +156,7 @@ internal fun DataScreen(
 
         Spacer(Modifier.height(10.dp))
         Text(
-            "配置含定时、外观、通知这些偏好，以及各平台的账号选项；不含账号、密钥与推送地址。",
+            "配置不含账号、密钥与推送地址。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
             fontSize = 11.sp,
@@ -170,7 +170,7 @@ internal fun DataScreen(
         GlassDialog(onDismissRequest = { exportText = null }, scrollable = true) {
             DialogTitle("导出配置")
             Spacer(Modifier.height(8.dp))
-            DialogBody("复制这段文字，换台机器后在「导入配置」里粘贴。含定时、外观、通知这些偏好和各平台的账号选项，不含账号、密钥与推送地址。")
+            DialogBody("含定时、外观、通知这些偏好和各平台的账号选项，不含账号、密钥与推送地址。")
             Spacer(Modifier.height(10.dp))
             SelectionContainer {
                 Text(text, style = NumberTiny, color = Ink.ink, fontSize = 11.sp, lineHeight = 17.sp)

@@ -87,33 +87,36 @@ internal fun SettingsTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val state = when {
+                    accounts.isEmpty() -> "还没有账号，添加后才会排定时"
+                    !plan.scheduled -> ""
+                    // nextAt 只统计「真的会跑」的账号；为 0 时要说清楚是哪种原因，
+                    // 别让登录过期的用户跑去翻精确闹钟权限
+                    plan.nextAt <= 0L && accounts.any { it.expired } ->
+                        "有账号登录过期 · 重新登录后恢复排定"
+                    plan.nextAt <= 0L && accounts.none { it.hasCredentials } ->
+                        "账号还没登录 · 登录后才会排定时"
+                    plan.nextAt <= 0L && accounts.all { it.paused } ->
+                        "账号已暂停 · 恢复后才会排定"
+                    plan.nextAt <= 0L -> "已开启，但系统暂未允许排定 · 检查精确闹钟权限"
+                    // 时间已经过去：闹钟多半被系统清掉了。实话说清楚，
+                    // 别让用户盯着一个不会再触发的时间。
+                    com.heybox.checkin.data.NextKindText.isExpired(plan.nextAt, now) ->
+                        "上次的闹钟已过期 · 打开 App 会重排"
+                    else -> "下次 ${formatTime(plan.nextAt)} · " +
+                        com.heybox.checkin.data.NextKindText.describe(plan.nextKind)
+                }
                 Column(modifier = Modifier.weight(1f)) {
                     Text("每天自动签到", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        when {
-                            accounts.isEmpty() -> "还没有账号，添加后才会排定时"
-                            !plan.scheduled -> "关闭中"
-                            // nextAt 只统计「真的会跑」的账号；为 0 时要说清楚是哪种原因，
-                            // 别让登录过期的用户跑去翻精确闹钟权限
-                            plan.nextAt <= 0L && accounts.any { it.expired } ->
-                                "有账号登录过期 · 重新登录后恢复排定"
-                            plan.nextAt <= 0L && accounts.none { it.hasCredentials } ->
-                                "账号还没登录 · 登录后才会排定时"
-                            plan.nextAt <= 0L && accounts.all { it.paused } ->
-                                "账号已暂停 · 恢复后才会排定"
-                            plan.nextAt <= 0L -> "已开启，但系统暂未允许排定 · 检查精确闹钟权限"
-                            // 时间已经过去：闹钟多半被系统清掉了。实话说清楚，
-                            // 别让用户盯着一个不会再触发的时间。
-                            com.heybox.checkin.data.NextKindText.isExpired(plan.nextAt, now) ->
-                                "上次的闹钟已过期 · 打开 App 会重排"
-                            else -> "下次 ${formatTime(plan.nextAt)} · " +
-                                com.heybox.checkin.data.NextKindText.describe(plan.nextKind)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
-                    )
+                    if (state.isNotBlank()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            state,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ink.muted,
+                            fontSize = 11.5.sp,
+                        )
+                    }
                 }
                 Switch(
                     checked = plan.scheduled,
@@ -175,14 +178,14 @@ internal fun SettingsTab(
         Card {
             ToggleRow(
                 title = "签到成功后通知",
-                note = "关闭后只提醒失败和连续漏签",
+                note = "关闭时只提醒失败和漏签",
                 checked = successNotify,
                 onChange = onSuccessNotify,
             )
             HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
             ToggleRow(
                 title = "夜间静音",
-                note = "${SessionStore.QUIET_START_HOUR}:00 – 次日 ${SessionStore.QUIET_END_HOUR}:00 的成功通知不弹，失败照常",
+                note = "${SessionStore.QUIET_START_HOUR}:00 – 次日 ${SessionStore.QUIET_END_HOUR}:00 不通知，失败照常",
                 checked = nightQuiet,
                 onChange = onNightQuiet,
             )
@@ -190,7 +193,7 @@ internal fun SettingsTab(
             val enabledPush = remember(pushRevision) { store.enabledPushCount() }
             ChevronRow(
                 text = "推送渠道",
-                note = "签到成功或失败都推到群里",
+                note = "推到群机器人",
                 status = if (enabledPush > 0) "已开启 $enabledPush 个" else "未开启",
                 onClick = { pushOpen = true },
             )
@@ -230,7 +233,6 @@ internal fun SettingsTab(
             ChevronRow(
                 text = "数据与备份",
                 glyph = RowGlyph.Export,
-                note = "导出记录、备份与配置",
                 onClick = onData,
             )
         }

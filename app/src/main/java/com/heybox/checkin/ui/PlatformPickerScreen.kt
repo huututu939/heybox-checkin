@@ -92,16 +92,16 @@ internal fun PlatformPickerScreen(
                     Spacer(Modifier.height(2.dp))
                     Text(
                         when (platform) {
-                            Platform.HEYBOX -> "手机号验证码登录"
+                            Platform.HEYBOX -> "手机号登录"
                             Platform.BILIBILI -> "扫码或手机号"
                             Platform.TIEBA -> "手机号登录"
                             Platform.NETEASE -> "扫码或手机号"
                             Platform.MIHOYO -> "网页登录 · 原神/崩铁/绝区零/崩坏3"
                             Platform.SKLAND -> "扫码或网页 · 明日方舟/终末地"
                             Platform.KURO -> "网页登录 · 鸣潮/战双"
-                            Platform.SONKWO -> "网页登录 · 每日签到"
+                            Platform.SONKWO -> "网页登录"
                             Platform.WEIBO -> "网页登录 · 超话签到"
-                            Platform.CLOUD189 -> "扫码 · 每日签到"
+                            Platform.CLOUD189 -> "扫码登录"
                         },
                         style = NumberTiny,
                         color = Ink.muted,
@@ -114,22 +114,14 @@ internal fun PlatformPickerScreen(
                     color = if (full) Ink.muted else Ink.ink,
                     fontSize = 12.sp,
                 )
-                Spacer(Modifier.width(4.dp))
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(if (full) Ink.line else Ink.ink.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (!full) {
-                        Text(
-                            "＋",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Ink.ink,
-                            fontSize = 14.sp,
-                        )
-                    }
+                if (!full) {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "›",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Ink.muted,
+                        fontSize = 18.sp,
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))

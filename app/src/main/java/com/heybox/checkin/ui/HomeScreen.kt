@@ -617,7 +617,8 @@ internal fun HomeScreen(
         // 暂停的账号没有待执行，但也不能算「全部已完成」——它今天可能压根没跑
         pausedCount > 0 && pausedCount == accounts.size -> "全部账号已暂停"
         pausedCount > 0 -> "另有 $pausedCount 个账号已暂停"
-        else -> "全部已完成"
+        // 全部完成时数字、绿色和分段条已经把状态说清，不再写一句「全部已完成」
+        else -> ""
     }
 
     // 「执行 N」和「一键执行」共用同一段串行循环，避免两份逻辑跑偏
@@ -1077,10 +1078,8 @@ internal fun HomeScreen(
             DialogTitle("先在最近任务里锁定盒签")
             Spacer(Modifier.height(10.dp))
             DialogBody(
-                "开启后，离开 App 时会结束任务，多任务里不再留下盒签卡片。\n\n" +
-                    "请先在最近任务里长按盒签卡片并锁定，再回来开启：没锁定时卡片直接消失，" +
-                    "系统可能顺手把进程一起回收，定时闹钟也会失效，只能重新打开 App 补排。\n\n" +
-                    "锁定后点下面的按钮。",
+                "开启后离开 App 会结束任务，多任务里不再留下盒签卡片。\n\n" +
+                    "请先在最近任务里长按盒签卡片并锁定：没锁定时卡片直接消失，系统可能顺手把进程一起回收，定时闹钟也会失效。",
             )
             DialogActions(
                 primary = "已锁定，开启",
@@ -1261,7 +1260,7 @@ internal fun accountState(context: Context, entry: AccountEntry): AccountCardSta
     return when {
         record.signed && record.error == null -> AccountCardState(
             kind = AccountState.DONE,
-            subtitle = summary ?: "今天已完成",
+            subtitle = summary.orEmpty(),
             time = time,
         )
         record.error != null -> AccountCardState(
@@ -1271,7 +1270,7 @@ internal fun accountState(context: Context, entry: AccountEntry): AccountCardSta
         )
         else -> AccountCardState(
             kind = AccountState.DONE,
-            subtitle = summary ?: "今天已完成",
+            subtitle = summary.orEmpty(),
             time = time,
         )
     }

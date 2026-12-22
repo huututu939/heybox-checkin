@@ -200,14 +200,8 @@ internal fun ReadyScreen(
 
         Spacer(Modifier.height(12.dp))
         Text("就绪检查", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "开好权限，再试跑一次真实签到。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Ink.muted,
-        )
 
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -216,31 +210,28 @@ internal fun ReadyScreen(
         ) {
             ReadyRow(
                 title = "通知权限",
-                note = "签到结果和失败提醒靠它",
+                note = "结果与失败提醒",
                 ok = permissions.notify,
-                action = "去开启",
                 onAction = { (context as? MainActivity)?.askNotificationPermission() },
             )
             ReadyDivider()
             ReadyRow(
                 title = "忽略电池优化",
-                note = "否则夜里可能被系统清掉",
+                note = "防止夜间被系统清理",
                 ok = permissions.battery,
-                action = "去开启",
                 onAction = { requestIgnoreBattery(context) },
             )
             ReadyDivider()
             ReadyRow(
                 title = "精确闹钟",
-                note = "否则触发时间会漂",
+                note = "保证准时触发",
                 ok = permissions.exactAlarm,
-                action = "去开启",
                 onAction = { requestExactAlarm(context) },
             )
             ReadyDivider()
             ReadyRow(
                 title = "自启动 / 后台运行",
-                note = "系统不给检测接口，开完回来打开这一项",
+                note = "开完后回来手动打开",
                 ok = startupConfirmed,
                 onAction = { showStartupHelp = true },
                 clickableWhenOk = true,
@@ -259,7 +250,7 @@ internal fun ReadyScreen(
             ReadyDivider()
             ReadyRow(
                 title = "每天自动签到",
-                note = if (autoSign) "到点自动执行" else "关掉就只剩手动执行",
+                note = null,
                 ok = autoSign,
                 trailing = {
                     Switch(
@@ -365,7 +356,7 @@ private fun ReadyDivider() {
 }
 
 /**
- * 就绪页一行：左边是状态，中间是名称与后果，右边要么是可点的「去开启」，
+ * 就绪页一行：左边是状态，中间是名称与后果，右边要么是箭头入口，
  * 要么是一个开关（自启动确认 / 自动签到）。
  */
 @Composable
@@ -373,12 +364,11 @@ private fun ReadyRow(
     title: String,
     note: String?,
     ok: Boolean,
-    action: String? = null,
     onAction: (() -> Unit)? = null,
     clickableWhenOk: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    // 就绪后不再挂「去开启」：状态已经说明一切，再留一个入口只会让人以为还要点
+    // 就绪后不再挂入口：状态已经说明一切，再留一个箭头只会让人以为还要点
     val effectiveAction = if (ok && !clickableWhenOk) null else onAction
     Row(
         modifier = Modifier
@@ -415,13 +405,13 @@ private fun ReadyRow(
         if (trailing != null) {
             Spacer(Modifier.width(10.dp))
             trailing()
-        } else if (action != null && !ok) {
+        } else if (effectiveAction != null) {
             Spacer(Modifier.width(10.dp))
             Text(
-                action,
-                style = MaterialTheme.typography.bodySmall,
+                "›",
+                style = MaterialTheme.typography.titleMedium,
                 color = Ink.accent,
-                fontSize = 12.sp,
+                fontSize = 18.sp,
             )
         }
     }

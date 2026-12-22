@@ -172,7 +172,7 @@ fun LoginScreen(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            "没插卡也能收码：验证码会发到绑定手机，填到下一步。",
+            "没插卡也能收码。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
         )
@@ -227,7 +227,7 @@ fun LoginScreen(
                     .height(2.dp),
             )
             Spacer(Modifier.height(10.dp))
-            Text("首次登录要跑一次官方设备指纹，十几秒内别退出；之后加账号会直接复用", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Text("首次登录较慢，请勿退出", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
         if (message.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))

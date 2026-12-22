@@ -110,14 +110,14 @@ private fun ChannelList(
 ) {
     DialogTitle("推送渠道")
     Spacer(Modifier.height(8.dp))
-    DialogBody("签到成功或失败都会推到群里。备用机不在身边时，用主力手机也能看到结果。")
+    DialogBody("签到成功或失败都会推到群里。")
     Spacer(Modifier.height(6.dp))
     // 汇总开关跟渠道放一起：它改的是「一天推几条」，不是「推到哪」
     var digest by remember { mutableStateOf(store.pushDigest()) }
     val context = LocalContext.current
     ToggleRow(
         title = "全部跑完再推",
-        note = "所有账号跑完后合成一条，不再每个账号各推一次",
+        note = "所有账号合成一条",
         checked = digest,
         onChange = { on ->
             store.setPushDigest(on)
@@ -270,8 +270,6 @@ private fun ChannelForm(
     }
 
     DialogTitle("${kind.label}推送")
-    Spacer(Modifier.height(8.dp))
-    DialogBody("签到成功或失败都会推到${kind.label}群里。")
     Spacer(Modifier.height(12.dp))
 
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -344,9 +342,8 @@ private fun ChannelForm(
             append(channel.guide)
             // 只有钉钉/飞书有加签这回事；企业微信没有，别让用户白找
             if (secretLabel != null) {
-                append("安全设置选「加签」或「签名校验」时填密钥；只选「自定义关键词」可以留空，关键词填「盒签」即可。")
+                append("安全设置选「加签」或「签名校验」时填密钥；自定义关键词填「盒签」。")
             }
-            append("地址和密钥只保存在本机，不进配置导出与历史备份。")
         },
         style = MaterialTheme.typography.bodySmall,
         color = Ink.muted,
