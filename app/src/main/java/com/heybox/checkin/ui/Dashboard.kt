@@ -348,6 +348,7 @@ internal fun AccountCard(
             justDone = justDone,
             onRelogin = onRelogin,
             onResume = onResume,
+            onOpen = onClick,
         )
     }
 }
@@ -359,6 +360,7 @@ internal fun StatusMark(
     justDone: Boolean,
     onRelogin: () -> Unit,
     onResume: () -> Unit,
+    onOpen: () -> Unit,
 ) {
     when (state.kind) {
         AccountState.DONE -> Row(verticalAlignment = Alignment.CenterVertically) {
@@ -374,7 +376,7 @@ internal fun StatusMark(
         }
         AccountState.EXPIRED -> SmallAction("重登", Ink.error, onRelogin)
         AccountState.PAUSED -> SmallAction("继续", Ink.ink, onResume)
-        AccountState.FAILED -> MarkAlert()
+        AccountState.FAILED -> SmallAction("去修复", Ink.error, onOpen)
         AccountState.NONE -> SmallAction("登录", Ink.accent, onRelogin)
     }
 }
@@ -731,18 +733,6 @@ internal fun MarkClock() {
         drawCircle(color, radius = w * 0.42f, center = Offset(w / 2, w / 2), style = stroke)
         drawLine(color, Offset(w / 2, w * 0.30f), Offset(w / 2, w * 0.52f), stroke.width, StrokeCap.Round)
         drawLine(color, Offset(w / 2, w * 0.52f), Offset(w * 0.66f, w * 0.60f), stroke.width, StrokeCap.Round)
-    }
-}
-
-@Composable
-internal fun MarkAlert() {
-    val color = Ink.error
-    Canvas(Modifier.size(18.dp)) {
-        val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
-        val w = size.width
-        drawCircle(color, radius = w * 0.42f, center = Offset(w / 2, w / 2), style = stroke)
-        drawLine(color, Offset(w / 2, w * 0.30f), Offset(w / 2, w * 0.55f), 1.8.dp.toPx(), StrokeCap.Round)
-        drawCircle(color, radius = w * 0.05f, center = Offset(w / 2, w * 0.70f))
     }
 }
 

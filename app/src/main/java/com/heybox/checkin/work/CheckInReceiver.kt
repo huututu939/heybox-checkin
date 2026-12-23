@@ -16,6 +16,13 @@ class CheckInReceiver : BroadcastReceiver() {
             return
         }
 
+        // 当晚未执行审计：到点核对今天到底有没有任何记录
+        if (intent.action == Scheduler.ACTION_NIGHT_AUDIT) {
+            val day = intent.getIntExtra(Scheduler.EXTRA_NIGHT_AUDIT_DAY, 0)
+            CheckInService.startNightAudit(context, day)
+            return
+        }
+
         // 旧版排下的闹钟没有账号 extra：缺省落到小黑盒槽位 0（升级前唯一的账号），
         // 不能落到「当前账号」——用户升级后可能已经切到第二个号
         val ref = AccountRef.parse(intent.getStringExtra(Scheduler.EXTRA_ACCOUNT))

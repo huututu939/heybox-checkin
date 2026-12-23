@@ -62,6 +62,7 @@ internal fun SettingsTab(
     onAbout: () -> Unit,
     onManageAccounts: () -> Unit,
     onData: () -> Unit,
+    onStatus: () -> Unit,
     store: SessionStore,
     /** 当前时间，用来判断「下次执行」是不是已经过期。 */
     now: Long = System.currentTimeMillis(),
@@ -170,6 +171,8 @@ internal fun SettingsTab(
             PermissionRow("忽略电池优化", permissions.battery, PermGlyph.Battery, onClick = { onFix("battery") })
             PermissionRow("精确闹钟", permissions.exactAlarm, PermGlyph.Alarm, onClick = { onFix("alarm") })
             PermissionRow("自启动 / 后台运行", null, PermGlyph.Power, onClick = onAutostart)
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow("运行状态", RowGlyph.Info, note = "下一次、今天和近 7 天", onClick = onStatus)
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("运行自检", RowGlyph.Check, onClick = { selfCheckOpen = true })
         }

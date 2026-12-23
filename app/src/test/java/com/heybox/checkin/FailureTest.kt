@@ -5,7 +5,9 @@ import com.heybox.checkin.core.HeyboxHttpException
 import com.heybox.checkin.core.RunTimeoutException
 import com.heybox.checkin.core.SessionExpiredException
 import com.heybox.checkin.data.FailureKind
+import com.heybox.checkin.data.canAutoRetry
 import com.heybox.checkin.data.classifyFailure
+import com.heybox.checkin.data.failureGuidance
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import org.junit.Assert.assertEquals
@@ -84,5 +86,24 @@ class FailureTest {
     @Test
     fun `卡住分类能被反解出来`() {
         assertEquals(FailureKind.STALLED, FailureKind.from("stalled"))
+    }
+
+    @Test
+    fun `登录和验证码不自动重试，其它分类可重试`() {
+        assertEquals(false, FailureKind.SESSION.canAutoRetry)
+        assertEquals(false, FailureKind.CAPTCHA.canAutoRetry)
+        assertEquals(true, FailureKind.NETWORK.canAutoRetry)
+        assertEquals(true, FailureKind.RATE_LIMIT.canAutoRetry)
+        assertEquals(true, FailureKind.OTHER.canAutoRetry)
+    }
+
+    @Test
+    fun `每种失败分类都有一句可执行的下一步`() {
+        FailureKind.entries.forEach { kind ->
+            assertTrue("$kind 缺少处理建议", failureGuidance(kind).isNotBlank())
+        }
+        assertTrue(failureGuidance(FailureKind.SESSION).contains("重新登录"))
+        assertTrue(failureGuidance(FailureKind.CAPTCHA).contains("官方 App"))
+        assertTrue(failureGuidance(FailureKind.STALLED).contains("后台"))
     }
 }

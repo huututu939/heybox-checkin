@@ -83,6 +83,21 @@ class WatchdogTest {
     }
 
     @Test
+    fun `超过迟到上界就不再自动补签`() {
+        val now = at(2026, 11, 27, 22, 30)
+        assertFalse(
+            Watchdog.shouldCatchUp(
+                now = now,
+                nextTrigger = 0L,
+                ranToday = false,
+                hasRecordToday = false,
+                windowStartHour = 8,
+                lateDeadline = at(2026, 11, 27, 22),
+            ),
+        )
+    }
+
+    @Test
     fun `截止检查排在窗口结束后十分钟`() {
         val now = at(2026, 11, 27, 10)
         assertEquals(at(2026, 11, 27, 20, 10), Scheduler.deadlineMillis(now, 8, 20))

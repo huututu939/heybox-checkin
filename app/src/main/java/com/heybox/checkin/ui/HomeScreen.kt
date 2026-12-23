@@ -120,6 +120,7 @@ private sealed interface HomePage {
     data object About : HomePage
     data object Faq : HomePage
     data object Data : HomePage
+    data object Status : HomePage
     data object Picker : HomePage
     data class Login(val platform: Platform) : HomePage
 }
@@ -128,7 +129,7 @@ private sealed interface HomePage {
 private fun HomePage.order(): Int = when (this) {
     HomePage.Main -> 0
     HomePage.Inbox, is HomePage.Detail, HomePage.Accounts,
-    HomePage.About, HomePage.Faq, HomePage.Data -> 1
+    HomePage.About, HomePage.Faq, HomePage.Data, HomePage.Status -> 1
     HomePage.Picker -> 2
     is HomePage.Login -> 3
 }
@@ -158,12 +159,18 @@ internal fun HomeScreen(
     previewRunning: Boolean = false,
     /** 走查用：循环演示「待执行 → 执行中 → 已完成」，专门看完成那一刻的动效。 */
     previewMotion: Boolean = false,
+    /** 走查用：直接打开运行状态页。 */
+    previewStatus: Boolean = false,
     onAppearanceChange: (String) -> Unit,
     onAccountsChanged: () -> Unit,
     onAddPlatform: (Platform) -> Unit,
     onLoggedInPlatform: (Platform, Map<String, String>, String, String?) -> Unit,
     reloginRequest: AccountRef? = null,
     onReloginRequestConsumed: () -> Unit = {},
+    repairRequest: AccountRef? = null,
+    onRepairRequestConsumed: () -> Unit = {},
+    openStatusRequest: Boolean = false,
+    onOpenStatusConsumed: () -> Unit = {},
     onReloginAccount: (AccountRef) -> Unit,
     onLogoutAccount: (AccountRef) -> Unit,
 ) {
@@ -173,6 +180,7 @@ internal fun HomeScreen(
     var showAbout by remember { mutableStateOf(false) }
     var showFaq by remember { mutableStateOf(false) }
     var showData by remember { mutableStateOf(false) }
+    var showStatus by remember { mutableStateOf(previewStatus) }
     var showAccounts by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var loginPlatform by remember { mutableStateOf<Platform?>(null) }
@@ -519,6 +527,35 @@ internal fun HomeScreen(
         }
     }
 
+    // 失败通知的「查看处理」：只落到账号详情，不清凭据，也不打开登录流程
+    LaunchedEffect(repairRequest) {
+        val ref = repairRequest ?: return@LaunchedEffect
+        onRepairRequestConsumed()
+        if (accounts.any { it.ref == ref }) {
+            inboxOpen = false
+            showPicker = false
+            showAccounts = false
+            showFaq = false
+            showData = false
+            showStatus = false
+            detailRef = ref
+        }
+    }
+
+    // 未执行提醒点进来：直接看运行状态
+    LaunchedEffect(openStatusRequest) {
+        if (!openStatusRequest) return@LaunchedEffect
+        onOpenStatusConsumed()
+        inboxOpen = false
+        showPicker = false
+        showAccounts = false
+        showFaq = false
+        showData = false
+        showAbout = false
+        detailRef = null
+        showStatus = true
+    }
+
     val inboxUnread = inbox.count { it.id !in inboxReadIds }
     val markInboxRead: (String) -> Unit = { id ->
         if (id !in inboxReadIds) {
@@ -590,7 +627,7 @@ internal fun HomeScreen(
 
     // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
     val secondaryVisible = inboxOpen || showPicker || loginPlatform != null ||
-        detailRef != null || showAccounts || showAbout || showFaq || showData
+        detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus
 
     // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
     BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
@@ -672,6 +709,7 @@ internal fun HomeScreen(
         showAbout -> HomePage.About
         showFaq -> HomePage.Faq
         showData -> HomePage.Data
+        showStatus -> HomePage.Status
         else -> HomePage.Main
     }
 
@@ -916,6 +954,29 @@ internal fun HomeScreen(
                 onHistoryChanged = { onAccountsChanged() },
             )
             }
+            HomePage.Status -> {
+            RunStatusScreen(
+                plan = plan,
+                accounts = accounts,
+                states = states,
+                permissions = permissions,
+                resumeTick = resumeTick,
+                previewHistory = previewHistory,
+                onBack = { showStatus = false },
+                onFix = { target ->
+                    when (target) {
+                        "notify" -> openAppSettings(context)
+                        "battery" -> requestIgnoreBattery(context)
+                        "alarm" -> requestExactAlarm(context)
+                    }
+                },
+                onAutostart = { startupHelp = true },
+                onOpenAccount = { ref ->
+                    showStatus = false
+                    detailRef = ref
+                },
+            )
+            }
             HomePage.Main -> {
         Box(modifier = Modifier.fillMaxSize()) {
             PageContentLayer(pageBackdrop) {
@@ -1068,6 +1129,7 @@ internal fun HomeScreen(
                             onAbout = { showAbout = true },
                             onManageAccounts = { showAccounts = true },
                             onData = { showData = true },
+                            onStatus = { showStatus = true },
                             store = store,
                         )
                     }

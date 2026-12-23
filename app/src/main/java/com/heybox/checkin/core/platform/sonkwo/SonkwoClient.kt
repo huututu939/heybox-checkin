@@ -205,17 +205,75 @@ internal class SonkwoClient(private val http: PlatformHttp) {
         return json
     }
 
-    /** 只读登录态探测：签到记录接口同样要求有效 token。 */
-    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult =
-        try {
-            clockInfo(cookies)
-            SessionProbeResult.Ok()
+    /**
+     * 只读登录态探测：签到记录接口同样要求有效 token。
+     *
+     * 关键点和 [runDaily] 一样：`access_token` 过期时先用 `refresh_token` 换新。
+     * 以前这里直接查 clockInfo，token 过期就报「登录已过期」——用户去签一次到
+     * （runDaily 会刷新）又好了，自检却误报成掉登录。
+     */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult {
+        var jar = cookies
+        var refreshed: Map<String, String>? = null
+
+        // 快到期就先换，省掉一次注定 401 的请求。
+        if (accessExpiring(jar)) {
+            when (val next = refresh(jar)) {
+                is Refresh.Ok -> {
+                    jar = next.cookies
+                    refreshed = jar
+                }
+                Refresh.Rejected -> Unit
+                is Refresh.Unreachable ->
+                    return SessionProbeResult.Unavailable(next.kind, next.message, refreshed)
+            }
+        }
+
+        fun probeOnce(): SessionProbeResult = try {
+            clockInfo(jar)
+            SessionProbeResult.Ok(refreshed)
         } catch (e: AlreadyChecked) {
             // 「今天已经签过」不是登录问题，凭据还有效
-            SessionProbeResult.Ok()
+            SessionProbeResult.Ok(refreshed)
         } catch (e: SessionExpired) {
-            SessionProbeResult.Expired(e.message ?: "杉果登录已过期")
+            // access_token 过期：换一张再试；换不了才让用户重新登录。
+            when (val next = refresh(jar)) {
+                is Refresh.Ok -> {
+                    jar = next.cookies
+                    refreshed = jar
+                    try {
+                        clockInfo(jar)
+                        SessionProbeResult.Ok(refreshed)
+                    } catch (e2: AlreadyChecked) {
+                        SessionProbeResult.Ok(refreshed)
+                    } catch (e2: SessionExpired) {
+                        SessionProbeResult.Expired("杉果登录已过期", refreshed)
+                    } catch (e2: IOException) {
+                        SessionProbeResult.Unavailable(
+                            FailureKind.NETWORK,
+                            e2.message ?: "网络不通",
+                            refreshed,
+                        )
+                    } catch (e2: Exception) {
+                        SessionProbeResult.Unavailable(
+                            FailureKind.OTHER,
+                            e2.message ?: "探测失败",
+                            refreshed,
+                        )
+                    }
+                }
+                Refresh.Rejected -> SessionProbeResult.Expired("杉果登录已过期", refreshed)
+                is Refresh.Unreachable ->
+                    SessionProbeResult.Unavailable(next.kind, next.message, refreshed)
+            }
+        } catch (e: IOException) {
+            SessionProbeResult.Unavailable(FailureKind.NETWORK, e.message ?: "网络不通", refreshed)
+        } catch (e: Exception) {
+            SessionProbeResult.Unavailable(FailureKind.OTHER, e.message ?: "探测失败", refreshed)
         }
+
+        return probeOnce()
+    }
 
     /** 提交签到，返回拿到的果豆数；0 表示没带奖励字段。 */
     private fun doClockIn(cookies: Map<String, String>): Long {

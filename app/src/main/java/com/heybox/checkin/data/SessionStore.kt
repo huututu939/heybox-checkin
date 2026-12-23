@@ -815,6 +815,38 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
      */
     fun takeLateRetry(): Boolean = takeDailyBudget(key(KEY_LATE_RETRY_DAY), key(KEY_LATE_RETRY_COUNT), 1)
 
+    /** 看门狗 JobService 每次跑过的时间；0 表示还没记录过。 */
+    fun watchdogLastAt(): Long = prefs.getLong(KEY_WATCHDOG_LAST_AT, 0L)
+
+    fun setWatchdogLastAt(at: Long) = prefs.edit().putLong(KEY_WATCHDOG_LAST_AT, at).apply()
+
+    /** 当晚未执行审计的预计触发时刻与归属日。 */
+    fun nightAuditPlanAt(): Long = prefs.getLong(KEY_NIGHT_AUDIT_PLAN_AT, 0L)
+
+    fun nightAuditPlanDay(): Int = prefs.getInt(KEY_NIGHT_AUDIT_PLAN_DAY, 0)
+
+    fun setNightAuditPlan(at: Long, day: Int) = prefs.edit()
+        .putLong(KEY_NIGHT_AUDIT_PLAN_AT, at)
+        .putInt(KEY_NIGHT_AUDIT_PLAN_DAY, day)
+        .apply()
+
+    fun clearNightAuditPlan() = prefs.edit()
+        .remove(KEY_NIGHT_AUDIT_PLAN_AT)
+        .remove(KEY_NIGHT_AUDIT_PLAN_DAY)
+        .apply()
+
+    /** 当天（按执行归属日）的未执行提醒是否已经处理过，处理过就不再重复发。 */
+    fun nightAuditDone(day: Int): Boolean = prefs.getInt(KEY_NIGHT_AUDIT_DONE_DAY, 0) == day
+
+    fun markNightAuditDone(day: Int) =
+        prefs.edit().putInt(KEY_NIGHT_AUDIT_DONE_DAY, day).apply()
+
+    /** 汇总推送已经把这个归属日的「今天还没执行」带给用户了。 */
+    fun digestStuckDay(): Int = prefs.getInt(KEY_DIGEST_STUCK_DAY, 0)
+
+    fun markDigestStuck(day: Int) =
+        prefs.edit().putInt(KEY_DIGEST_STUCK_DAY, day).apply()
+
     /** 按天计数的预算：跨天自动归零，到上限后返回 false。 */
     private fun takeDailyBudget(dayKey: String, countKey: String, limit: Int): Boolean {
         val today = todayKey()
@@ -914,6 +946,14 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_RETRY_COUNT = "retry_count"
         private const val KEY_LATE_RETRY_DAY = "late_retry_day"
         private const val KEY_LATE_RETRY_COUNT = "late_retry_count"
+        /** 看门狗周期任务上次真正跑过的时间：运行状态页用来判断兜底还活着。 */
+        private const val KEY_WATCHDOG_LAST_AT = "watchdog_last_at"
+        /** 当晚未执行审计：计划时刻、归属日（yyyyMMdd）、已经提醒过的归属日。 */
+        private const val KEY_NIGHT_AUDIT_PLAN_AT = "night_audit_plan_at"
+        private const val KEY_NIGHT_AUDIT_PLAN_DAY = "night_audit_plan_day"
+        private const val KEY_NIGHT_AUDIT_DONE_DAY = "night_audit_done_day"
+        /** 汇总推送已经带过「今天还没执行」的归属日，本地不再重复提醒。 */
+        private const val KEY_DIGEST_STUCK_DAY = "digest_stuck_day"
         private const val KEY_APPEARANCE = "appearance"
         private const val KEY_HIDE_RECENT = "hide_recent"
         private const val KEY_PAUSED = "paused"

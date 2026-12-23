@@ -80,8 +80,12 @@ object Watchdog {
         ranToday: Boolean,
         hasRecordToday: Boolean,
         windowStartHour: Int,
+        lateDeadline: Long = Long.MAX_VALUE,
     ): Boolean {
         if (ranToday || hasRecordToday) return false
+        // 超过窗口结束 +2 小时的迟到容差就不再自动补：那个时间点应该由
+        // 未执行提醒告诉用户，而不是在深夜突然跑一遍。
+        if (now > lateDeadline) return false
         val start = Calendar.getInstance().apply {
             timeInMillis = now
             set(Calendar.HOUR_OF_DAY, windowStartHour.coerceIn(0, 23))
@@ -142,6 +146,7 @@ object Watchdog {
 
     /** 周期任务用：不直接起服务，把下一次排到 1 分钟后，由闹钟去拉起。 */
     fun repairAlarm(context: Context, now: Long = System.currentTimeMillis()) {
+        SessionStore(context).setWatchdogLastAt(now)
         AccountRegistry.all(context).forEach { entry ->
             val ref = entry.ref
             when (decide(context, ref, now)) {
@@ -161,6 +166,8 @@ object Watchdog {
         if (store.pushDigest() && store.pushInbox().isNotEmpty() && now >= Scheduler.digestDeadline(context, now)) {
             Scheduler.armDigest(context, now + 60_000L)
         }
+        // 审计闹钟丢了也要补挂；计划时刻已过的由 MissedRun.checkDue 在 JobService 里补做。
+        Scheduler.armNightAudit(context, now)
     }
 
     /** 看门狗该做什么：正常补签 / 当晚补签 / 什么都不做。 */
@@ -231,6 +238,7 @@ object Watchdog {
             ranToday = AccountRegistry.ranToday(context, ref),
             hasRecordToday = record != null,
             windowStartHour = store.windowStart(),
+            lateDeadline = Scheduler.lateDeadlineMillis(now, store.windowStart(), store.windowEnd()),
         )
     }
 

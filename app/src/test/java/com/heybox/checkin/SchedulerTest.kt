@@ -172,4 +172,34 @@ class SchedulerTest {
         }
         assertTrue("主闹钟分布过窄：$hours", hours.max() - hours.min() >= 2)
     }
+
+    /* ---------------------------------------------------- 当晚未执行审计 */
+
+    @Test
+    fun `每晚审计排在窗口结束两小时十分钟`() {
+        val plan = Scheduler.nightAuditPlan(at(2026, 12, 11, 10, 0), 8, 20)
+        assertEquals(at(2026, 12, 11, 22, 10), plan.at)
+        assertEquals(20261211, plan.day)
+    }
+
+    @Test
+    fun `审计时刻已过就排到明天`() {
+        val plan = Scheduler.nightAuditPlan(at(2026, 12, 11, 23, 0), 8, 20)
+        assertEquals(at(2026, 12, 12, 22, 10), plan.at)
+        assertEquals(20261212, plan.day)
+    }
+
+    @Test
+    fun `二十四点窗口的凌晨仍归前一天`() {
+        val plan = Scheduler.nightAuditPlan(at(2026, 12, 11, 1, 0), 8, 24)
+        assertEquals(at(2026, 12, 11, 2, 10), plan.at)
+        assertEquals(20261210, plan.day)
+    }
+
+    @Test
+    fun `二十四点窗口清晨应排当天而不是推到后天`() {
+        val plan = Scheduler.nightAuditPlan(at(2026, 12, 11, 7, 0), 8, 24)
+        assertEquals(at(2026, 12, 12, 2, 10), plan.at)
+        assertEquals(20261211, plan.day)
+    }
 }

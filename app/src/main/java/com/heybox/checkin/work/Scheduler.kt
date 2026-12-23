@@ -33,9 +33,18 @@ object Scheduler {
     /** 汇总推送的兜底时刻到了：把攒着的结果发出去。 */
     const val ACTION_DIGEST = "com.heybox.checkin.DIGEST_PUSH"
 
+    /** 当晚未执行审计：执行时段结束一段时间后，检查今天到底有没有跑过。 */
+    const val ACTION_NIGHT_AUDIT = "com.heybox.checkin.NIGHT_AUDIT"
+    /** 审计通知携带的执行归属日（yyyyMMdd），跨午夜时不能按触发时刻的「今天」算。 */
+    const val EXTRA_NIGHT_AUDIT_DAY = "night_audit_day"
+
     private const val REQUEST_CODE = 1000
     private const val REQUEST_CODE_DEADLINE = 2000
     private const val REQUEST_CODE_DIGEST = 3000
+    private const val REQUEST_CODE_NIGHT_AUDIT = 4000
+
+    /** 审计比迟到容差再晚 10 分钟：避开 22:00 的汇总兜底与当晚补签的收尾。 */
+    private const val NIGHT_AUDIT_BUFFER_MS = 10 * 60_000L
     private const val DAY_MS = 24L * 3600 * 1000
 
     /** 窗口结束后再等 10 分钟：给当天最后一个随机点留出执行时间，再判定为漏签。 */
@@ -140,9 +149,15 @@ object Scheduler {
         if (skipToday || com.heybox.checkin.data.AccountRegistry.ranToday(context, ref)) {
             if (sameDay) at = nextTriggerMillis(todayWindowEnd(now, start, end), start, end, bias = bias)
         } else if (!sameDay && catchUp) {
-            // 今天还没跑，但今天的随机窗口已经过完 → 补一次，1–3 分钟后执行
-            at = now + 60_000L + Random.nextLong(0, 120_000L)
-            kind = com.heybox.checkin.data.NextKind.CATCHUP
+            // 今天还没跑，但窗口已经过完：迟到容差内补一次，1–3 分钟后执行；
+            // 超过 2 小时就不再自动跑，避免 23 点打开 App 还突然签到——
+            // 那个时刻应该交给「未执行提醒」和用户手动执行。
+            if (now <= lateDeadlineMillis(now, start, end)) {
+                at = now + 60_000L + Random.nextLong(0, 120_000L)
+                kind = com.heybox.checkin.data.NextKind.CATCHUP
+            } else {
+                at = nextTriggerMillis(now, start, end, bias = bias)
+            }
         }
 
         // 闹钟排不上（极少数 ROM 同时拒绝精确与兜底闹钟）时不要谎报「已排定」。
@@ -190,6 +205,9 @@ object Scheduler {
     ): Long {
         val store = SessionStore(context)
         val at = deadlineMillis(now, store.windowStart(), store.windowEnd())
+        // 截止闹钟每次重挂都顺手重挂全局审计：所有排程路径都会走到这里，
+        // 不用再去每个调用点补一遍。
+        armNightAudit(context, now)
         return if (scheduleAt(context, at, deadlinePendingIntent(context, ref))) at else 0L
     }
 
@@ -244,6 +262,74 @@ object Scheduler {
             manager.cancel(pending)
             pending.cancel()
         }
+    }
+
+    /**
+     * 当晚未执行审计的计划：触发时刻 + 它对应的执行归属日。
+     *
+     * `endHour = 24` 时窗口跨到次日 0 点，凌晨的一小段仍属于昨天的执行日；
+     * 不能直接用触发时刻的「今天」去查记录，否则会把昨晚误判成今晚没跑。
+     */
+    internal data class NightAuditPlan(val at: Long, val day: Int)
+
+    internal fun nightAuditPlan(
+        now: Long,
+        startHour: Int,
+        endHour: Int,
+        graceMs: Long = LATE_GRACE_MS + NIGHT_AUDIT_BUFFER_MS,
+    ): NightAuditPlan {
+        val start = startHour.coerceIn(0, 23)
+        val end = endHour.coerceIn(start + 1, 24)
+        val todayStart = windowStartToday(now, start)
+        // endHour=24：凌晨还没到今天的窗口时，上一轮（昨天）的审计可能还没到点。
+        // 只有「上一轮审计还没发生」才归到昨天；已经过了就排今天这一轮，不能直接 +24h。
+        if (end == 24 && now < todayStart) {
+            val previousDay = now - DAY_MS
+            val previousAt = todayWindowEnd(previousDay, start, end) + graceMs
+            if (now < previousAt) return NightAuditPlan(previousAt, dayKeyOf(previousDay))
+        }
+        var at = todayWindowEnd(now, start, end) + graceMs
+        var day = dayKeyOf(now)
+        if (at <= now) {
+            at += DAY_MS
+            day = dayKeyOf(at)
+        }
+        return NightAuditPlan(at, day)
+    }
+
+    /** 把当晚审计闹钟落到下一天；计划也写进 prefs，看门狗 Job 丢了闹钟时可以补做。 */
+    fun armNightAudit(context: Context, now: Long = System.currentTimeMillis()): Long {
+        val store = SessionStore(context)
+        if (!store.scheduledEnabled()) {
+            cancelNightAudit(context)
+            return 0L
+        }
+        val plan = nightAuditPlan(now, store.windowStart(), store.windowEnd())
+        store.setNightAuditPlan(plan.at, plan.day)
+        val ok = scheduleAt(context, plan.at, nightAuditPendingIntent(context, plan.day))
+        return if (ok) plan.at else 0L
+    }
+
+    fun cancelNightAudit(context: Context) {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pending = PendingIntent.getBroadcast(
+            context,
+            REQUEST_CODE_NIGHT_AUDIT,
+            Intent(context, CheckInReceiver::class.java).setAction(ACTION_NIGHT_AUDIT),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        )
+        if (pending != null) {
+            manager.cancel(pending)
+            pending.cancel()
+        }
+        SessionStore(context).clearNightAuditPlan()
+    }
+
+    private fun dayKeyOf(millis: Long): Int {
+        val calendar = Calendar.getInstance().apply { timeInMillis = millis }
+        return calendar.get(Calendar.YEAR) * 10000 +
+            (calendar.get(Calendar.MONTH) + 1) * 100 +
+            calendar.get(Calendar.DAY_OF_MONTH)
     }
 
     fun schedule(
@@ -355,6 +441,7 @@ object Scheduler {
         // 旧版升级上来的槽位 0 即使还没登记进 accounts，也把裸 requestCode 清掉
         cancel(context, AccountRef.heybox(0))
         Watchdog.cancel(context)
+        cancelNightAudit(context)
     }
 
     fun isSameLocalDay(a: Long, b: Long): Boolean {
@@ -403,6 +490,16 @@ object Scheduler {
         context,
         REQUEST_CODE_DIGEST,
         Intent(context, CheckInReceiver::class.java).setAction(ACTION_DIGEST),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** 当晚未执行审计：全局一个，带执行归属日。 */
+    private fun nightAuditPendingIntent(context: Context, day: Int): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        REQUEST_CODE_NIGHT_AUDIT,
+        Intent(context, CheckInReceiver::class.java)
+            .setAction(ACTION_NIGHT_AUDIT)
+            .putExtra(EXTRA_NIGHT_AUDIT_DAY, day),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 }

@@ -16,8 +16,8 @@ android {
         applicationId = "com.heybox.checkin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 66
-        versionName = "2.3.11"
+        versionCode = 67
+        versionName = "2.4.0"
         // UI 回归测试要能起真正的 Activity
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

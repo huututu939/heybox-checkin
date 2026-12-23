@@ -44,10 +44,12 @@ import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.core.platform.PlatformAuthenticator
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformOptions
 import com.heybox.checkin.data.PlatformStore
 import com.heybox.checkin.data.RunRecord
+import com.heybox.checkin.data.failureGuidance
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.NumberStyle
@@ -80,9 +82,22 @@ internal fun AccountDetailScreen(
     onTogglePause: (Boolean) -> Unit,
     onDelete: () -> Unit,
 ) {
-    BackHandler { onBack() }
     // 删除是清凭据 + 历史的不可逆操作，必须先确认
     var askDelete by remember { mutableStateOf(false) }
+    var showFailureFaq by remember { mutableStateOf(false) }
+    var failureFaqQuestion by remember { mutableStateOf<String?>(null) }
+    var failureFaqSection by remember { mutableStateOf("checkin") }
+    var showStartupHelp by remember { mutableStateOf(false) }
+    // 失败卡里点「查看处理」：在详情页内部打开 FAQ，别经过首页二级页的优先级判断
+    if (showFailureFaq) {
+        FaqScreen(
+            onBack = { showFailureFaq = false },
+            initialSectionKey = failureFaqSection,
+            initialQuestion = failureFaqQuestion,
+        )
+        return
+    }
+    BackHandler { onBack() }
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -218,6 +233,20 @@ internal fun AccountDetailScreen(
 
         Spacer(Modifier.height(16.dp))
         SummaryCard(entry = entry, record = record, onRelogin = onRelogin)
+        if (record?.error != null) {
+            Spacer(Modifier.height(12.dp))
+            FailureCard(
+                record = record,
+                onRelogin = onRelogin,
+                onRun = onRun,
+                onOpenFaq = { section, question ->
+                    failureFaqSection = section
+                    failureFaqQuestion = question
+                    showFailureFaq = true
+                },
+                onOpenStartupHelp = { showStartupHelp = true },
+            )
+        }
 
         when (entry.platform) {
             Platform.HEYBOX -> {
@@ -408,6 +437,73 @@ internal fun AccountDetailScreen(
                 showBbsQr = false
             },
         )
+    }
+
+    if (showStartupHelp) {
+        StartupHelpDialog(
+            onDismiss = { showStartupHelp = false },
+            onOpenSettings = {
+                showStartupHelp = false
+                openStartupSettings(context)
+            },
+        )
+    }
+}
+
+/** 统一失败卡：把「为什么失败、下一步做什么」放在详情页最显眼的位置。 */
+@Composable
+private fun FailureCard(
+    record: RunRecord,
+    onRelogin: () -> Unit,
+    onRun: () -> Unit,
+    onOpenFaq: (section: String, question: String?) -> Unit,
+    onOpenStartupHelp: () -> Unit,
+) {
+    val kind = FailureKind.from(record.errorKind)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(24.dp)
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "本次未签到",
+                style = MaterialTheme.typography.titleMedium,
+                color = Ink.error,
+                modifier = Modifier.weight(1f),
+            )
+            Text(kind.label, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 11.5.sp)
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            record.error ?: "没有留下失败原因",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Ink.ink,
+            fontSize = 13.sp,
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            failureGuidance(kind),
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink.muted,
+            fontSize = 11.5.sp,
+            lineHeight = 17.sp,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (kind) {
+                FailureKind.SESSION -> SmallAction("重新登录", Ink.error, onRelogin)
+                FailureKind.CAPTCHA -> SmallAction("查看处理方法", Ink.accent) {
+                    onOpenFaq("checkin", "提示需要人机验证")
+                }
+                FailureKind.STALLED -> SmallAction("检查后台限制", Ink.accent, onOpenStartupHelp)
+                else -> SmallAction("立即重试", Ink.accent, onRun)
+            }
+            SmallAction("常见问题", Ink.muted) {
+                onOpenFaq(if (kind == FailureKind.SESSION) "login" else "checkin", null)
+            }
+        }
     }
 }
 

@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,12 +34,15 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
+import kotlin.math.roundToInt
 
 /** 一条常见问题：问题 + 可以直接照做的解决办法。 */
 private data class Faq(
@@ -49,7 +53,18 @@ private data class Faq(
 private data class FaqSection(
     val title: String,
     val items: List<Faq>,
-)
+) {
+    /** 稳定 key：详情页的失败卡要按分类跳进来，不能依赖中文标题。 */
+    val key: String
+        get() = when (title) {
+            "签到" -> "checkin"
+            "登录" -> "login"
+            "通知与推送" -> "notify"
+            "账号与平台" -> "account"
+            "数据与备份" -> "data"
+            else -> "other"
+        }
+}
 
 /**
  * 常见问题页：把散在 README 与实际反馈里的处理办法收进 App。
@@ -81,8 +96,8 @@ private val SECTIONS = listOf(
             ),
             Faq(
                 "某天完全没跑",
-                "多半是后台被杀。到「设置 → 值守」逐项检查：通知权限、忽略电池优化、精确闹钟、自启动。\n\n" +
-                    "另外在最近任务里把盒签卡片锁定，能少被系统清一次。记录页里没有那天，就是真的没执行。",
+                "偶尔一次多半是后台被杀。到「设置 → 值守」逐项检查：通知权限、忽略电池优化、精确闹钟、自启动；也可以点「运行状态」看下次执行和近 7 天记录。\n\n" +
+                    "如果整晚没有任何记录，盒签会在执行时段结束约两小时后发一条「未执行提醒」。另外在最近任务里把盒签卡片锁定，能少被系统清一次。记录页里没有那天，就是真的没执行。",
             ),
             Faq(
                 "提示需要人机验证",
@@ -268,15 +283,29 @@ private val SECTIONS = listOf(
 )
 
 @Composable
-internal fun FaqScreen(onBack: () -> Unit) {
+internal fun FaqScreen(
+    onBack: () -> Unit,
+    /** 从失败卡「查看处理」进来时定位到某一节，例如 checkin / login。 */
+    initialSectionKey: String? = null,
+    /** 进来时自动展开的问题。 */
+    initialQuestion: String? = null,
+) {
     BackHandler { onBack() }
-    var expanded by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var expanded by remember(initialQuestion) {
+        mutableStateOf(if (initialQuestion != null) setOf(initialQuestion) else emptySet())
+    }
+    val scroll = rememberScrollState()
+    var sectionY by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(initialSectionKey, sectionY) {
+        val y = sectionY
+        if (initialSectionKey != null && y != null) scroll.scrollTo(y)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scroll)
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(8.dp))
@@ -293,7 +322,13 @@ internal fun FaqScreen(onBack: () -> Unit) {
                 section.title,
                 style = MaterialTheme.typography.labelSmall,
                 color = Ink.muted,
-                modifier = Modifier.padding(start = 2.dp, bottom = 8.dp),
+                modifier = Modifier
+                    .padding(start = 2.dp, bottom = 8.dp)
+                    .onGloballyPositioned { coords ->
+                        if (section.key == initialSectionKey) {
+                            sectionY = coords.positionInParent().y.roundToInt()
+                        }
+                    },
             )
             section.items.forEach { item ->
                 FaqCard(

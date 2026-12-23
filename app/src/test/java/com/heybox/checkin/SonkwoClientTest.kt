@@ -5,6 +5,7 @@ import com.heybox.checkin.core.PreparedRequest
 import com.heybox.checkin.core.Transport
 import com.heybox.checkin.core.TransportResponse
 import com.heybox.checkin.core.platform.PlatformHttp
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.core.platform.sonkwo.SonkwoClient
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
@@ -432,5 +433,95 @@ class SonkwoClientTest {
 
         assertTrue(!result.success)
         assertEquals("签到失败，请刷新页面后重试", result.summary)
+    }
+
+    @Test
+    fun `探测遇到 401 时会先刷新再确认，不是直接报过期`() {
+        var infoCalls = 0
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") -> {
+                    infoCalls++
+                    if (infoCalls == 1) {
+                        throw HeyboxHttpException(401, """{"success":false,"errorCode":1000,"errorMsg":"未登录"}""")
+                    }
+                    """{"success":true,"data":{"lastClockInAt":"2026-12-10 23:00:00"}}"""
+                }
+                request.url.endsWith("/auth/session/login/refresh") ->
+                    """{"success":true,"data":{"token":"tok-2","refreshToken":"rt-2"}}"""
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).probeSession(
+            mapOf("access_token" to "stale", "refresh_token" to "rt"),
+        )
+
+        assertTrue(result is SessionProbeResult.Ok)
+        assertEquals("tok-2", (result as SessionProbeResult.Ok).refreshedCookies?.get("access_token"))
+        assertEquals(2, infoCalls)
+    }
+
+    @Test
+    fun `探测时刷新被拒才算登录过期`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") ->
+                    throw HeyboxHttpException(401, """{"success":false,"errorCode":1000}""")
+                request.url.endsWith("/refresh") ->
+                    throw HeyboxHttpException(400, """{"success":false,"errorCode":401}""")
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).probeSession(
+            mapOf("access_token" to "stale", "refresh_token" to "rt"),
+        )
+
+        assertTrue(result is SessionProbeResult.Expired)
+    }
+
+    @Test
+    fun `探测时刷新网络失败不算掉登录`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") ->
+                    throw HeyboxHttpException(401, """{"success":false,"errorCode":1000}""")
+                request.url.endsWith("/refresh") -> throw java.io.IOException("连接超时")
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).probeSession(
+            mapOf("access_token" to "stale", "refresh_token" to "rt"),
+        )
+
+        assertTrue(result is SessionProbeResult.Unavailable)
+        assertEquals(FailureKind.NETWORK, (result as SessionProbeResult.Unavailable).kind)
+    }
+
+    @Test
+    fun `探测时 token 快过期会先刷新，不空打一次 401`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("clockInfo") ->
+                    """{"success":true,"data":{"lastClockInAt":"2026-12-10 23:00:00"}}"""
+                request.url.endsWith("/auth/session/login/refresh") ->
+                    """{"success":true,"data":{"token":"tok-2","refreshToken":"rt-2"}}"""
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).probeSession(
+            mapOf(
+                "access_token" to "stale",
+                "refresh_token" to "rt",
+                "access_token_expires_in" to (System.currentTimeMillis() - 60_000L).toString(),
+            ),
+        )
+
+        assertTrue(result is SessionProbeResult.Ok)
+        assertEquals("tok-2", bearer(fake.requests.first { it.url.contains("clockInfo") }))
+        assertTrue(fake.requests.none { it.url.contains("clockInfo") && bearer(it) == "stale" })
     }
 }

@@ -59,6 +59,27 @@ data class Failure(
     val hint: String,
 )
 
+/** 这类失败值不值得自动重试：登录要人重登，验证码要人去过，重试只会空跑。 */
+val FailureKind.canAutoRetry: Boolean
+    get() = this != FailureKind.SESSION && this != FailureKind.CAPTCHA
+
+/**
+ * 没有把当次的具体提示存下来时，按失败分类给一句通用处理建议。
+ *
+ * 通知里原本有 [Failure.hint] 的现场文案；记录页和账号详情只能拿到
+ * `RunRecord.errorKind`，所以需要一份稳定的分类文案，避免两处各写一套。
+ */
+fun failureGuidance(kind: FailureKind): String = when (kind) {
+    FailureKind.NETWORK -> "检查手机网络；盒签会在当晚自动重试，也可以点「立即重试」。"
+    FailureKind.SERVER -> "平台服务暂时异常，稍后会自动重试；一直失败可以先停一天。"
+    FailureKind.SESSION -> "点「重新登录」重新走一次登录，历史和定时不会丢。"
+    FailureKind.CAPTCHA -> "自动签到过不去这一关；打开对应平台官方 App 手动完成一次签到或验证，之后盒签会恢复。"
+    FailureKind.RATE_LIMIT -> "别连续手动点；等下一次自动重试。"
+    FailureKind.VERIFY -> "请求发出去了但还没核对到账，稍后会自动复查。"
+    FailureKind.STALLED -> "手机在后台限制了盒签；到系统设置允许后台运行 / 自启动，并把电池优化设为不限制。"
+    FailureKind.OTHER -> "可以点「立即重试」再跑一次；反复失败就到设置 → 运行状态里做一次自检。"
+}
+
 /**
  * 把签到过程中的异常翻译成失败分类。
  *

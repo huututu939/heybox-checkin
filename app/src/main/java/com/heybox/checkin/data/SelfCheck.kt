@@ -1,13 +1,11 @@
 package com.heybox.checkin.data
 
-import android.app.job.JobScheduler
 import android.content.Context
 import android.os.Build
 import com.heybox.checkin.core.HeyboxSign
 import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.device.OfficialDeviceIdentity
 import com.heybox.checkin.device.ShaderProvider
-import com.heybox.checkin.work.Watchdog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -40,7 +38,7 @@ suspend fun runSelfCheck(
     val battery = PermissionState.batteryAllowed(context)
     val exact = PermissionState.exactAlarmAllowed(context)
     val scheduled = store.scheduledEnabled()
-    val watchdog = watchdogScheduled(context)
+    val watchdog = watchdogRegistered(context)
     val token = !config?.session?.tokenId.isNullOrBlank()
     // 自检顺便拉一次服务端 shader 版本：这既是诊断，也是官方 App 启动时做的事。
     val shaderFetched = if (config != null) {
@@ -61,7 +59,6 @@ suspend fun runSelfCheck(
 
     buildList {
         add(summarizeAccounts(accounts))
-        add(summarizeHealth(health))
         add(
             CheckItem(
                 label = "通知权限",
@@ -249,13 +246,6 @@ internal fun summarizeSchedule(
     )
 }
 
-
-private fun watchdogScheduled(context: Context): Boolean {
-    val jobs = (context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler)
-        ?.allPendingJobs
-        .orEmpty()
-    return jobs.any { it.id == Watchdog.JOB_ID }
-}
 
 /** 只求「能不能连上」，不读内容；4xx 也算通，5xx 与异常算不通。 */
 /** 复制到剪贴板时的文本。 */

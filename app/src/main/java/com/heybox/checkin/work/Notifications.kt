@@ -35,14 +35,21 @@ object Notifications {
      */
     private const val SESSION_CHANNEL_ID = "checkin_session"
 
+    /** 当晚该跑没跑单独一条通道：和时间段、后台清理有关，和单账号失败不是一回事。 */
+    private const val MISSED_CHANNEL_ID = "checkin_missed"
+
     private const val SERVICE_ID = 10
     private const val RESULT_ID = 11
     private const val UPDATE_ALERT_ID = 12
     /** 登录态提醒的编号段：不能和结果通知撞，否则会覆盖当天的签到结果。 */
     private const val SESSION_ID = 13
+    /** 未执行提醒固定一条，用独立段避开结果/登录态通知的编号。 */
+    private const val MISSED_ID = 300
     private const val RETRY_REQUEST = 42
     private const val LOGIN_REQUEST = 43
     private const val UPDATE_REQUEST = 44
+    private const val REPAIR_REQUEST = 45
+    private const val STATUS_REQUEST = 60
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -71,6 +78,13 @@ object Notifications {
             manager.createNotificationChannel(
                 NotificationChannel(SESSION_CHANNEL_ID, "登录态提醒", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "登录即将到期或已经失效时提醒一次"
+                },
+            )
+        }
+        if (manager.getNotificationChannel(MISSED_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(MISSED_CHANNEL_ID, "未执行提醒", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "执行时段结束后仍没有任何执行记录时提醒一次"
                 },
             )
         }
@@ -165,10 +179,21 @@ object Notifications {
                     ),
                 )
                 .setAutoCancel(true)
-                .setContentIntent(if (session) loginIntent(context, ref) else openApp(context))
+                .setContentIntent(
+                    when {
+                        session -> loginIntent(context, ref)
+                        !success -> repairIntent(context, ref)
+                        else -> openApp(context)
+                    },
+                )
                 .apply {
-                    if (session) addAction(0, "重新登录", loginIntent(context, ref))
-                    else if (!success) addAction(0, "立即重试", retryIntent(context, ref))
+                    when {
+                        session -> addAction(0, "重新登录", loginIntent(context, ref))
+                        // 人机验证自动重试一定过不去，给「查看处理」比给「重试」有用
+                        !success && kind == FailureKind.CAPTCHA ->
+                            addAction(0, "查看处理", repairIntent(context, ref))
+                        !success -> addAction(0, "立即重试", retryIntent(context, ref))
+                    }
                 }
                 .build(),
         )
@@ -214,6 +239,57 @@ object Notifications {
             .putExtra(MainActivity.EXTRA_OPEN_LOGIN_TOKEN, SessionStore(context).openLoginToken())
             .putExtra(Scheduler.EXTRA_ACCOUNT, ref.id)
             .putExtra(Scheduler.EXTRA_SLOT, ref.slot)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /**
+     * 当晚该跑没跑：一条汇总通知，列出没有执行记录的账号。
+     *
+     * 点击进入运行状态页，用户能直接看到下次排程、权限与最近记录。
+     */
+    fun missedRun(context: Context, labels: List<String>, staleDay: Boolean) {
+        if (labels.isEmpty()) return
+        ensureChannel(context)
+        val dayWord = if (staleDay) "上一轮" else "今天"
+        val title = if (labels.size == 1) {
+            "${dayWord}还有 1 个账号没执行"
+        } else {
+            "${dayWord}还有 ${labels.size} 个账号没执行"
+        }
+        val text = labels.joinToString("、")
+        val notification = NotificationCompat.Builder(context, MISSED_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_checkin)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("执行时段已经结束，这些账号没有任何执行记录：$text"))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(openStatusIntent(context))
+            .addAction(0, "查看状态", openStatusIntent(context))
+            .build()
+        runCatching {
+            context.getSystemService(NotificationManager::class.java).notify(MISSED_ID, notification)
+        }
+    }
+
+    /** 点失败通知的正文/「查看处理」：只导航到账号详情，不清凭据。 */
+    private fun repairIntent(context: Context, ref: AccountRef): PendingIntent = PendingIntent.getActivity(
+        context,
+        REPAIR_REQUEST + ref.lockCode,
+        Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN_REPAIR, true)
+            .putExtra(Scheduler.EXTRA_ACCOUNT, ref.id)
+            .putExtra(Scheduler.EXTRA_SLOT, ref.slot)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun openStatusIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        STATUS_REQUEST,
+        Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN_STATUS, true)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )

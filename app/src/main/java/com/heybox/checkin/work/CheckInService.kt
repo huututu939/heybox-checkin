@@ -21,7 +21,6 @@ import com.heybox.checkin.core.platform.Platforms
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.AppLog
-import com.heybox.checkin.data.DigestAccount
 import com.heybox.checkin.data.Failure
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.HistoryBackup
@@ -34,7 +33,10 @@ import com.heybox.checkin.data.PushWebhooks
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.classifyFailure
+import com.heybox.checkin.data.canAutoRetry
 import com.heybox.checkin.data.dayKey
+import com.heybox.checkin.data.digestAccounts
+import com.heybox.checkin.data.failureGuidance
 import com.heybox.checkin.data.missStreak
 import com.heybox.checkin.data.resultMessage
 import com.heybox.checkin.device.OfficialDeviceIdentity
@@ -88,6 +90,26 @@ class CheckInService : Service() {
                     recheckDigest()
                     // 发汇总的这几秒里可能有账号到点被排进了等待队列，顺手接着跑完
                     drainQueue()
+                } finally {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+            return START_NOT_STICKY
+        }
+        // 当晚未执行审计：不跑账号，只核对今天有没有任何记录，然后提醒或安静退出
+        if (intent?.action == Scheduler.ACTION_NIGHT_AUDIT) {
+            val day = intent.getIntExtra(Scheduler.EXTRA_NIGHT_AUDIT_DAY, 0)
+            val busy = job?.isActive == true
+            startForeground(SERVICE_ID, Notifications.serviceNotification(this, null, "正在核对今晚执行…"))
+            if (busy) {
+                // 有账号正在跑，说明今天不是「完全没跑」；交给正在跑的那次收尾即可。
+                // 不要在这里 stopForeground，否则会把正在跑的进度通知一起撤掉。
+                return START_NOT_STICKY
+            }
+            job = scope.launch {
+                try {
+                    MissedRun.checkAndNotify(this@CheckInService, day)
                 } finally {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -310,7 +332,7 @@ class CheckInService : Service() {
             }
             AccountRegistry.setLastResult(this, ref, "失败：${failure.message}")
             recordFailure(ref, failure.message, failure.kind, runDay)
-            val retry = !force && failure.kind != FailureKind.CAPTCHA && failure.kind != FailureKind.SESSION
+            val retry = !force && failure.kind.canAutoRetry
             finish(ref, false, failure.message, retry = retry, failure = failure, runDay = runDay)
         } finally {
             RunLock.release(lease)
@@ -467,8 +489,15 @@ class CheckInService : Service() {
         val kind = result.errorKind ?: FailureKind.OTHER
         AccountRegistry.setLastResult(this, ref, "失败：${result.summary}")
         recordFailure(ref, result.summary, kind, runDay)
-        val retry = !force && kind != FailureKind.CAPTCHA
-        finish(ref, false, result.summary, retry = retry, runDay = runDay)
+        val retry = !force && kind.canAutoRetry
+        finish(
+            ref,
+            false,
+            result.summary,
+            retry = retry,
+            failure = Failure(kind, result.summary, failureGuidance(kind)),
+            runDay = runDay,
+        )
     }
 
     /* ------------------------------------------------------------------ 小黑盒 */
@@ -586,7 +615,7 @@ class CheckInService : Service() {
             if (failure.kind == FailureKind.SESSION) store.markSessionExpired()
             // 手动点「立即重试」时不再自动重试，避免连点造成的循环；
             // 人机验证重试多少次都过不去，登录过期重试也没意义，都省掉预算。
-            val retry = !force && failure.kind != FailureKind.CAPTCHA && failure.kind != FailureKind.SESSION
+            val retry = !force && failure.kind.canAutoRetry
             finish(ref, false, failure.message, retry = retry, failure = failure, runDay = runDay)
         }
     }
@@ -794,6 +823,7 @@ class CheckInService : Service() {
         }
         val waiting = PushDigest.waiting(
             digestAccounts(
+                this,
                 now,
                 settled = store.pushInbox().filter { it.runDay == today }.map { it.id }.toSet(),
             ),
@@ -836,6 +866,7 @@ class CheckInService : Service() {
         val deadline = Scheduler.digestDeadline(this, now)
         val waiting = PushDigest.waiting(
             digestAccounts(
+                this,
                 now,
                 settled = store.pushInbox().filter { it.runDay == today }.map { it.id }.toSet(),
             ),
@@ -867,10 +898,12 @@ class CheckInService : Service() {
         val today = dayKey(now)
         val stuck = if (includeStuck && (day == null || day == today)) {
             val taken = entries.map { it.id }.toSet()
-            PushDigest.waiting(digestAccounts(now, settled = taken)).filter { it.id !in taken }
+            PushDigest.waiting(digestAccounts(this, now, settled = taken)).filter { it.id !in taken }
         } else {
             emptyList()
         }
+        // 汇总已经带上「今天还没执行」：记下来，晚点的本地审计不要再提醒一遍
+        if (stuck.isNotEmpty()) store.markDigestStuck(day ?: today)
         if (entries.isEmpty() && stuck.isEmpty()) return
         val message = if (entries.size == 1 && stuck.isEmpty()) {
             val only = entries.first()
@@ -884,29 +917,6 @@ class CheckInService : Service() {
             "汇总推送 ${entries.size} 条${if (stuck.isNotEmpty()) " + ${stuck.size} 个未执行" else ""}：${message.title}",
         )
         pushAll(message)
-    }
-
-    /**
-     * 汇总推送判断「今天还该不该等」用的账号状态。
-     *
-     * @param settled 已经出了结果、正攒在汇总里的账号。有的收尾不落记录（比如「还没登录」
-     *   那条提前返回），只看记录会把它们当成还没跑，汇总就会干等到兜底时刻。
-     */
-    private fun digestAccounts(now: Long, settled: Set<String> = emptySet()): List<DigestAccount> {
-        // 自动签到关着就没有「等大家跑完」这回事：每个结果照旧立刻发
-        if (!SessionStore(this).scheduledEnabled()) return emptyList()
-        return AccountRegistry.all(this).map { entry ->
-            val next = AccountRegistry.nextTrigger(this, entry.ref)
-            DigestAccount(
-                id = entry.ref.id,
-                label = entry.label,
-                expected = !entry.paused && entry.hasCredentials && !entry.expired,
-                hasResult = entry.ref.id in settled ||
-                    AccountRegistry.ranToday(this, entry.ref, AccountRegistry.todayKey(now)) ||
-                    AccountRegistry.todayRecord(this, entry.ref, now) != null,
-                triggerPending = next > now && Scheduler.isSameLocalDay(next, now),
-            )
-        }
     }
 
     /**
@@ -999,6 +1009,19 @@ class CheckInService : Service() {
                 )
             }.onFailure {
                 AppLog.warn(context, "push", "汇总推送的服务起不来：${it.javaClass.simpleName}")
+            }
+        }
+
+        /** 当晚未执行审计：精确闹钟到点后核对今天有没有任何记录。 */
+        fun startNightAudit(context: Context, day: Int) {
+            runCatching {
+                context.startForegroundService(
+                    Intent(context, CheckInService::class.java)
+                        .setAction(Scheduler.ACTION_NIGHT_AUDIT)
+                        .putExtra(Scheduler.EXTRA_NIGHT_AUDIT_DAY, day),
+                )
+            }.onFailure {
+                AppLog.warn(context, "audit", "未执行审计的服务起不来：${it.javaClass.simpleName}")
             }
         }
     }

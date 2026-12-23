@@ -207,6 +207,12 @@ class MainActivity : ComponentActivity() {
         /** 「有新版本」通知点进来时置位一次：直接把更新弹窗摆出来，别让用户找。 */
         const val EXTRA_OPEN_UPDATE = "open_update"
 
+        /** 失败通知的「查看处理」：只导航到账号详情，不清凭据。 */
+        const val EXTRA_OPEN_REPAIR = "open_repair"
+
+        /** 未执行提醒点进来：直接打开运行状态页。 */
+        const val EXTRA_OPEN_STATUS = "open_status"
+
         /**
          * 从 App 内点开外部链接时置位一次：浏览器启动同样会触发 onUserLeaveHint，
          * 不跳过的话任务会被一起移除，用户从浏览器按返回就落到桌面而不是 App。
@@ -590,6 +596,9 @@ private fun App(
     var accounts by remember { mutableStateOf(AccountRegistry.all(context)) }
     // 通知栏「重新登录」：清完凭据后把账号交给首页直接开登录页
     var reloginRequest by remember { mutableStateOf<AccountRef?>(null) }
+    // 失败通知的「查看处理」与未执行提醒：同样用一次性请求交给首页消费
+    var repairRequestState by remember { mutableStateOf<AccountRef?>(null) }
+    var openStatusRequestState by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var addSlot by remember { mutableIntStateOf(0) }
     var addPlatform by remember { mutableStateOf<Platform?>(previewPlatform) }
@@ -629,6 +638,35 @@ private fun App(
                 }
             }
             (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_OPEN_LOGIN)
+        }
+    }
+    // 失败通知的「查看处理」：只导航到账号详情，不清凭据
+    val openRepair = remember(resumeTick) {
+        (context as? ComponentActivity)?.intent
+            ?.getBooleanExtra(MainActivity.EXTRA_OPEN_REPAIR, false) == true
+    }
+    val openRepairRef = remember(resumeTick) {
+        AccountRef.parse(
+            (context as? ComponentActivity)?.intent?.getStringExtra(Scheduler.EXTRA_ACCOUNT),
+        )
+    }
+    // 未执行提醒：直接落到运行状态页
+    val openStatus = remember(resumeTick) {
+        (context as? ComponentActivity)?.intent
+            ?.getBooleanExtra(MainActivity.EXTRA_OPEN_STATUS, false) == true
+    }
+    // 这两类通知都只做导航：把请求放进一次性状态，首页消费后置空。
+    // 不能只传布尔值——同一个账号的后面一条通知会跟前面完全相等，effect 不会重启。
+    LaunchedEffect(openRepair, resumeTick) {
+        if (openRepair) {
+            repairRequestState = openRepairRef
+            (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_OPEN_REPAIR)
+        }
+    }
+    LaunchedEffect(openStatus, resumeTick) {
+        if (openStatus) {
+            openStatusRequestState = true
+            (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_OPEN_STATUS)
         }
     }
     // 设计走查用：debug 包可通过 `am start --ez preview_login true` 直接看登录页，不写任何会话。
@@ -727,6 +765,12 @@ private fun App(
         val activity = context as? ComponentActivity
         val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         debuggable && activity?.intent?.getBooleanExtra("preview_motion", false) == true
+    }
+    // 设计走查用：直接打开运行状态页
+    val previewStatus = remember {
+        val activity = context as? ComponentActivity
+        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        debuggable && activity?.intent?.getBooleanExtra("preview_status", false) == true
     }
     // 设计走查用：造几个不同平台的假账号，只看界面不写任何会话
     val previewAccounts = remember {
@@ -890,6 +934,7 @@ private fun App(
                     previewTab = previewTab,
                     previewRunning = previewRunning,
                     previewMotion = previewMotion,
+                    previewStatus = previewStatus,
                     onAppearanceChange = onAppearanceChange,
                     onAccountsChanged = {
                         accounts = AccountRegistry.all(context)
@@ -920,6 +965,10 @@ private fun App(
                     },
                     reloginRequest = reloginRequest,
                     onReloginRequestConsumed = { reloginRequest = null },
+                    repairRequest = repairRequestState,
+                    onRepairRequestConsumed = { repairRequestState = null },
+                    openStatusRequest = openStatusRequestState,
+                    onOpenStatusConsumed = { openStatusRequestState = false },
                     onReloginAccount = { ref ->
                         // 只清这个账号的凭据，保留定时、备注与其它账号；然后直接进登录页。
                         // 平台账号的重登在 HomeScreen 内部处理，这里只接小黑盒。
