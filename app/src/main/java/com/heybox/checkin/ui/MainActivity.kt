@@ -588,9 +588,9 @@ private fun App(
     // 设计走查用：`--es preview_platform bilibili` / `tieba` 直接打开平台登录页
     val previewPlatform = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
         val raw = activity?.intent?.getStringExtra("preview_platform")
-        if (!debuggable || raw == null) null
+        if (!previewsAllowed || raw == null) null
         else Platform.entries.firstOrNull { it.id == raw && it != Platform.HEYBOX }
     }
     var accounts by remember { mutableStateOf(AccountRegistry.all(context)) }
@@ -672,35 +672,35 @@ private fun App(
     // 设计走查用：debug 包可通过 `am start --ez preview_login true` 直接看登录页，不写任何会话。
     val previewLogin = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_login", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_login", false) == true
     }
     val previewCode = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_code", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_code", false) == true
     }
     val previewExpired = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_expired", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_expired", false) == true
     }
     val previewWelcome = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_welcome", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_welcome", false) == true
     }
     // 设计走查用：直接看第一个账号登录后的就绪页；不写任何会话，也不真的执行签到
     val previewReady = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_ready", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_ready", false) == true
     }
     // 玻璃实验室：并排对比几种玻璃形态，只在 debug 包里能进
     val previewGlass = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_glass", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_glass", false) == true
     }
     // 就绪页本身是否在显示；previewReady 额外负责绕过首启说明与登录页
     // 首启引导的中间态要跨旋转保存：Activity 重建后若落回 false，
@@ -718,14 +718,14 @@ private fun App(
     // 设计走查用：debug 包带 `--ez preview_home true` 直接看首页，不写会话、不需要登录。
     val previewHome = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_home", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_home", false) == true
     }
     // 设计走查用：`--es preview_tab settings` 直接落在设置页，不用点。
     val previewTab = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        if (!debuggable) null
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        if (!previewsAllowed) null
         else activity?.intent?.getStringExtra("preview_tab")
             ?.let { raw -> HomeTab.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } }
     }
@@ -738,45 +738,56 @@ private fun App(
     // 设计走查用：让假数据最近三天都失败，检查「连续没签上」提示条
     val previewMissed = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_missed", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_missed", false) == true
     }
     val previewHistory = remember { previewRunHistory(missed = previewMissed) }
     // 设计走查用：直接弹一次更新弹窗，检查改动条目的排版
     val previewUpdate = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_update", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_update", false) == true
     }
     // 设计走查用：直接打开收件箱，检查未读、展开与明暗外观
     val previewInbox = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_inbox", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_inbox", false) == true
     }
     // 设计走查用：假装正在执行，检查执行中的界面（进度卡、账号卡联动）
     val previewRunning = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_running", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_running", false) == true
     }
     // 设计走查用：循环演示「待执行 → 执行中 → 已完成」，专门看完成动效
     val previewMotion = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_motion", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_motion", false) == true
     }
     // 设计走查用：直接打开运行状态页
     val previewStatus = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_status", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_status", false) == true
+    }
+    // 设计走查用：直接打开保活向导；preview_keepalive_rom 可切换成小米 / vivo 等机型文案
+    val previewKeepAlive = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_keepalive", false) == true
+    }
+    val previewKeepAliveRom = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        if (previewsAllowed) activity?.intent?.getStringExtra("preview_keepalive_rom") else null
     }
     // 设计走查用：造几个不同平台的假账号，只看界面不写任何会话
     val previewAccounts = remember {
         val activity = context as? ComponentActivity
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        debuggable && activity?.intent?.getBooleanExtra("preview_accounts", false) == true
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_accounts", false) == true
     }
     if (previewAccounts) {
         accounts = previewAccountEntries()
@@ -935,6 +946,8 @@ private fun App(
                     previewRunning = previewRunning,
                     previewMotion = previewMotion,
                     previewStatus = previewStatus,
+                    previewKeepAlive = previewKeepAlive,
+                    previewKeepAliveRom = previewKeepAliveRom,
                     onAppearanceChange = onAppearanceChange,
                     onAccountsChanged = {
                         accounts = AccountRegistry.all(context)

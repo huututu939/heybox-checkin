@@ -89,6 +89,19 @@ class MainActivitySmokeTest {
     }
 
     @Test
+    fun 保活向导能看到机型和设置路径() {
+        launch(
+            "preview_home" to true,
+            "preview_keepalive" to true,
+            "preview_keepalive_rom" to "xiaomi",
+        )
+
+        compose.onNodeWithText("保活向导").assertExists()
+        compose.onNodeWithText("小米 / Redmi · 3/6 项已就绪").assertExists()
+        compose.onNodeWithText("自启动 / 后台运行").assertExists()
+    }
+
+    @Test
     fun 什么值得买登录页有标题和粘贴入口() {
         launch("preview_home" to true, "preview_platform" to "smzdm")
 

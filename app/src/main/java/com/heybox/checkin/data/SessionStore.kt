@@ -435,12 +435,23 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
     /**
      * 自启动没有系统接口可查，只能在用户从系统设置回来后自行确认。
-     * 只用于就绪页的清单，不参与自检结论。
+     * 就绪页和保活向导共用这份确认状态。
      */
     fun startupConfirmed(): Boolean = prefs.getBoolean(KEY_STARTUP_CONFIRMED, false)
 
     fun setStartupConfirmed(confirmed: Boolean) =
         prefs.edit().putBoolean(KEY_STARTUP_CONFIRMED, confirmed).apply()
+
+    /**
+     * 保活向导里「系统查不到」的项：用户从系统设置回来后自行确认。
+     * 用时间戳而不是布尔值，界面能显示「哪天确认过」，以后要做定期复查也有依据。
+     */
+    fun keepAliveConfirmedAt(id: String): Long = prefs.getLong("keepalive_$id", 0L)
+
+    fun setKeepAliveConfirmed(id: String, at: Long = System.currentTimeMillis()) =
+        prefs.edit().putLong("keepalive_$id", at).apply()
+
+    fun clearKeepAliveConfirmed(id: String) = prefs.edit().remove("keepalive_$id").apply()
 
     /** 用户是否手动设置过自动签到；新装默认在就绪页替他打开，老用户保持原值。 */
     fun scheduledConfigured(): Boolean = prefs.contains(KEY_SCHEDULED)

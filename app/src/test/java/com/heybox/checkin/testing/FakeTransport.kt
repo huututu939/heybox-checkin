@@ -15,6 +15,9 @@ class FakeTransport : Transport {
     /** 发出去的请求，按顺序。断言「到底请求了哪个地址」用得上。 */
     val requests = mutableListOf<PreparedRequest>()
 
+    /** 没有命中任何路由的请求。默认回 `{}` 容易让漏配的契约测试假绿，统一记下来断言。 */
+    val unmatched = mutableListOf<PreparedRequest>()
+
     private val routes = mutableListOf<Pair<String, (PreparedRequest) -> TransportResponse>>()
 
     /** URL 里含 [fragment] 的请求一律回 [body]。 */
@@ -37,6 +40,15 @@ class FakeTransport : Transport {
     override fun executeWithHeaders(request: PreparedRequest): TransportResponse {
         requests += request
         val route = routes.firstOrNull { request.url.contains(it.first) }
-        return route?.second?.invoke(request) ?: TransportResponse("{}")
+        if (route != null) return route.second.invoke(request)
+        unmatched += request
+        return TransportResponse("{}")
+    }
+
+    /** 契约测试收尾用：有任何请求没配响应，说明用例漏了接口，不能算通过。 */
+    fun assertAllRequestsMatched() {
+        check(unmatched.isEmpty()) {
+            "有 ${unmatched.size} 个请求没有配响应：${unmatched.joinToString { it.url }}"
+        }
     }
 }

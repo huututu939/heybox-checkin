@@ -357,7 +357,7 @@ private fun RowIcon(glyph: RowGlyph) {
 }
 
 @Composable
-private fun PermIcon(glyph: PermGlyph, ok: Boolean?) {
+internal fun PermIcon(glyph: PermGlyph, ok: Boolean?) {
     val color = when (ok) {
         true -> Ink.success
         false -> Ink.accent

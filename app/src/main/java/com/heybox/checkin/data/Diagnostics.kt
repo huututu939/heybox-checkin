@@ -93,6 +93,22 @@ object Diagnostics {
             },
         )
         sb.appendLine("电池优化: " + if (PermissionState.batteryAllowed(context)) "已忽略限制" else "未忽略")
+        // 保活向导的同一份口径：机型、后台限制、手动确认项。用户报「后台不跑」时先看这里。
+        runCatching { keepAliveSnapshot(context, store) }.getOrNull()?.let { snapshot ->
+            sb.appendLine("保活: ${snapshot.guide.label} · ${keepAliveSummary(snapshot)}")
+        }
+        sb.appendLine(
+            "后台限制: " + if (PermissionState.backgroundRestricted(context)) "已限制后台活动" else "未限制",
+        )
+        sb.appendLine("自启动确认: " + if (store.startupConfirmed()) "已确认" else "未确认")
+        sb.appendLine(
+            "最近任务锁定: " +
+                if (store.keepAliveConfirmedAt(RECENT_TASK_ID) > 0L) "已确认" else "未确认",
+        )
+        sb.appendLine(
+            "看门狗上次: " +
+                if (store.watchdogLastAt() > 0L) time(store.watchdogLastAt()) else "还没有记录",
+        )
         // 系统兜底：周期 Job 被 ROM 清掉的话，闹钟丢了就再也没人补，
         // 表现就是「只有点开 App 才会执行」。这一行能直接看出来。
         sb.appendLine(

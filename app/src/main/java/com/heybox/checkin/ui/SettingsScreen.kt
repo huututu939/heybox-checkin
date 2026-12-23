@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.keepAliveSnapshot
 import com.heybox.checkin.ui.theme.Ink
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -41,7 +42,6 @@ import androidx.compose.runtime.remember
 internal fun SettingsTab(
     plan: AutoPlan,
     accounts: List<AccountEntry>,
-    permissions: Permissions,
     hideRecent: Boolean,
     appearance: String,
     successNotify: Boolean,
@@ -55,14 +55,13 @@ internal fun SettingsTab(
     onToggleHideRecent: (Boolean) -> Unit,
     onSuccessNotify: (Boolean) -> Unit,
     onNightQuiet: (Boolean) -> Unit,
-    onFix: (String) -> Unit,
-    onAutostart: () -> Unit,
     onAppearanceChange: (String) -> Unit,
     onFaq: () -> Unit,
     onAbout: () -> Unit,
     onManageAccounts: () -> Unit,
     onData: () -> Unit,
     onStatus: () -> Unit,
+    onKeepAlive: () -> Unit,
     store: SessionStore,
     /** 当前时间，用来判断「下次执行」是不是已经过期。 */
     now: Long = System.currentTimeMillis(),
@@ -167,10 +166,14 @@ internal fun SettingsTab(
 
         GroupLabel("值守")
         Card {
-            PermissionRow("通知权限", permissions.notify, PermGlyph.Bell, onClick = { onFix("notify") })
-            PermissionRow("忽略电池优化", permissions.battery, PermGlyph.Battery, onClick = { onFix("battery") })
-            PermissionRow("精确闹钟", permissions.exactAlarm, PermGlyph.Alarm, onClick = { onFix("alarm") })
-            PermissionRow("自启动 / 后台运行", null, PermGlyph.Power, onClick = onAutostart)
+            val keepAlive = keepAliveSnapshot(context, store)
+            ChevronRow(
+                text = "保活向导",
+                glyph = RowGlyph.Check,
+                note = "通知、电池、自启动，按机型检查",
+                status = if (keepAlive.pendingCount == 0) "已就绪" else "还差 ${keepAlive.pendingCount} 项",
+                onClick = onKeepAlive,
+            )
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("运行状态", RowGlyph.Info, note = "下一次、今天和近 7 天", onClick = onStatus)
             HorizontalDivider(color = Ink.line, thickness = 1.dp)

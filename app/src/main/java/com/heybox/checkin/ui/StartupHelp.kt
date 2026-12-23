@@ -21,7 +21,7 @@ internal fun StartupHelpDialog(onDismiss: () -> Unit, onOpenSettings: () -> Unit
                 "华为：设置 → 应用 → 应用启动管理 → 盒签 → 关掉「自动管理」，勾选自启动、后台活动\n" +
                 "小米：设置 → 应用设置 → 授权管理 → 自启动 → 盒签\n" +
                 "OPPO / vivo：设置 → 应用管理 → 盒签 → 自启动 / 后台运行\n\n" +
-                "另外在最近任务里把盒签卡片锁定，能少被系统清一次。",
+                "更完整的按机型步骤在「设置 → 值守 → 保活向导」，还能检查通知、电池优化和最近任务锁定。",
         )
         DialogActions(
             primary = "打开系统设置",

@@ -44,6 +44,8 @@ import com.heybox.checkin.data.InboxFeed
 import com.heybox.checkin.data.InboxMessage
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformOptions
+import com.heybox.checkin.data.RomFamily
+import com.heybox.checkin.data.romFamily
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SettingsExport
 import com.heybox.checkin.data.SessionHealth
@@ -121,6 +123,7 @@ private sealed interface HomePage {
     data object Faq : HomePage
     data object Data : HomePage
     data object Status : HomePage
+    data object KeepAlive : HomePage
     data object Picker : HomePage
     data class Login(val platform: Platform) : HomePage
 }
@@ -129,7 +132,7 @@ private sealed interface HomePage {
 private fun HomePage.order(): Int = when (this) {
     HomePage.Main -> 0
     HomePage.Inbox, is HomePage.Detail, HomePage.Accounts,
-    HomePage.About, HomePage.Faq, HomePage.Data, HomePage.Status -> 1
+    HomePage.About, HomePage.Faq, HomePage.Data, HomePage.Status, HomePage.KeepAlive -> 1
     HomePage.Picker -> 2
     is HomePage.Login -> 3
 }
@@ -161,6 +164,10 @@ internal fun HomeScreen(
     previewMotion: Boolean = false,
     /** 走查用：直接打开运行状态页。 */
     previewStatus: Boolean = false,
+    /** 走查用：直接打开保活向导。 */
+    previewKeepAlive: Boolean = false,
+    /** 走查用：保活向导显示哪一类 ROM 文案（xiaomi/vivo/...）。 */
+    previewKeepAliveRom: String? = null,
     onAppearanceChange: (String) -> Unit,
     onAccountsChanged: () -> Unit,
     onAddPlatform: (Platform) -> Unit,
@@ -181,12 +188,12 @@ internal fun HomeScreen(
     var showFaq by remember { mutableStateOf(false) }
     var showData by remember { mutableStateOf(false) }
     var showStatus by remember { mutableStateOf(previewStatus) }
+    var showKeepAlive by remember { mutableStateOf(previewKeepAlive) }
     var showAccounts by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var loginPlatform by remember { mutableStateOf<Platform?>(null) }
     // 重登时复用同一个账号槽位；null 表示这是「添加新账号」
     var reloginRef by remember { mutableStateOf<AccountRef?>(null) }
-    var startupHelp by remember { mutableStateOf(false) }
     var askHideRecent by remember { mutableStateOf(false) }
     var foundBackup by remember { mutableStateOf<BackupRestore.Plan?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -627,7 +634,7 @@ internal fun HomeScreen(
 
     // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
     val secondaryVisible = inboxOpen || showPicker || loginPlatform != null ||
-        detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus
+        detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus || showKeepAlive
 
     // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
     BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
@@ -710,6 +717,7 @@ internal fun HomeScreen(
         showFaq -> HomePage.Faq
         showData -> HomePage.Data
         showStatus -> HomePage.Status
+        showKeepAlive -> HomePage.KeepAlive
         else -> HomePage.Main
     }
 
@@ -970,12 +978,23 @@ internal fun HomeScreen(
                         "alarm" -> requestExactAlarm(context)
                     }
                 },
-                onAutostart = { startupHelp = true },
+                onKeepAlive = {
+                    showStatus = false
+                    showKeepAlive = true
+                },
                 onOpenAccount = { ref ->
                     showStatus = false
                     detailRef = ref
                 },
             )
+            }
+            HomePage.KeepAlive -> {
+                KeepAliveScreen(
+                    resumeTick = resumeTick,
+                    preview = previewKeepAlive,
+                    previewRom = previewKeepAliveRom,
+                    onBack = { showKeepAlive = false },
+                )
             }
             HomePage.Main -> {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -1055,7 +1074,6 @@ internal fun HomeScreen(
                         HomeTab.Settings -> SettingsTab(
                             plan = plan,
                             accounts = accounts,
-                            permissions = permissions,
                             hideRecent = hideRecent,
                             appearance = appearance,
                             successNotify = successNotify,
@@ -1116,20 +1134,13 @@ internal fun HomeScreen(
                                 store.setNightQuiet(enabled)
                                 nightQuiet = enabled
                             },
-                            onFix = { target ->
-                                when (target) {
-                                    "notify" -> openAppSettings(context)
-                                    "battery" -> requestIgnoreBattery(context)
-                                    "alarm" -> requestExactAlarm(context)
-                                }
-                            },
-                            onAutostart = { startupHelp = true },
                             onAppearanceChange = onAppearanceChange,
                             onFaq = { showFaq = true },
                             onAbout = { showAbout = true },
                             onManageAccounts = { showAccounts = true },
                             onData = { showData = true },
                             onStatus = { showStatus = true },
+                            onKeepAlive = { showKeepAlive = true },
                             store = store,
                         )
                     }
@@ -1151,7 +1162,7 @@ internal fun HomeScreen(
                     onGoSettings = {
                         showPermissionHelp = false
                         store.markPermissionHelpSeen()
-                        tab = HomeTab.Settings
+                        showKeepAlive = true
                     },
                     onDismiss = {
                         showPermissionHelp = false
@@ -1181,16 +1192,6 @@ internal fun HomeScreen(
                 onSecondary = { askHideRecent = false },
             )
         }
-    }
-
-    if (startupHelp) {
-        StartupHelpDialog(
-            onDismiss = { startupHelp = false },
-            onOpenSettings = {
-                startupHelp = false
-                openStartupSettings(context)
-            },
-        )
     }
 
     foundBackup?.let { plan ->
@@ -1422,15 +1423,42 @@ internal fun openAppSettings(context: Context) {
     )
 }
 
-/** 各家 ROM 的自启动页都不是公开 API：按最常见的几个组件名依次尝试，全部失败就退回应用详情。 */
+/** 各家 ROM 的自启动页都不是公开 API：按当前厂商优先尝试，全部失败就退回应用详情。 */
 internal fun openStartupSettings(context: Context) {
-    val candidates = listOf(
+    val huawei = listOf(
         ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
         ComponentName("com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"),
-        ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
-        ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
-        ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
     )
+    val xiaomi = listOf(
+        ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+    )
+    val oppo = listOf(
+        ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+        ComponentName("com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity"),
+        ComponentName("com.coloros.phonemanager", "com.coloros.phonemanager.appboot.AutoBootActivity"),
+    )
+    val vivo = listOf(
+        ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+        ComponentName("com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"),
+    )
+    val samsung = listOf(
+        ComponentName("com.samsung.android.lool", "com.samsung.android.sm.ui.battery.BatteryActivity"),
+        ComponentName("com.samsung.android.sm", "com.samsung.android.sm.ui.battery.BatteryActivity"),
+    )
+    val meizu = listOf(
+        ComponentName("com.meizu.safe", "com.meizu.safe.permission.SmartBGActivity"),
+        ComponentName("com.meizu.safe", "com.meizu.safe.permission.PermissionMainActivity"),
+    )
+    val common = huawei + xiaomi + oppo + vivo
+    val candidates = when (romFamily(Build.MANUFACTURER, Build.BRAND)) {
+        RomFamily.HUAWEI -> huawei + common
+        RomFamily.XIAOMI -> xiaomi + common
+        RomFamily.OPPO -> oppo + common
+        RomFamily.VIVO -> vivo + common
+        RomFamily.SAMSUNG -> samsung + common
+        RomFamily.MEIZU -> meizu + common
+        RomFamily.OTHER -> common
+    }.distinct()
     for (component in candidates) {
         val launched = startActivityKept(
             context,

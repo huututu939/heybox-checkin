@@ -1,0 +1,12 @@
+{
+  "forum_list": {
+    "non-gconforum": [
+      {"id": "1", "name": "测试吧", "is_forbidden": "0"},
+      {"id": "2", "name": "禁止吧", "is_forbidden": "1"}
+    ],
+    "gconforum": [
+      {"id": "3", "name": "游戏吧", "is_forbidden": "0"}
+    ]
+  },
+  "has_more": "0"
+}

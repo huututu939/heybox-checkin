@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "heybox-checkin"
 include(":app")
+include(":baselineprofile")

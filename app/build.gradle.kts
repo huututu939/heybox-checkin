@@ -3,6 +3,7 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("androidx.baselineprofile")
 }
 
 android {
@@ -16,8 +17,11 @@ android {
         applicationId = "com.heybox.checkin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 67
-        versionName = "2.4.0"
+        versionCode = 68
+        versionName = "2.5.0"
+        // 预览数据只给 debug、benchmark 与 baseline profile 的免混淆构建；
+        // release 单独强制关闭（见 buildTypes.release）。
+        buildConfigField("boolean", "PREVIEW_ENABLED", "true")
         // UI 回归测试要能起真正的 Activity
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -41,15 +45,28 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "PREVIEW_ENABLED", "true")
+        }
         release {
             // R8 已在 v1.8.1 真机回归（登录 / 设备令牌 / 小组件 / 更新）后开启；
             // 以后新增反射或 JS 桥时，先补 keep 规则并在真机回归登录与小组件再发版。
             isMinifyEnabled = true
             isShrinkResources = true
+            buildConfigField("boolean", "PREVIEW_ENABLED", "false")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (keystoreProps.getProperty("storeFile") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
+        }
+        // Baseline Profile 采集用：与 release 同源，但允许用 debug 签名装到测试机；
+        // 只有这个构建打开预览数据，release 依旧关闭。
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "PREVIEW_ENABLED", "true")
         }
     }
 
@@ -80,6 +97,11 @@ android {
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
     }
+}
+
+baselineProfile {
+    // 生成物落到源码目录，保证 CI / 其他机器构建 release 时也能带上 profile
+    saveInSrc = true
 }
 
 /**
@@ -137,6 +159,9 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // Baseline Profile 的安装器：Android 12 以下也会在首次启动后应用 profile
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
+    baselineProfile(project(":baselineprofile"))
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")

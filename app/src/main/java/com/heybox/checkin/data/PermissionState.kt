@@ -1,5 +1,6 @@
 package com.heybox.checkin.data
 
+import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
@@ -40,5 +41,12 @@ object PermissionState {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
         val manager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return false
         return manager.canScheduleExactAlarms()
+    }
+
+    /** 用户在系统里是否把盒签设为「限制后台活动」；API 28 以下没有这个开关。 */
+    fun backgroundRestricted(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return false
+        return manager.isBackgroundRestricted
     }
 }

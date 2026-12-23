@@ -36,6 +36,7 @@ import com.heybox.checkin.data.NextKindText
 import com.heybox.checkin.data.RecentActivity
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.keepAliveSnapshot
 import com.heybox.checkin.data.recentActivity
 import com.heybox.checkin.data.watchdogRegistered
 import com.heybox.checkin.ui.theme.Ink
@@ -61,7 +62,7 @@ internal fun RunStatusScreen(
     previewHistory: Map<com.heybox.checkin.data.Platform, List<RunRecord>>? = null,
     onBack: () -> Unit,
     onFix: (String) -> Unit,
-    onAutostart: () -> Unit,
+    onKeepAlive: () -> Unit,
     onOpenAccount: (AccountRef) -> Unit,
 ) {
     val context = LocalContext.current
@@ -234,7 +235,14 @@ internal fun RunStatusScreen(
             PermissionRow("通知权限", permissions.notify, PermGlyph.Bell, onClick = { onFix("notify") })
             PermissionRow("忽略电池优化", permissions.battery, PermGlyph.Battery, onClick = { onFix("battery") })
             PermissionRow("精确闹钟", permissions.exactAlarm, PermGlyph.Alarm, onClick = { onFix("alarm") })
-            PermissionRow("自启动 / 后台运行", null, PermGlyph.Power, onClick = onAutostart)
+            val keepAlive = remember(resumeTick) { keepAliveSnapshot(context, store) }
+            ChevronRow(
+                text = "保活向导",
+                glyph = RowGlyph.Check,
+                note = "自启动、后台限制与最近任务",
+                status = if (keepAlive.pendingCount == 0) "已就绪" else "还差 ${keepAlive.pendingCount} 项",
+                onClick = onKeepAlive,
+            )
             HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
