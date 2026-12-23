@@ -74,14 +74,18 @@ class CheckInService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // 汇总推送的兜底时刻到了：不跑账号，把攒着的结果推出去就停
         if (intent?.action == Scheduler.ACTION_DIGEST) {
-            // 有账号正在跑：它的收尾会接着判断发不发，这里别抢，也别把进度提示刷掉
+            // 有账号正在跑：它的收尾会接着判断发不发，这里别抢，也别把进度提示刷掉；
+            // 但要记下「有人要求冲刷」，等这次跑完立刻处理，不能把攒着的结果留到明天
             val busy = job?.isActive == true
             val stage = if (busy) RunState.stage.value.ifEmpty { "准备中…" } else "正在发汇总…"
             startForeground(SERVICE_ID, Notifications.serviceNotification(this, null, stage))
-            if (busy) return START_NOT_STICKY
+            if (busy) {
+                SessionStore(this).requestDigestFlush()
+                return START_NOT_STICKY
+            }
             job = scope.launch {
                 try {
-                    flushDigest()
+                    recheckDigest()
                     // 发汇总的这几秒里可能有账号到点被排进了等待队列，顺手接着跑完
                     drainQueue()
                 } finally {
@@ -674,11 +678,27 @@ class CheckInService : Service() {
         }
         // 推送放最后：闹钟、小组件、备份都已经落定，墙外网络卡满 10 秒也拖不到它们。
         // 服务不在这里停：队列里可能还有别的账号要跑，停服务会把接续循环一起取消。
-        if (SessionStore(this).pushDigest()) {
-            holdForDigest(PushEntry(ref.id, System.currentTimeMillis(), label, success, text, failure?.hint, streak))
+        val store = SessionStore(this)
+        if (store.pushDigest()) {
+            holdForDigest(
+                PushEntry(
+                    id = ref.id,
+                    at = System.currentTimeMillis(),
+                    // 任务归属日：23:58 排的任务 00:02 完成，不能并进次日的汇总
+                    runDay = dayKey(runDay),
+                    label = label,
+                    success = success,
+                    text = text,
+                    hint = failure?.hint,
+                    streak = streak,
+                ),
+            )
         } else {
             pushAll(resultMessage(success, text, failure?.hint, streak, label))
         }
+        // 执行途中用户关掉了汇总开关、或兜底闹钟撞上正在执行：这里重新判断一次，
+        // 该冲刷就冲刷，该继续等就重挂闸门，别让攒着的结果留到明天
+        if (store.takeDigestFlush()) recheckDigest()
     }
 
     /** 当天重试预算；小黑盒用自己那份，新平台借同一套逻辑。 */
@@ -753,6 +773,42 @@ class CheckInService : Service() {
     }
 
     /**
+     * 汇总动作被触发时重新判断：还有人没结果就继续等，都齐了才发。
+     *
+     * 账号被暂停/删除、关闭开关、导入配置都会走到这里，不能只认最初那个兜底闸门。
+     */
+    private suspend fun recheckDigest() {
+        val store = SessionStore(this)
+        val now = System.currentTimeMillis()
+        val today = dayKey(now)
+        // 先把不是今天的旧结果按天发掉，避免跨午夜串账
+        store.pushInbox().map { it.runDay }.filter { it != today }.distinct()
+            .forEach { flushDigest(day = it, includeStuck = false) }
+        if (!store.pushDigest()) {
+            flushInboxWithoutStuck()
+            return
+        }
+        val waiting = PushDigest.waiting(
+            digestAccounts(
+                now,
+                settled = store.pushInbox().filter { it.runDay == today }.map { it.id }.toSet(),
+            ),
+        )
+        val deadline = Scheduler.digestDeadline(this, now)
+        if (waiting.isNotEmpty() && now < deadline && Scheduler.armDigest(this, deadline)) {
+            AppLog.info(this, "push", "汇总推送：还有 ${waiting.size} 个账号没出结果，继续攒着")
+            return
+        }
+        flushDigest(day = today, includeStuck = true)
+    }
+
+    /** 不管日期，把所有攒着的结果按天分别发掉，不附带「今天还没执行」。 */
+    private suspend fun flushInboxWithoutStuck() {
+        val days = SessionStore(this).pushInbox().map { it.runDay }.distinct()
+        for (d in days) flushDigest(day = d, includeStuck = false)
+    }
+
+    /**
      * 开了汇总推送：这条结果先攒着，等当天该跑的账号都出了结果再合成一条推。
      *
      * 「还有人没出结果」看两件事：今天还有排定没到点的（主闹钟、重试、补跑），
@@ -762,46 +818,67 @@ class CheckInService : Service() {
      */
     private suspend fun holdForDigest(entry: PushEntry) {
         val store = SessionStore(this)
+        val today = dayKey(System.currentTimeMillis())
+        // 先把旧日期的残留发掉，保证 inbox 里只攒今天的结果
+        store.pushInbox().map { it.runDay }.filter { it != today }.distinct()
+            .forEach { flushDigest(day = it, includeStuck = false) }
+        if (entry.runDay != today) {
+            // 昨天/更早的任务刚跑完：单独发它这一条，不能并进今天的汇总
+            pushAll(resultMessage(entry.success, entry.text, entry.hint, entry.streak, entry.label, entry.at))
+            return
+        }
         store.setPushInbox(PushDigest.merge(store.pushInbox(), entry))
         val now = System.currentTimeMillis()
         val deadline = Scheduler.digestDeadline(this, now)
         val waiting = PushDigest.waiting(
-            digestAccounts(now, settled = store.pushInbox().map { it.id }.toSet()),
+            digestAccounts(
+                now,
+                settled = store.pushInbox().filter { it.runDay == today }.map { it.id }.toSet(),
+            ),
         )
         if (!PushDigest.shouldFlush(waiting, now, deadline) && Scheduler.armDigest(this, deadline)) {
             AppLog.info(this, "push", "汇总推送：还有 ${waiting.size} 个账号没出结果，先攒着")
             return
         }
-        flushDigest()
+        flushDigest(day = today, includeStuck = true)
     }
 
     /**
-     * 把攒着的结果推出去：只有一条时沿用单个账号的消息，多条时合成汇总。
+     * 把攒着的结果推出去。
+     *
+     * @param day 只发这一天的结果；null 表示所有日期（调用方通常按天分组调用）
+     * @param includeStuck 过了兜底时刻还没出结果的账号，在汇总里各占一行「今天还没执行」
      *
      * 先清空再发：渠道失败不重发（回执会记下失败），不然同一条结果会推两遍。
-     * 过了兜底时刻还没出结果的账号，在汇总里各占一行「今天还没执行」。
      */
-    private suspend fun flushDigest() {
+    private suspend fun flushDigest(day: Int? = null, includeStuck: Boolean = true) {
         Scheduler.cancelDigest(this)
         val store = SessionStore(this)
         // 账号在执行途中被删掉的，它的结果也不再推
         val known = AccountRegistry.all(this).map { it.ref.id }.toSet()
-        val entries = store.pushInbox().filter { it.id in known }
-        store.setPushInbox(emptyList())
-        if (entries.isEmpty()) return
+        val all = store.pushInbox()
+        val entries = all.filter { it.id in known && (day == null || it.runDay == day) }
+        store.setPushInbox(all.filterNot { it in entries })
         val now = System.currentTimeMillis()
-        val message = if (entries.size == 1) {
+        val today = dayKey(now)
+        val stuck = if (includeStuck && (day == null || day == today)) {
+            val taken = entries.map { it.id }.toSet()
+            PushDigest.waiting(digestAccounts(now, settled = taken)).filter { it.id !in taken }
+        } else {
+            emptyList()
+        }
+        if (entries.isEmpty() && stuck.isEmpty()) return
+        val message = if (entries.size == 1 && stuck.isEmpty()) {
             val only = entries.first()
             resultMessage(only.success, only.text, only.hint, only.streak, only.label, only.at)
         } else {
-            val taken = entries.map { it.id }.toSet()
-            PushDigest.message(
-                entries,
-                PushDigest.waiting(digestAccounts(now, settled = taken)).filter { it.id !in taken },
-                now,
-            )
+            PushDigest.message(entries, stuck, now)
         }
-        AppLog.info(this, "push", "汇总推送 ${entries.size} 条：${message.title}")
+        AppLog.info(
+            this,
+            "push",
+            "汇总推送 ${entries.size} 条${if (stuck.isNotEmpty()) " + ${stuck.size} 个未执行" else ""}：${message.title}",
+        )
         pushAll(message)
     }
 

@@ -241,6 +241,8 @@ object AppLog {
         "pkey", "x_pkey", "heybox_id", "x_heybox_id", "x_xhh_tokenid",
         "hkey", "nonce", "_time", "_rnd", "imei", "device_id", "phone_num", "code",
         "login_ticket", "ticket", "stoken",
+        // 什么值得买：sess 是网页登录凭据，smzdm_id 是账号标识
+        "sess", "smzdm_id", "user_smzdm_id",
         // 天翼云盘：会话密钥、换会话的回调地址（里面是一次性票据）、扫码轮询的票据
         "sessionkey", "accesstoken", "refreshtoken", "redirecturl", "uuid", "encryuuid",
         "lt", "paramid", "reqid",
@@ -259,6 +261,8 @@ object AppLog {
         "oauth_token", "cred", "cred_token", "cookie_token", "cookie_token_v2",
         "ltoken", "ltoken_v2", "sessdata", "bili_jct", "bduss",
         "music_u", "musickey", "unikey", "device_token", "deviceToken",
+        // 什么值得买：网页会话与账号 id
+        "sess", "smzdm_id", "user_smzdm_id",
         // 天翼云盘：sessionKey 连同 sessionSecret / familySessionKey / familySessionSecret 一起下发；
         // 键名是精确匹配，四个都要单列。loginName 多半是手机号或邮箱
         "sessionkey", "sessionsecret", "familysessionkey", "familysessionsecret",
@@ -271,6 +275,7 @@ object AppLog {
         "phone", "phone_num", "mobile",
         // 其他平台的账号 id：日志会被用户发出来，别带真实 id
         "mid", "uid", "open_uid", "stuid", "ltuid", "account_id",
+        "smzdm_id", "user_smzdm_id",
     )
 
     /**

@@ -334,15 +334,17 @@ internal class NeteaseClient(private val http: PlatformHttp) {
      */
     private fun signVipDaily(cookies: Map<String, String>, onStage: (String) -> Unit): VipResult {
         val csrf = cookies["__csrf"].orEmpty()
-        if (csrf.isBlank()) return VipResult(failed = "缺少 csrf")
+        if (csrf.isBlank()) return VipResult(failed = "缺少 csrf", taskState = "failed")
         val authed = """{"csrf_token":"${escapeJson(csrf)}"}"""
 
-        val basic = weapiPost(VIP_BASIC, authed, cookies) ?: return VipResult(failed = "接口异常")
-        val level = basic.optJSONObject("data")?.optJSONObject("userLevel")
-        if (basic.optInt("code") != 200 || level == null) {
-            return VipResult(failed = apiMessage(basic, "会员状态查询失败"))
+        val basic = weapiPost(VIP_BASIC, authed, cookies)
+            ?: return VipResult(failed = "接口异常", taskState = "failed")
+        if (basic.optInt("code") != 200) {
+            return VipResult(failed = apiMessage(basic, "会员状态查询失败"), taskState = "failed")
         }
-        val isVip = level.optInt("latestVipStatus", 0) == 1 &&
+        // 非会员或接口没给 userLevel 也要照签乐签；userLevel 只决定后面能不能领成长值
+        val level = basic.optJSONObject("data")?.optJSONObject("userLevel")
+        val isVip = level != null && level.optInt("latestVipStatus", 0) == 1 &&
             (level.optInt("vipType", 0) > 0 || level.optInt("latestVipType", 0) > 0)
 
         // 今天是不是已经签过了：签过的不再签，也不再领（官方端签完自己会领）
@@ -352,9 +354,9 @@ internal class NeteaseClient(private val http: PlatformHttp) {
 
         onStage("正在签黑胶乐签…")
         val sign = weapiPost(VIP_SIGN, authed, cookies)
-            ?: return VipResult(failed = "接口异常", taskState = "executed")
+            ?: return VipResult(failed = "接口异常", taskState = "failed")
         if (sign.optInt("code") != 200) {
-            return VipResult(failed = apiMessage(sign, "签到失败"), taskState = "executed")
+            return VipResult(failed = apiMessage(sign, "签到失败"), taskState = "failed")
         }
         val accepted = sign.optBoolean("data")
         if (accepted) {
@@ -370,8 +372,8 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         }
 
         // 成长值要另外领，而且只有会员有。满级没得领；服务端说今天早签过的也不领
-        val points = if (accepted && isVip && !level.optBoolean("maxLevel")) {
-            claimVipPoints(cookies, authed, level.optLong("growthPoint", 0L))
+        val points = if (accepted && isVip && level?.optBoolean("maxLevel") != true) {
+            claimVipPoints(cookies, authed, level?.optLong("growthPoint", 0L) ?: 0L)
         } else {
             0L
         }

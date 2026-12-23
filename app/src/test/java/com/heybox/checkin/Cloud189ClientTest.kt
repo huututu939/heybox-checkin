@@ -440,6 +440,67 @@ class Cloud189ClientTest {
     }
 
     @Test
+    fun `续期返回系统繁忙时不标登录过期`() {
+        val fake = daily { request ->
+            when {
+                request.url.contains("getSessionForPC") ->
+                    throw HeyboxHttpException(400, """{"res_message":"x","res_code":"UserInvalidOpenToken"}""")
+                request.url.contains("refreshToken.do") ->
+                    """{"result":-1,"msg":"系统繁忙，请稍后重试"}"""
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(tokens, PlatformOptions()) {}
+
+        assertFalse(result.success)
+        assertFalse(result.sessionExpired)
+        assertEquals(FailureKind.SERVER, result.errorKind)
+    }
+
+    @Test
+    fun `续期响应里的 JSON null 不会把 null 写回凭据`() {
+        var sessions = 0
+        val fake = daily { request ->
+            when {
+                request.url.contains("getSessionForPC") -> {
+                    sessions++
+                    if (sessions == 1) {
+                        throw HeyboxHttpException(400, """{"res_message":"x","res_code":"UserInvalidOpenToken"}""")
+                    }
+                    session(access = "ACCESS-NEW", refresh = "REFRESH-OLD")
+                }
+                request.url.contains("refreshToken.do") ->
+                    """{"expiresIn":604800,"accessToken":"ACCESS-NEW","refreshToken":null}"""
+                request.url.contains("userSign.action") -> """{"isSign":false,"netdiskBonus":10}"""
+                request.url.contains("getUserSizeInfo") -> sizeInfo
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(tokens, PlatformOptions()) {}
+
+        assertTrue(result.success)
+        assertEquals("REFRESH-OLD", result.refreshedCookies?.get("refreshToken"))
+    }
+
+    @Test
+    fun `换会话返回 SystemBusy 时不算掉登录`() {
+        val fake = daily { request ->
+            when {
+                request.url.contains("getSessionForPC") ->
+                    """{"res_code":"SystemBusy","res_message":"系统繁忙，请稍后重试"}"""
+                else -> "{}"
+            }
+        }
+
+        val result = client(fake).runDaily(tokens, PlatformOptions()) {}
+
+        assertFalse(result.success)
+        assertFalse(result.sessionExpired)
+    }
+
+    @Test
     fun `续期成功但换会话仍被拒时，新凭据也要带回`() {
         // 续期会换发一对新 token，旧的多半已经作废：这次没带回去，第二天一定要求重登
         val fake = daily { request ->

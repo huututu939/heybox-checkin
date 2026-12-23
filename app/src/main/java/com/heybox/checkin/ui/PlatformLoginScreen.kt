@@ -2,6 +2,7 @@ package com.heybox.checkin.ui
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
@@ -82,6 +83,16 @@ private const val UA_MOBILE_CHROME =
     "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
+/** JS Bridge 只允许在这些自家域名上挂载；外部页面一律拦掉。 */
+private val SKLAND_HOSTS = setOf("skland.com", "hypergryph.com")
+private val KURO_HOSTS = setOf("kurobbs.com", "kurogame.com", "kurogame.net")
+
+private fun webHostAllowed(url: String?, domains: Set<String>): Boolean {
+    if (url.isNullOrBlank() || url.startsWith("about:", ignoreCase = true)) return true
+    val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull() ?: return false
+    return domains.any { host == it || host.endsWith(".$it") }
+}
+
 /**
  * 新平台的登录页。
  *
@@ -106,7 +117,8 @@ internal fun PlatformLoginScreen(
     // 会被当成已经登录，重登也成了空转。清完再挂网页，避免旧会话先加载一遍。
     var cookiesCleared by remember(platform) { mutableStateOf(false) }
     LaunchedEffect(platform) {
-        withContext(Dispatchers.IO) { PlatformAuthenticator(context).clearWebCookies() }
+        // WebStorage.deleteAllData / CookieManager 都按 UI 线程调用最稳
+        PlatformAuthenticator(context).clearWebCookies()
         cookiesCleared = true
     }
     if (!cookiesCleared) return
@@ -425,13 +437,15 @@ private fun SklandWebLoginPane(
                             setSupportZoom(true)
                             builtInZoomControls = true
                             displayZoomControls = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            allowFileAccess = false
+                            allowContentAccess = false
                             userAgentString = KURO_WEB_UA
                         }
                         val view = this
                         CookieManager.getInstance().apply {
                             setAcceptCookie(true)
-                            setAcceptThirdPartyCookies(view, true)
+                            setAcceptThirdPartyCookies(view, false)
                         }
                         addJavascriptInterface(object {
                             @JavascriptInterface
@@ -445,14 +459,25 @@ private fun SklandWebLoginPane(
                                 request: WebResourceRequest,
                             ): Boolean {
                                 val scheme = request.url.scheme?.lowercase()
-                                return scheme != "http" && scheme != "https"
+                                if (scheme != "http" && scheme != "https") return true
+                                // JS Bridge 只应暴露给森空岛/鹰角自家页面；外部页面直接拦掉
+                                return !webHostAllowed(request.url.toString(), SKLAND_HOSTS)
+                            }
+
+                            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                                if (!webHostAllowed(url, SKLAND_HOSTS)) {
+                                    view.stopLoading()
+                                    hint = "只允许在森空岛官方页面完成登录"
+                                }
                             }
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 // 返回键该退网页还是关登录页，取决于这里；canGoBack() 不是状态，
                                 // 只读一次会一直是 false，于是返回键把整个登录页关掉
                                 canGoBack = view.canGoBack()
-                                view.evaluateJavascript(SKLAND_WEB_JS, null)
+                                if (webHostAllowed(url, SKLAND_HOSTS)) {
+                                    view.evaluateJavascript(SKLAND_WEB_JS, null)
+                                }
                             }
 
                             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -915,7 +940,7 @@ private fun WebLoginPane(
     var lastAttempt by remember { mutableStateOf<String?>(null) }
 
     fun signature(found: Pair<Map<String, String>, String>): String =
-        found.second + "|" + (found.first["SUB"] ?: "")
+        found.second + "|" + (found.first["SUB"] ?: "") + "|" + (found.first["smzdm_id"] ?: "")
 
     fun submit(found: Pair<Map<String, String>, String>, force: Boolean = false) {
         if (finished) return
@@ -927,19 +952,24 @@ private fun WebLoginPane(
         scope.launch {
             val cookies = found.first
             val resolved = auth.resolve(platform, cookies)
-            // 网易云的 userId / 微博的 uid 只能查接口拿；查不到就别把 Cookie 当账号 id 存进去
-            if (resolved == null && (platform == Platform.NETEASE || platform == Platform.WEIBO)) {
+            // 网易云的 userId / 微博的 uid、什么值得买的 smzdm_id 只能查接口拿；
+            // 查不到就别把 Cookie 当账号 id 存进去
+            if (resolved == null &&
+                (platform == Platform.NETEASE || platform == Platform.WEIBO || platform == Platform.SMZDM)
+            ) {
                 verifying = false
                 finished = false
-                hint = if (platform == Platform.WEIBO) {
-                    "还没读到微博登录态，先在网页里完成登录"
-                } else {
-                    "登录成功但读取账号失败，稍等再点「我已登录」"
+                hint = when (platform) {
+                    Platform.WEIBO -> "还没读到微博登录态，先在网页里完成登录"
+                    Platform.SMZDM -> "还没读到什么值得买账号，确认已登录且网络正常后重试"
+                    else -> "登录成功但读取账号失败，稍等再点「我已登录」"
                 }
                 return@launch
             }
+            // resolve() 可能补出 smzdm_id、刷新 sess；必须把这份完整 Cookie 落盘
+            val finalCookies = resolved?.cookies ?: cookies
             onLoggedIn(
-                cookies,
+                finalCookies,
                 resolved?.accountId ?: auth.accountId(platform, cookies) ?: found.second,
                 resolved?.displayName,
             )
@@ -1062,6 +1092,7 @@ private fun WebLoginPane(
                         Platform.MIHOYO -> "ltoken 和 ltuid"
                         Platform.SONKWO -> "access_token 和 id"
                         Platform.WEIBO -> "SUB"
+                        Platform.SMZDM -> "sess"
                         else -> "SESSDATA 和 DedeUserID"
                     } + " 就行。" +
                     if (platform == Platform.NETEASE) "\nMUSIC_U 是 HttpOnly，要从请求头里复制。" else "",
@@ -1080,6 +1111,7 @@ private fun WebLoginPane(
                             Platform.MIHOYO -> "ltoken=...; ltuid=...; cookie_token=..."
                             Platform.SONKWO -> "access_token=...; id=...; refresh_token=..."
                             Platform.WEIBO -> "SUB=...; SUBP=..."
+                            Platform.SMZDM -> "sess=...; smzdm_id=..."
                             else -> "SESSDATA=...; bili_jct=...; DedeUserID=..."
                         },
                         style = NumberTiny,
@@ -1121,19 +1153,23 @@ private fun WebLoginPane(
                         Platform.SONKWO -> cookies.containsKey("access_token") &&
                             cookies.containsKey("id")
                         Platform.WEIBO -> cookies.containsKey("SUB")
+                        Platform.SMZDM -> cookies.containsKey("sess")
                         else -> cookies.containsKey("SESSDATA") && cookies.containsKey("DedeUserID")
                     }
                     if (!ok) {
                         pasteError = "没找到关键 Cookie，检查是否复制完整"
-                    } else if (platform == Platform.NETEASE || platform == Platform.WEIBO) {
-                        // MUSIC_U / SUB 不能当账号 id：先查 userId / uid，再交给上层落库
+                    } else if (platform == Platform.NETEASE ||
+                        platform == Platform.WEIBO ||
+                        platform == Platform.SMZDM
+                    ) {
+                        // MUSIC_U / SUB / sess 不能当账号 id：先查账号信息，再交给上层落库
                         scope.launch {
                             val resolved = auth.resolve(platform, cookies)
                             if (resolved == null) {
                                 pasteError = "这个 Cookie 读不到账号，可能已经失效"
                             } else {
                                 pasteOpen = false
-                                onLoggedIn(cookies, resolved.accountId, resolved.displayName)
+                                onLoggedIn(resolved.cookies, resolved.accountId, resolved.displayName)
                             }
                         }
                     } else {
@@ -1174,8 +1210,9 @@ private fun LoginHead(platform: Platform, onBack: () -> Unit) {
 /**
  * 内嵌登录网页。
  *
- * 宽页面必须开 [WebSettings.useWideViewPort] 与 [WebSettings.loadWithOverviewMode]，
- * 否则会按 980px 桌面宽度排版，手机上只看到左边一条、还拖不动。
+ * 开启 [WebSettings.useWideViewPort]，但故意保持 [WebSettings.loadWithOverviewMode] = false：
+ * 这些平台用的都是移动页，按 device-width 排版即可；桌面版页面会按 980px 排版，
+ * 需要缩放的平台（如什么值得买）由 `onPageFinished` 按页面单独注入 rem 修正。
  * 同时开双指缩放，页面排版再挤也能放大看清楚。
  */
 @SuppressLint("SetJavaScriptEnabled")
@@ -1210,13 +1247,17 @@ private fun LoginWebView(
                     setSupportZoom(true)
                     builtInZoomControls = true
                     displayZoomControls = false
-                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    // H5 登录页只应加载 HTTPS 首方资源；不接受混合内容，也不让网页读本地文件
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    allowFileAccess = false
+                    allowContentAccess = false
                     userAgent?.let { userAgentString = it }
                 }
                 val view = this
                 CookieManager.getInstance().apply {
                     setAcceptCookie(true)
-                    setAcceptThirdPartyCookies(view, true)
+                    // 登录凭据只应写在当前站点；第三方 Cookie 没用到，关掉减少被跨站页面带走的风险
+                    setAcceptThirdPartyCookies(view, false)
                 }
                 webViewClient = object : WebViewClient() {
                     // bilibili://、intent:// 这类深链在 WebView 里打不开，拦掉别让页面报错
@@ -1232,22 +1273,36 @@ private fun LoginWebView(
                         canGoBack = view.canGoBack()
                         // B 站 H5 的容器高度靠 100vh，而 WebView 里 vh 会解析成 0，
                         // 底部协议文字会叠到登录按钮上。按实际视口高度补一个最小高度。
-                        view.evaluateJavascript(
-                            "(function(){var h=window.innerHeight;if(!h)return;" +
-                                "var s=document.getElementById('hx-vh');" +
-                                "if(!s){s=document.createElement('style');s.id='hx-vh';document.head.appendChild(s);}" +
-                                "s.textContent='.login-wrap{min-height:'+h+'px!important}';})()",
-                            null,
-                        )
+                        if (webHostAllowed(url, setOf("bilibili.com"))) {
+                            view.evaluateJavascript(
+                                "(function(){var h=window.innerHeight;if(!h)return;" +
+                                    "var s=document.getElementById('hx-vh');" +
+                                    "if(!s){s=document.createElement('style');s.id='hx-vh';document.head.appendChild(s);}" +
+                                    "s.textContent='.login-wrap{min-height:'+h+'px!important}';})()",
+                                null,
+                            )
+                        }
                         // 杉果移动页整页用 vh 铺满，WebView 里 vh 同样是 0，会只剩白底。
                         // 把 html/body 撑到真实视口高度，页面内部的百分比高度就恢复正常。
-                        if (url?.contains("sonkwo.cn") == true) {
+                        if (webHostAllowed(url, setOf("sonkwo.cn"))) {
                             view.evaluateJavascript(
                                 "(function(){var h=window.innerHeight;if(!h)return;" +
                                     "var s=document.getElementById('hx-sonkwo-vh');" +
                                     "if(!s){s=document.createElement('style');s.id='hx-sonkwo-vh';document.head.appendChild(s);}" +
                                     "s.textContent='html,body{height:'+h+'px!important;min-height:'+h+'px!important;" +
                                     "overflow:auto!important}';})()",
+                                null,
+                            )
+                        }
+                        // 什么值得买的移动页用 rem 排版（10rem = 设计宽度），但 WebView 里
+                        // 页面脚本可能按物理屏宽算根字号，结果整页比视口宽。按真实视口重设一次。
+                        if (webHostAllowed(url, setOf("smzdm.com"))) {
+                            view.evaluateJavascript(
+                                "(function(){function fit(){var w=window.innerWidth;if(!w)return;" +
+                                    "document.documentElement.style.setProperty('font-size',(w/10)+'px','important');}" +
+                                    "fit();setTimeout(fit,300);" +
+                                    "if(!window.__hxSmzdmFit){window.__hxSmzdmFit=fit;" +
+                                    "window.addEventListener('resize',fit);}})()",
                                 null,
                             )
                         }
@@ -1415,13 +1470,15 @@ private fun KuroWebLoginPane(
                             setSupportZoom(true)
                             builtInZoomControls = true
                             displayZoomControls = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                            allowFileAccess = false
+                            allowContentAccess = false
                             userAgentString = KURO_WEB_UA
                         }
                         val view = this
                         CookieManager.getInstance().apply {
                             setAcceptCookie(true)
-                            setAcceptThirdPartyCookies(view, true)
+                            setAcceptThirdPartyCookies(view, false)
                         }
                         addJavascriptInterface(object {
                             @JavascriptInterface
@@ -1440,12 +1497,23 @@ private fun KuroWebLoginPane(
                                 request: WebResourceRequest,
                             ): Boolean {
                                 val scheme = request.url.scheme?.lowercase()
-                                return scheme != "http" && scheme != "https"
+                                if (scheme != "http" && scheme != "https") return true
+                                // JS Bridge 只应暴露给库街区自家页面
+                                return !webHostAllowed(request.url.toString(), KURO_HOSTS)
+                            }
+
+                            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                                if (!webHostAllowed(url, KURO_HOSTS)) {
+                                    view.stopLoading()
+                                    hint = "只允许在库街区官方页面完成登录"
+                                }
                             }
 
                             override fun onPageFinished(view: WebView, url: String?) {
                                 canGoBack = view.canGoBack()
-                                view.evaluateJavascript(KURO_WEB_JS, null)
+                                if (webHostAllowed(url, KURO_HOSTS)) {
+                                    view.evaluateJavascript(KURO_WEB_JS, null)
+                                }
                             }
 
                             override fun doUpdateVisitedHistory(

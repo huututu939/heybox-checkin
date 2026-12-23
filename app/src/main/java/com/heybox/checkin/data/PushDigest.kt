@@ -8,6 +8,8 @@ internal data class PushEntry(
     /** 账号 id（`平台:槽位`）：同一账号一天只留一条，靠它认。 */
     val id: String,
     val at: Long,
+    /** 这次结果属于哪一天（yyyyMMdd）：跨午夜完成的任务不能并进次日的汇总。 */
+    val runDay: Int,
     val label: String,
     val success: Boolean,
     val text: String,
@@ -17,6 +19,7 @@ internal data class PushEntry(
     fun toJson(): JSONObject = JSONObject()
         .put("id", id)
         .put("at", at)
+        .put("runDay", runDay)
         .put("label", label)
         .put("success", success)
         .put("text", text)
@@ -27,9 +30,12 @@ internal data class PushEntry(
         fun from(json: JSONObject): PushEntry? {
             val id = json.optString("id")
             if (id.isBlank()) return null
+            val at = json.optLong("at", 0L)
             return PushEntry(
                 id = id,
-                at = json.optLong("at", 0L),
+                at = at,
+                // 旧版本没存 runDay：按结果时间补，读旧数据不至于丢进错误的日期
+                runDay = json.optInt("runDay", 0).takeIf { it > 0 } ?: dayKey(at),
                 label = json.optString("label").ifBlank { id },
                 success = json.optBoolean("success"),
                 text = json.optString("text"),
@@ -67,6 +73,9 @@ internal object PushDigest {
 
     /** 攒到超过这个条数就不再带失败建议，先把每个账号的结果列全。 */
     private const val HINT_LIMIT = 10
+
+    /** 正文预算：企业微信 markdown 上限 4096 字节，标题和 JSON 包装还要占一部分。 */
+    private const val MAX_MESSAGE_BYTES = 3_000
 
     fun encode(entries: List<PushEntry>): String =
         JSONArray().apply { entries.forEach { put(it.toJson()) } }.toString()
@@ -117,10 +126,29 @@ internal object PushDigest {
         return PushMessage(
             title = if (done == total) "盒签 · 今日全部完成 · $total 个账号" else "盒签 · 今日 $done/$total 完成",
             success = done == total,
-            lines = sorted.map { line(it, withHints) } + stuck.map { "… ${it.label}　今天还没执行" },
+            lines = fitLines(sorted.map { line(it, withHints) } + stuck.map { "… ${it.label}　今天还没执行" }),
             hint = null,
             time = now,
         )
+    }
+
+    /**
+     * 按字节预算逐条纳入，超出时在末尾明确写「还有几个账号未展示」。
+     * 旧的整段截断会把最后几个账号悄悄切掉，用户以为漏签了。
+     */
+    private fun fitLines(lines: List<String>): List<String> {
+        if (lines.sumOf { it.toByteArray(Charsets.UTF_8).size } <= MAX_MESSAGE_BYTES) return lines
+        val kept = mutableListOf<String>()
+        var used = 0
+        for (line in lines) {
+            val size = line.toByteArray(Charsets.UTF_8).size + 2
+            if (used + size > MAX_MESSAGE_BYTES) break
+            kept += line
+            used += size
+        }
+        val omitted = lines.size - kept.size
+        if (omitted > 0) kept += "…还有 $omitted 个账号未展示，打开盒签查看"
+        return kept
     }
 
     private fun line(entry: PushEntry, withHints: Boolean): String {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -73,7 +74,7 @@ internal fun PlatformPickerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(64.dp)
+                    .heightIn(min = 64.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(if (full) Ink.raised.copy(alpha = 0.35f) else Ink.raised.copy(alpha = 0.55f))
                     .clickable(enabled = !full) { onPick(platform) }
@@ -102,10 +103,13 @@ internal fun PlatformPickerScreen(
                             Platform.SONKWO -> "网页登录"
                             Platform.WEIBO -> "网页登录 · 超话签到"
                             Platform.CLOUD189 -> "扫码登录"
+                            Platform.SMZDM -> "网页登录 · 每日签到"
                         },
                         style = NumberTiny,
                         color = Ink.muted,
                         fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(

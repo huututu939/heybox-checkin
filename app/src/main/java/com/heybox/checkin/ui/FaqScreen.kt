@@ -29,14 +29,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.glass
 
 /** 一条常见问题：问题 + 可以直接照做的解决办法。 */
 private data class Faq(
@@ -170,6 +171,12 @@ private val SECTIONS = listOf(
                 "用天翼云盘 App 扫码，小翼管家、支付宝也能扫；登录后自动读取凭据。\n\n" +
                     "不做账号密码登录：新设备用密码登录会被设备锁拦下，要短信二次验证。" +
                     "每天只做网页端的「每日签到」领网盘空间，不抽奖、不做任务、不动网盘里的文件。",
+            ),
+            Faq(
+                "什么值得买怎么登录",
+                "在什么值得买官方网页里用账号密码或手机验证码登录，登录成功后自动读取凭据。\n\n" +
+                    "每天只做「每日签到」拿积分、累计连签；金币 / 碎银是账户余额，不是每天新增。" +
+                    "不做浏览、点赞、评论、抽奖等任务。",
             ),
             Faq(
                 "登录会把手机端小黑盒挤下线",
@@ -309,10 +316,18 @@ internal fun FaqScreen(onBack: () -> Unit) {
 
 @Composable
 private fun FaqCard(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    val borderColor = Ink.line
+    val borderWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 1.dp.toPx() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(20.dp, raised = false)
+            .clip(shape)
+            .background(Ink.surface)
+            // 不用 glass() 的 border：展开后的答案可能非常高，圆角描边会生成巨型位图直接崩
+            .drawBehind {
+                drawRoundRect(color = borderColor, style = Stroke(width = borderWidth))
+            }
             .clickable(onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 13.dp),
     ) {

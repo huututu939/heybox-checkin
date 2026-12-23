@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.R
+import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.DiagnosisBundle
 import com.heybox.checkin.data.Diagnostics
 import com.heybox.checkin.data.SessionStore
@@ -69,6 +70,9 @@ private const val URL_GENSHIN = "https://github.com/seriaati/genshin.py"
 private const val URL_SKLAND = "https://github.com/GuGuMur/nonebot-plugin-skland-arksign"
 private const val URL_BROWSER_CHECKIN = "https://github.com/NameHitherto/browser-checkin"
 private const val URL_CLOUD189_SDK = "https://github.com/wes-lin/cloud189-sdk"
+private const val URL_SMZDM_SCRIPT = "https://github.com/hex-ci/smzdm_script"
+private const val URL_MIHOYO_BBS = "https://github.com/Womsxd/MihoyoBBSTools"
+private const val URL_MIYOQIAN = "https://github.com/Marchen-orz/MiyoQian"
 private const val URL_REPO_GITHUB = "https://github.com/huututu939/heybox-checkin"
 private const val URL_REPO_GITEE = "https://gitee.com/hututu00/heybox-checkin"
 
@@ -162,14 +166,14 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         Card {
             ChevronRow(
                 text = "参考项目",
-                note = "7 个开源项目 · 均以 MIT License 授权",
+                note = "10 个开源项目 · 均以 MIT License 授权",
                 onClick = { showReferences = true },
             )
         }
 
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "免责声明") {
-            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信官方均无任何关联或授权。")
+            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买官方均无任何关联或授权。")
             Disclaimer("仅供个人学习，请勿用于代签、售卖等商业行为。")
             Disclaimer("因使用本工具产生的账号风险或数据异常，由使用者自行承担。")
         }
@@ -223,7 +227,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
                     text = if (copied) "已复制" else "复制诊断信息",
                     modifier = Modifier.weight(1f),
                 ) {
-                    copyToClipboard(context, Diagnostics.report(context))
+                    copyToClipboard(context, AppLog.redact(Diagnostics.report(context)))
                     copied = true
                     Toast.makeText(context, "诊断信息已复制", Toast.LENGTH_SHORT).show()
                 }
@@ -308,7 +312,7 @@ private fun LicensesScreen(onBack: () -> Unit) {
 }
 
 /**
- * 参考项目二级页：六个项目的入口和「分别参考了什么」都收在这里，
+ * 参考项目二级页：十个项目的入口和「分别参考了什么」都收在这里，
  * 关于页只留一行入口，不再占一整屏。
  */
 @Composable
@@ -356,7 +360,13 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             RepoDivider()
             ReferenceRepo("browser-checkin", "github.com/NameHitherto/browser-checkin", URL_BROWSER_CHECKIN)
             RepoDivider()
+            ReferenceRepo("MihoyoBBSTools", "github.com/Womsxd/MihoyoBBSTools", URL_MIHOYO_BBS)
+            RepoDivider()
+            ReferenceRepo("MiyoQian", "github.com/Marchen-orz/MiyoQian", URL_MIYOQIAN)
+            RepoDivider()
             ReferenceRepo("cloud189-sdk", "github.com/wes-lin/cloud189-sdk", URL_CLOUD189_SDK)
+            RepoDivider()
+            ReferenceRepo("smzdm_script", "github.com/hex-ci/smzdm_script", URL_SMZDM_SCRIPT)
         }
 
         Spacer(Modifier.height(14.dp))
@@ -371,6 +381,7 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             ReferenceBullet("杉果", "按官网任务中心的公开请求实现。")
             ReferenceBullet("微博", "超话列表与签到按网页端公开请求实现。")
             ReferenceBullet("天翼云盘", "扫码登录、换会话与续期移植自 cloud189-sdk；签到与容量按网页端公开请求实现。")
+            ReferenceBullet("什么值得买", "App 签到签名、sk 与设备标识生成移植自 smzdm_script；签到按 App 公开接口实现。")
         }
 
         Spacer(Modifier.height(14.dp))

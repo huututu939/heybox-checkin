@@ -95,6 +95,19 @@ internal class Cloud189Client(
         /** 我们的请求没带参数。只会在代码写错时出现，和凭据无关。 */
         private const val RES_INVALID_ARGUMENT = "InvalidArgument"
 
+        /**
+         * 明确表示「手里的凭据不被接受」的业务码。
+         *
+         * 只有这些才允许把账号标成登录过期；SystemBusy、参数错误等一律按暂时失败走重试。
+         */
+        private val REJECT_CODES = setOf(
+            "UserInvalidOpenToken", "InvalidSessionKey", "InvalidSession",
+            "InvalidAccessToken", "InvalidToken", "InvalidRefreshToken",
+            "UserInvalidToken", "SessionExpired", "LoginExpired", "UserNotLogin",
+            // 扫码回调地址是一次性的：用过 / 超时就该提示重新扫码
+            "AnalysisRedirectURLAbnormal",
+        )
+
         private val CHECK_DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
 
         /** 账号 id：账号名多半是手机号，不能明文落进账号列表，存哈希。 */
@@ -133,6 +146,16 @@ internal class Cloud189Client(
         /** 成功时 `res_code` 是 0，失败时是一段大写开头的英文说明。 */
         private fun resCode(json: JSONObject): String? =
             json.opt("res_code")?.toString()?.trim()?.takeIf { it.isNotEmpty() && it != "0" }
+
+        /**
+         * org.json 的 `optString` 对 JSON null 会返回字符串 "null"，
+         * 直接判 `isNotBlank()` 会把 null 当成有效 token 写回存储。
+         */
+        private fun JSONObject.stringOrNull(key: String): String? {
+            val raw = opt(key)
+            if (raw == null || raw == JSONObject.NULL) return null
+            return raw.toString().trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+        }
 
         /** 登录页的入口；真正的登录表单在它 302 过去的那一页上。 */
         private fun unifyUrl(stamp: Long): String =
@@ -189,9 +212,9 @@ internal class Cloud189Client(
             mapOf("appId" to APP_ID),
         )
         // uuid 本身就是二维码的内容：天翼云盘 App 扫到它才会去确认登录
-        val uuid = json.optString("uuid").takeIf { it.isNotBlank() }
+        val uuid = json.stringOrNull("uuid")
             ?: throw Unreadable("天翼没有返回二维码", FailureKind.OTHER)
-        val encry = json.optString("encryuuid").takeIf { it.isNotBlank() }
+        val encry = json.stringOrNull("encryuuid")
             ?: throw Unreadable("天翼没有返回二维码", FailureKind.OTHER)
         val key = JSONObject().apply {
             put("uuid", uuid)
@@ -214,15 +237,18 @@ internal class Cloud189Client(
                     "appId" to APP_ID,
                     "clientType" to "10020",
                     "returnUrl" to RETURN_URL,
-                    "paramId" to qr.optString("paramId"),
-                    "uuid" to qr.optString("uuid"),
-                    "encryuuid" to qr.optString("encry"),
+                    "paramId" to qr.stringOrNull("paramId").orEmpty(),
+                    "uuid" to qr.stringOrNull("uuid").orEmpty(),
+                    "encryuuid" to qr.stringOrNull("encry").orEmpty(),
                     "date" to CHECK_DATE.format(
                         Instant.ofEpochMilli(now()).atZone(ZoneId.of("Asia/Shanghai")),
                     ),
                     "timeStamp" to now().toString(),
                 ),
-                headers = mapOf("Reqid" to qr.optString("reqId"), "lt" to qr.optString("lt")),
+                headers = mapOf(
+                    "Reqid" to qr.stringOrNull("reqId").orEmpty(),
+                    "lt" to qr.stringOrNull("lt").orEmpty(),
+                ),
             )
         } catch (e: Exception) {
             // 轮询失败换一张码就好：票据有时效，卡在旧的上没有意义
@@ -230,7 +256,7 @@ internal class Cloud189Client(
         }
         if (!json.has("status")) {
             // 票据失效时不用 status 报，走的是 result / msg
-            val msg = json.optString("msg").takeIf { it.isNotBlank() } ?: "二维码已失效"
+            val msg = json.stringOrNull("msg") ?: "二维码已失效"
             return QrState.Failed(msg)
         }
         return when (json.optInt("status", Int.MIN_VALUE)) {
@@ -238,7 +264,7 @@ internal class Cloud189Client(
             QR_SCANNED -> QrState.Scanned
             QR_EXPIRED -> QrState.Expired
             QR_SUCCESS -> {
-                val redirect = json.optString("redirectUrl").takeIf { it.isNotBlank() }
+                val redirect = json.stringOrNull("redirectUrl")
                     ?: return QrState.Failed("天翼没有返回登录结果")
                 try {
                     QrState.Success(authOf(sessionFor(mapOf("redirectURL" to redirect))))
@@ -331,9 +357,11 @@ internal class Cloud189Client(
             ?: return Session.Rejected()
         val tokens = try {
             val json = renew(refresh)
+            val access = json.stringOrNull(KEY_ACCESS)
+                ?: throw Unreadable("天翼没有返回新的登录凭据", FailureKind.SERVER)
             cookies + mapOf(
-                KEY_ACCESS to json.optString(KEY_ACCESS),
-                KEY_REFRESH to (json.optString(KEY_REFRESH).takeIf { it.isNotBlank() } ?: refresh),
+                KEY_ACCESS to access,
+                KEY_REFRESH to (json.stringOrNull(KEY_REFRESH) ?: refresh),
             )
         } catch (e: Rejected) {
             return Session.Rejected()
@@ -367,7 +395,9 @@ internal class Cloud189Client(
         }
         // 服务端可能顺手换发新 token：每次都带回去，免得手里的那张悄悄过期
         val next = cookies + tokenCookies(session)
-        return Session.Ok(next, session.optString(KEY_SESSION))
+        val sessionKey = session.stringOrNull(KEY_SESSION)
+            ?: return Session.Unreachable("天翼没有返回登录态", FailureKind.SERVER)
+        return Session.Ok(next, sessionKey)
     }
 
     /** `refreshToken.do`：拿 refresh_token 换一对新的。 */
@@ -381,7 +411,7 @@ internal class Cloud189Client(
                 "format" to "json",
             ),
         )
-        val access = json.optString(KEY_ACCESS).takeIf { it.isNotBlank() }
+        val access = json.stringOrNull(KEY_ACCESS)
         // 成功时只回 expiresIn / accessToken / refreshToken，不带 result；带了 result 就是出错了
         val result = json.opt("result")
         if (result == null || result == 0 || result == "0") {
@@ -389,7 +419,14 @@ internal class Cloud189Client(
             return json
         }
         if (json.optInt("result", -1) == RESULT_REFRESH_INVALID) throw Rejected("登录已过期")
-        throw Rejected(json.optString("msg").takeIf { it.isNotBlank() } ?: "续期失败（$result）")
+        // 其他业务码（系统繁忙、参数错误、风控等）只是这一趟没续成，不能据此把账号标过期
+        val message = json.stringOrNull("msg") ?: "续期失败（$result）"
+        val kind = when {
+            message.contains("频繁") || message.contains("限流") -> FailureKind.RATE_LIMIT
+            message.contains("繁忙") || message.contains("稍后") -> FailureKind.SERVER
+            else -> FailureKind.OTHER
+        }
+        throw Unreadable(message, kind)
     }
 
     /** 换会话：参数在地址里、请求体为空，和网页端一致。 */
@@ -402,10 +439,16 @@ internal class Cloud189Client(
         val json = request {
             http.postForm("$API/getSessionForPC.action?$query", form = emptyMap(), headers = webHeaders())
         }
-        if (json.optString(KEY_SESSION).isBlank()) {
-            throw Rejected(
-                // 被拒时是 400 + 一句英文说明（UserInvalidOpenToken 之类），原样带出去方便排查
-                "天翼没有换到登录态（${resCode(json) ?: "无说明"}）",
+        val sessionKey = json.stringOrNull(KEY_SESSION)
+        if (sessionKey == null) {
+            val code = resCode(json)
+            // 明确的凭据拒绝码才算掉登录；其他（系统繁忙等）按暂时问不到处理
+            if (code != null && code in REJECT_CODES) {
+                throw Rejected("天翼没有换到登录态（$code）")
+            }
+            throw Unreadable(
+                "天翼没有换到登录态（${code ?: "无说明"}）",
+                if (code == null) FailureKind.SERVER else FailureKind.OTHER,
             )
         }
         // 用 accessToken 换会话时响应里只有 sessionKey / sessionSecret / loginName，
@@ -479,14 +522,21 @@ internal class Cloud189Client(
             }
             val json = runCatching { JSONObject(e.body) }.getOrNull()
                 ?: throw Unreadable("天翼返回了无法解析的内容（HTTP ${e.status}）", FailureKind.SERVER)
-            val code = json.optString("errorCode").takeIf { it.isNotBlank() }
+            val code = json.stringOrNull("errorCode")
             val res = resCode(json)
-            val message = json.optString("errorMsg").ifBlank { json.optString("res_message") }
-                .takeIf { it.isNotBlank() } ?: "HTTP ${e.status}"
+            val message = json.stringOrNull("errorMsg")
+                ?: json.stringOrNull("res_message")
+                ?: "HTTP ${e.status}"
             when {
+                code in REJECT_CODES || res in REJECT_CODES -> throw Rejected(message)
                 code == null && res == null -> throw Unreadable(message, FailureKind.OTHER)
-                res == RES_INVALID_ARGUMENT -> throw Unreadable("请求参数缺失", FailureKind.OTHER)
-                else -> throw Rejected(message)
+                res == RES_INVALID_ARGUMENT || code == RES_INVALID_ARGUMENT ->
+                    throw Unreadable("请求参数缺失", FailureKind.OTHER)
+                message.contains("频繁") || message.contains("限流") ->
+                    throw Unreadable(message, FailureKind.RATE_LIMIT)
+                message.contains("繁忙") || message.contains("稍后") ->
+                    throw Unreadable(message, FailureKind.SERVER)
+                else -> throw Unreadable(message, FailureKind.OTHER)
             }
         }
         return runCatching { JSONObject(text) }.getOrElse {
@@ -501,8 +551,8 @@ internal class Cloud189Client(
      * `sessionKey` 不存：每天都会换一个新的，存下来只会让每次执行都白写一遍存储。
      */
     private fun tokenCookies(session: JSONObject): Map<String, String> = buildMap {
-        session.optString(KEY_ACCESS).takeIf { it.isNotBlank() }?.let { put(KEY_ACCESS, it) }
-        session.optString(KEY_REFRESH).takeIf { it.isNotBlank() }?.let { put(KEY_REFRESH, it) }
+        session.stringOrNull(KEY_ACCESS)?.let { put(KEY_ACCESS, it) }
+        session.stringOrNull(KEY_REFRESH)?.let { put(KEY_REFRESH, it) }
     }
 
     /**
@@ -515,11 +565,11 @@ internal class Cloud189Client(
         val cookies = tokenCookies(session)
         val access = cookies[KEY_ACCESS] ?: throw Rejected("天翼返回的登录凭据不完整")
         if (cookies[KEY_REFRESH].isNullOrBlank()) throw Rejected("天翼返回的登录凭据不完整")
-        val loginName = session.optString("loginName").trim()
+        val loginName = session.stringOrNull("loginName")
         return PlatformAuth(
             cookies = cookies,
-            accountId = accountHash(loginName.ifEmpty { access }),
-            displayName = loginName.takeIf { it.isNotEmpty() }?.let(::maskLoginName),
+            accountId = accountHash(loginName ?: access),
+            displayName = loginName?.let(::maskLoginName),
         )
     }
 

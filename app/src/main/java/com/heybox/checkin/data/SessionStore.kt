@@ -652,6 +652,32 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     internal fun setPushInbox(entries: List<PushEntry>) =
         prefs.edit().putString(KEY_PUSH_INBOX, PushDigest.encode(entries)).apply()
 
+    /**
+     * 汇总动作撞上正在执行：记一个待冲刷标志，当前任务收尾时立刻重新判断。
+     * 放在 prefs 里，服务异常重启也不会把攒着的结果无限期留下。
+     */
+    internal fun requestDigestFlush() =
+        prefs.edit().putBoolean(KEY_PUSH_DIGEST_FLUSH, true).apply()
+
+    internal fun takeDigestFlush(): Boolean {
+        if (!prefs.getBoolean(KEY_PUSH_DIGEST_FLUSH, false)) return false
+        prefs.edit().putBoolean(KEY_PUSH_DIGEST_FLUSH, false).apply()
+        return true
+    }
+
+    /**
+     * 通知「重新登录」的调用凭据。
+     *
+     * MainActivity 是 exported 的，外部应用可以伪造 `open_login` extra 把用户引导去清凭据。
+     * 通知里的 PendingIntent 由本应用发出，带一个只有本机进程知道的随机串，外部伪造不了。
+     */
+    internal fun openLoginToken(): String {
+        prefs.getString(KEY_OPEN_LOGIN_TOKEN, null)?.takeIf { it.isNotBlank() }?.let { return it }
+        val token = java.util.UUID.randomUUID().toString()
+        prefs.edit().putString(KEY_OPEN_LOGIN_TOKEN, token).apply()
+        return token
+    }
+
     private fun keyPush(kind: PushKind, field: String) = "push_${kind.key}_$field"
 
     /**
@@ -843,6 +869,8 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_NIGHT_QUIET = "night_quiet"
         private const val KEY_PUSH_DIGEST = "push_digest"
         private const val KEY_PUSH_INBOX = "push_inbox"
+        private const val KEY_PUSH_DIGEST_FLUSH = "push_digest_flush"
+        private const val KEY_OPEN_LOGIN_TOKEN = "open_login_token"
         // v1.12 的企业微信键：只作为读回落的来源，写入会顺手清掉
         private const val KEY_WECOM_WEBHOOK = "wecom_webhook"
         private const val KEY_WECOM_ENABLED = "wecom_enabled"

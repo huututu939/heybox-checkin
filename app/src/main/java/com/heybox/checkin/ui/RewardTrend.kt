@@ -80,6 +80,9 @@ internal fun rewardTrend(platform: Platform, history: List<RunRecord>): RewardTr
     Platform.WEIBO -> dailyTrend(history, 30, "每日签到超话") { it.rewards["signed"] }
     // 天翼云盘：每天签到领到的空间（MB）。已签过的那天接口自报数字含义不确定，不计入
     Platform.CLOUD189 -> dailyTrend(history, 30, "每日签到空间 MB") { it.rewards["bonus"] }
+    // 什么值得买：金币是余额，画折线；老记录没有余额就退回每日积分
+    Platform.SMZDM -> balanceTrend(history, "金币余额 · 近一年") { it.balance }
+        ?: dailyTrend(history, 30, "每日积分") { it.rewards["points_add"] }
 }
 
 /** 余额走势：一条线，末点是现在的余额。 */

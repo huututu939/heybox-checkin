@@ -14,6 +14,7 @@ import com.heybox.checkin.core.platform.mihoyo.MihoyoDevice
 import com.heybox.checkin.core.platform.netease.NeteaseClient
 import com.heybox.checkin.core.platform.skland.SklandClient
 import com.heybox.checkin.core.platform.skland.SklandDevice
+import com.heybox.checkin.core.platform.smzdm.SmzdmClient
 import com.heybox.checkin.core.platform.sonkwo.SonkwoClient
 import com.heybox.checkin.core.platform.tieba.TiebaClient
 import com.heybox.checkin.core.platform.weibo.WeiboClient
@@ -74,6 +75,7 @@ internal object Platforms {
                 Platform.SONKWO -> SonkwoClient(http).runDaily(cookies, options, onStage)
                 Platform.WEIBO -> WeiboClient(http).runDaily(cookies, options, onStage)
                 Platform.CLOUD189 -> Cloud189Client(http).runDaily(cookies, options, onStage)
+                Platform.SMZDM -> SmzdmClient(http).runDaily(cookies, options, onStage)
                 Platform.HEYBOX -> PlatformRunResult.failure(
                     "小黑盒不走平台通道",
                     FailureKind.OTHER,

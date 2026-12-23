@@ -35,9 +35,9 @@ object DiagnosisBundle {
         }
         val notes = buildString {
             appendLine("内容说明")
-            appendLine("环境与自检.txt：版本、机型、权限、调度、上次结果与逐项自检。")
-            appendLine("日志.txt：App 内最近 7 天日志，写入时已按字段脱敏。")
-            appendLine("最近记录.json：全部账号最近 $RECENT_DAYS 天的状态与增量，不含账号 ID、pkey、token。")
+            appendLine("environment.txt：版本、机型、权限、调度、上次结果与逐项自检。")
+            appendLine("log.txt：App 内最近 7 天日志，写入时已按字段脱敏。")
+            appendLine("recent.json：全部账号最近 $RECENT_DAYS 天的状态与增量，不含账号 ID、pkey、token。")
         }
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, "盒签诊断-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.CHINA).format(Date(generatedAt))}.zip")

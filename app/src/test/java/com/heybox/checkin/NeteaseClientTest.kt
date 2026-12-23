@@ -363,6 +363,32 @@ class NeteaseClientTest {
     }
 
     @Test
+    fun `会员状态没有 userLevel 时仍能签乐签`() {
+        // 有些账号 / 接口版本不回 userLevel；它只影响领成长值，不该把乐签本身挡住
+        val fake = vipFake(basic = { """{"code":200,"message":"success","data":{}}""" })
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertTrue(result.success)
+        assertEquals("finish", result.tasks["vip"])
+        assertEquals("成长值 +2 · 云贝 +5 · 黑胶乐签已签", result.summary)
+        assertNull(result.rewards["vip_points"])
+        assertTrue(fake.requests.none { it.url.contains(NeteaseClient.VIP_REWARD_ALL) })
+    }
+
+    @Test
+    fun `会员状态查询失败时任务状态记为失败而不是待执行`() {
+        val fake = vipFake(basic = { """{"code":500,"message":"系统繁忙"}""" })
+
+        val result = client(fake).runDaily(vipCookies, PlatformOptions(vipSign = true)) {}
+
+        assertTrue(result.success)
+        assertEquals("failed", result.tasks["vip"])
+        assertTrue(result.summary.contains("黑胶签到失败"))
+        assertEquals(listOf(NeteaseClient.VIP_BASIC), weapiCalls(fake))
+    }
+
+    @Test
     fun `非会员今天已经签过乐签就记为今日已签`() {
         val fake = vipFake(
             basic = { vipBasic(vipType = -2, latestVipStatus = 0) },

@@ -40,9 +40,20 @@ internal object RewardRows {
             Platform.BILIBILI -> if (rows.isEmpty()) note() else detail() + tail()
             // 首行已经带了数量和失败数：明细行是重复的
             Platform.TIEBA -> if (rows.isEmpty()) detail() + note() else note()
-            // 首行是「成长值 +N · 云贝 +N」时重复；
-            // 只有成长值时首行还带着「云贝签到失败」，不能丢
-            Platform.NETEASE -> if (rows.size >= 2) detail() + tail() else note()
+            // 摘要首行是「成长值 +N · 云贝 +N」时与明细重复；
+            // 但「黑胶乐签已签 / 云贝签到失败」这些额外片段必须留下，不能只 drop(1) 整行
+            Platform.NETEASE -> {
+                if (rows.isEmpty()) {
+                    note()
+                } else {
+                    val extra = summary.map { line ->
+                        line.split(" · ")
+                            .filterNot { part -> rows.any { it == part } }
+                            .joinToString(" · ")
+                    }.filter { it.isNotBlank() }
+                    detail() + extra.map { Line(it, false) }
+                }
+            }
             // 游戏名单 + 社区打卡描述
             Platform.MIHOYO -> detail() + note()
             // 奖励物品（龙门币×3000）
@@ -60,6 +71,8 @@ internal object RewardRows {
             }
             // 首行就是「签到成功 +30 MB」或「今日已签到」，与明细重复；明细为空时留着首行
             Platform.CLOUD189 -> if (rows.isEmpty()) note() else detail() + tail()
+            // 首行是「签到成功 · 积分 +N · 连签 N 天」，明细重复；明细为空时留着首行
+            Platform.SMZDM -> if (rows.isEmpty()) note() else detail() + tail()
         }
     }
 
@@ -115,6 +128,13 @@ internal object RewardRows {
             Platform.CLOUD189 -> {
                 // `signed` 恒为 1，写出来只是一句「签到 1 次」；有空间奖励才值得单列一行
                 rewards["bonus"]?.let { out += "空间 +$it MB" }
+            }
+            Platform.SMZDM -> {
+                rewards["points_add"]?.let { out += "积分 +$it" }
+                rewards["days"]?.let { out += "连签 $it 天" }
+                rewards["gold"]?.let { out += "金币余额 $it" }
+                rewards["silver"]?.let { out += "碎银余额 $it" }
+                rewards["cards"]?.let { out += "补签卡 $it" }
             }
         }
         return out

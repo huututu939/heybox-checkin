@@ -494,9 +494,9 @@ internal fun PermissionHelpDialog(
     onDismiss: () -> Unit,
 ) {
     val missing = buildList {
-        if (!permissions.notify) add("通知权限")
-        if (!permissions.battery) add("忽略电池优化")
-        if (!permissions.exactAlarm) add("精确闹钟")
+        if (!permissions.notify) add("通知权限" to "签到结果和失败提醒会收不到")
+        if (!permissions.battery) add("忽略电池优化" to "后台执行可能被系统清理")
+        if (!permissions.exactAlarm) add("精确闹钟" to "定时触发时间可能不准")
     }
     // 用户在设置里补齐后（回到 App 会重新读权限），这个提示自己消失
     if (missing.isEmpty()) {
@@ -507,8 +507,8 @@ internal fun PermissionHelpDialog(
         DialogTitle("还有 ${missing.size} 项没开")
         Spacer(Modifier.height(10.dp))
         DialogBody(
-            "缺了这些，夜里定时可能被系统掐掉，签到会漏：\n\n" +
-                missing.joinToString("\n") { "· $it" } +
+            "缺了这些，签到可能漏掉或提醒不到：\n\n" +
+                missing.joinToString("\n") { "· ${it.first}：${it.second}" } +
                 "\n\n自启动需按机型在系统设置里手动开启。",
         )
         DialogActions(primary = "去设置", onPrimary = onGoSettings, secondary = "稍后", onSecondary = onDismiss)

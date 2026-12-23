@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import com.heybox.checkin.R
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.FailureKind
+import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.ui.MainActivity
 
 object Notifications {
@@ -163,6 +164,7 @@ object Notifications {
         LOGIN_REQUEST + ref.lockCode,
         Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_OPEN_LOGIN, true)
+            .putExtra(MainActivity.EXTRA_OPEN_LOGIN_TOKEN, SessionStore(context).openLoginToken())
             .putExtra(Scheduler.EXTRA_ACCOUNT, ref.id)
             .putExtra(Scheduler.EXTRA_SLOT, ref.slot)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),

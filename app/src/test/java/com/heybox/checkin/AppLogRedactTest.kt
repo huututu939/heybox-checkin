@@ -143,6 +143,27 @@ class AppLogRedactTest {
     }
 
     @Test
+    fun `什么值得买的 sess 与账号 id 也要脱敏`() {
+        val text = """{"sess":"sess-secret","smzdm_id":"123456789","data":{"base":{"user_smzdm_id":"123456789","display_name":"值友"}}}"""
+        val redacted = AppLog.redact(text)
+
+        assertFalse(redacted.contains("sess-secret"))
+        assertFalse(redacted.contains("123456789"))
+        assertTrue(redacted.contains("\"display_name\":\"值友\""))
+        assertTrue(redacted.contains("<脱敏>"))
+    }
+
+    @Test
+    fun `数字形态的 smzdm_id 与 user_smzdm_id 也要脱敏`() {
+        val text = """{"smzdm_id":123456789,"user_smzdm_id":987654321,"status":"ok"}"""
+        val redacted = AppLog.redact(text)
+
+        assertFalse(redacted.contains("123456789"))
+        assertFalse(redacted.contains("987654321"))
+        assertTrue(redacted.contains("\"status\":\"ok\""))
+    }
+
+    @Test
     fun `天翼云盘被拒时的英文说明照常保留`() {
         // 这些是排错要用的信息，不含凭据
         val text = """{"res_message":"error in login get unifyAccountInfo is null","res_code":"UserInvalidOpenToken","errorMsg":"cookieUserSession is null or invalid","errorCode":"InvalidSessionKey","status":-106}"""

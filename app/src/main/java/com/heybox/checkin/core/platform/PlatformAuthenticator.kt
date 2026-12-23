@@ -2,6 +2,7 @@ package com.heybox.checkin.core.platform
 
 import android.content.Context
 import android.webkit.CookieManager
+import android.webkit.WebStorage
 import com.heybox.checkin.core.platform.bilibili.BilibiliClient
 import com.heybox.checkin.core.platform.cloud189.Cloud189Client
 import com.heybox.checkin.core.platform.kuro.KuroClient
@@ -12,6 +13,7 @@ import com.heybox.checkin.core.platform.mihoyo.MihoyoDevice
 import com.heybox.checkin.core.platform.netease.NeteaseClient
 import com.heybox.checkin.core.platform.skland.SklandClient
 import com.heybox.checkin.core.platform.skland.SklandDevice
+import com.heybox.checkin.core.platform.smzdm.SmzdmClient
 import com.heybox.checkin.core.platform.tieba.TiebaClient
 import com.heybox.checkin.core.platform.weibo.WeiboClient
 import com.heybox.checkin.data.Platform
@@ -115,6 +117,8 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.WEIBO ->
             "https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog" +
                 "&url=https%3A%2F%2Fweibo.com%2F"
+        // 什么值得买移动端登录页：账号密码 / 手机快捷登录，sess 落在 .smzdm.com
+        Platform.SMZDM -> "https://zhiyou.m.smzdm.com/user/login"
         // 天翼只走扫码（见 Cloud189Client），这里给的地址不会被界面用到
         Platform.CLOUD189 -> "https://cloud.189.cn/"
         Platform.HEYBOX -> "https://www.xiaoheihe.cn/"
@@ -134,6 +138,12 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.KURO -> emptyList()
         Platform.SONKWO -> listOf("https://www.sonkwo.cn/", "https://api.sonkwo.cn/")
         Platform.WEIBO -> listOf("https://weibo.com/", "https://passport.weibo.com/")
+        Platform.SMZDM -> listOf(
+            "https://zhiyou.m.smzdm.com/",
+            "https://zhiyou.smzdm.com/",
+            "https://www.smzdm.com/",
+            "https://m.smzdm.com/",
+        )
         Platform.CLOUD189 -> emptyList()
         Platform.HEYBOX -> emptyList()
     }
@@ -148,6 +158,7 @@ internal class PlatformAuthenticator(private val context: Context) {
         val urls = cookieUrls(platform)
         if (urls.isEmpty()) return null
         val main = readCookies(manager, urls.first()) ?: emptyMap()
+        val others = urls.drop(1).mapNotNull { readCookies(manager, it) }
         // 凭据必须来自主域。登录域上可能有登录中途留下的同名临时 Cookie，
         // 拿它去调接口，百度会判成「未登录」——明明网页里已经登上了。
         val credential = when (platform) {
@@ -167,14 +178,19 @@ internal class PlatformAuthenticator(private val context: Context) {
                 else main["id"]
             // 微博的 SUB 就是登录态；账号 id 由 resolve() 查 uid，查不到再用哈希兜底
             Platform.WEIBO -> main["SUB"]?.takeIf { it.isNotBlank() }
+            // 什么值得买的 sess 既是登录态，也是 App 接口里的 token。
+            // 它可能被写成 zhiyou.smzdm.com 的主机专属 Cookie，主域 m 站读不到时要在其余域再找一遍。
+            Platform.SMZDM -> (sequenceOf(main) + others.asSequence())
+                .mapNotNull { it["sess"]?.takeIf(String::isNotBlank) }
+                .firstOrNull()
             Platform.CLOUD189 -> null
             Platform.HEYBOX -> null
         } ?: return null
 
         val cookies = linkedMapOf<String, String>()
         for ((name, value) in main) cookies[name] = value
-        for (url in urls.drop(1)) {
-            readCookies(manager, url)?.forEach { (name, value) ->
+        for (other in others) {
+            for ((name, value) in other) {
                 if (name !in cookies) cookies[name] = value
             }
         }
@@ -204,6 +220,8 @@ internal class PlatformAuthenticator(private val context: Context) {
         val manager = CookieManager.getInstance()
         manager.removeAllCookies(null)
         manager.flush()
+        // Skland / Kuro 的登录凭据在 localStorage，单清 Cookie 会让旧账号“自动登录”回来
+        WebStorage.getInstance().deleteAllData()
     }
 
     /**
@@ -270,6 +288,13 @@ internal class PlatformAuthenticator(private val context: Context) {
                         displayName = profile.name,
                     )
                 }
+                Platform.SMZDM -> SmzdmClient(http).profile(cookies)?.let {
+                    PlatformAuth(
+                        cookies = it.cookies,
+                        accountId = it.userId,
+                        displayName = it.name,
+                    )
+                }
                 // 天翼的账号信息在扫码成功时已经随会话带全，不需要再查
                 Platform.CLOUD189 -> null
             }
@@ -288,6 +313,7 @@ internal class PlatformAuthenticator(private val context: Context) {
                     Platform.KURO -> null
                     Platform.SONKWO -> sonkwoName(cookies)
                     Platform.WEIBO -> WeiboClient(http).profile(cookies)?.name
+                    Platform.SMZDM -> SmzdmClient(http).profile(cookies)?.name
                     // 天翼的账号名只在换会话的响应里出现，登录时已经写进展示名
                     Platform.CLOUD189 -> null
                     Platform.HEYBOX -> null
@@ -306,6 +332,9 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.SONKWO -> cookies["id"]?.takeIf { it.isNotBlank() }
         // 微博 uid 不挂在 Cookie 上：用 SUB 哈希保证不把登录令牌当账号 id
         Platform.WEIBO -> cookies["SUB"]?.takeIf { it.isNotBlank() }?.let { hashAccount(it) }
+        Platform.SMZDM -> cookies["smzdm_id"]?.takeIf {
+            it.isNotBlank() && it != "0" && !it.equals("null", ignoreCase = true)
+        }
         else -> null
     }
 

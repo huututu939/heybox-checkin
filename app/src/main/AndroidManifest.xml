@@ -34,7 +34,7 @@
              只读它的 device_id / x_xhh_tokenid，不读 pkey -->
         <provider android:authorities="com.max.xiaoheihe.statusprovider" />
     </queries>
-    <application android:name=".HeyboxApp" android:allowBackup="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:supportsRtl="true" android:theme="@style/Theme.HeyboxCheckin">
+    <application android:name=".HeyboxApp" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:supportsRtl="true" android:theme="@style/Theme.HeyboxCheckin">
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
@@ -53,7 +53,7 @@
             android:name=".work.WatchdogJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
-        <receiver android:name=".work.BootReceiver" android:enabled="true" android:exported="true">
+        <receiver android:name=".work.BootReceiver" android:enabled="true" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -77,7 +77,7 @@
         <receiver
             android:name=".widget.Widget4x1Provider"
             android:description="@string/widget_4x1_desc"
-            android:exported="true"
+            android:exported="false"
             android:label="盒签 · 4×1">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -89,7 +89,7 @@
         <receiver
             android:name=".widget.Widget2x2Provider"
             android:description="@string/widget_2x2_desc"
-            android:exported="true"
+            android:exported="false"
             android:label="盒签 · 2×2">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

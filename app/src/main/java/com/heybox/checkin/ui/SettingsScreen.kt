@@ -185,7 +185,7 @@ internal fun SettingsTab(
             HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
             ToggleRow(
                 title = "夜间静音",
-                note = "${SessionStore.QUIET_START_HOUR}:00 – 次日 ${SessionStore.QUIET_END_HOUR}:00 不通知，失败照常",
+                note = "${SessionStore.QUIET_START_HOUR}:00 – 次日 ${SessionStore.QUIET_END_HOUR}:00 的成功通知不弹，失败照常",
                 checked = nightQuiet,
                 onChange = onNightQuiet,
             )

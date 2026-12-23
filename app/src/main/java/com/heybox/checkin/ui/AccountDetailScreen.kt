@@ -320,6 +320,12 @@ internal fun AccountDetailScreen(
                     Cloud189TaskRows(record = record)
                 }
             }
+            Platform.SMZDM -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("今日任务") {
+                    SmzdmTaskRows(record = record)
+                }
+            }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -754,6 +760,44 @@ private fun SummaryCard(
                     }
                 }
             }
+            Platform.SMZDM -> {
+                val days = record?.rewards?.get("days")
+                val gold = record?.rewards?.get("gold")
+                val silver = record?.rewards?.get("silver")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (days != null) "$days 天" else if (record?.signed == true) "已签" else "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                record?.signed != true -> "今日未签"
+                                days != null -> "连续签到"
+                                else -> "今日已签"
+                            },
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                        if (gold != null) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                buildString {
+                                    append("金币余额 $gold")
+                                    if (silver != null) append(" · 碎银余额 $silver")
+                                },
+                                style = NumberTiny,
+                                color = Ink.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -961,6 +1005,7 @@ private fun NeteaseTaskRows(
                 !options.vipSign -> null
                 vipState == "finish" -> "已完成"
                 vipState == "executed" -> "未完成"
+                vipState == "failed" -> "失败"
                 else -> "待执行"
             },
             note = if (options.vipSign) "会员领成长值" else null,
@@ -1201,6 +1246,29 @@ private fun Cloud189TaskRows(record: RunRecord?) {
                 record.signed -> "已完成"
                 else -> "待执行"
             },
+            trailing = null,
+        )
+    }
+}
+
+/** 什么值得买：每天一次签到，奖励金币/碎银。 */
+@Composable
+private fun SmzdmTaskRows(record: RunRecord?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(24.dp, raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "每日签到",
+            state = when {
+                record == null -> "—"
+                record.signed -> "已完成"
+                !record.error.isNullOrBlank() -> "失败"
+                else -> "待执行"
+            },
+            note = record?.error?.takeIf { !record.signed && it.isNotBlank() },
             trailing = null,
         )
     }

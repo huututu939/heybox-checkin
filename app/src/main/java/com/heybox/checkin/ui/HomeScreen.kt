@@ -848,6 +848,10 @@ internal fun HomeScreen(
                     } else if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, ref)) {
                         Scheduler.scheduleNext(context, ref)
                     }
+                    // 暂停/恢复会改变「今天还该不该等」，让汇总重新判断一次
+                    if (store.pushDigest() || store.pushInbox().isNotEmpty()) {
+                        CheckInService.startDigest(context)
+                    }
                     onAccountsChanged()
                 },
                 onLogout = { ref ->
@@ -868,6 +872,10 @@ internal fun HomeScreen(
                 onBack = { showData = false },
                 onImport = { cfg ->
                     SettingsExport.save(context, store, cfg)
+                    // 导入可能关了汇总、也改了一批账号；让汇总按新配置重新判断
+                    if (store.pushDigest() || store.pushInbox().isNotEmpty()) {
+                        CheckInService.startDigest(context)
+                    }
                     hideRecent = store.hideFromRecents()
                     successNotify = cfg.successNotify
                     nightQuiet = cfg.nightQuiet
@@ -985,6 +993,10 @@ internal fun HomeScreen(
                                 } else {
                                     Scheduler.cancelAll(context)
                                     0L to com.heybox.checkin.data.NextKind.NONE
+                                }
+                                // 关闭定时后「今天还该不该等」变成空集合，汇总要重新判断
+                                if (store.pushDigest() || store.pushInbox().isNotEmpty()) {
+                                    CheckInService.startDigest(context)
                                 }
                                 plan = plan.copy(
                                     scheduled = enabled,
@@ -1198,6 +1210,10 @@ private fun previewStates(
                 AccountCardState(AccountState.DONE, "果豆 +10", "07:50")
             entry.ref == AccountRef(Platform.CLOUD189, 0) ->
                 AccountCardState(AccountState.DONE, "空间 +30 MB", "07:42")
+            entry.ref == AccountRef(Platform.WEIBO, 0) ->
+                AccountCardState(AccountState.DONE, "超话签到 3 个", "07:36")
+            entry.ref == AccountRef(Platform.SMZDM, 0) ->
+                AccountCardState(AccountState.DONE, "积分 +5 · 连签 6 天", "07:28")
             else -> AccountCardState(AccountState.NONE, "还没有登录")
         }
     }

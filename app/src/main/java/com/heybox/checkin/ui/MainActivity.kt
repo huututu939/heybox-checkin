@@ -36,6 +36,7 @@ import androidx.core.view.WindowCompat
 import com.heybox.checkin.core.DeviceInfo
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.core.SessionInfo
+import com.heybox.checkin.core.platform.PlatformAuthenticator
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
@@ -59,6 +60,7 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.heybox.checkin.widget.Widget2x2Provider
 import com.heybox.checkin.widget.Widget4x1Provider
 import com.heybox.checkin.widget.Widgets
+import com.heybox.checkin.work.CheckInService
 import com.heybox.checkin.work.Scheduler
 
 class MainActivity : ComponentActivity() {
@@ -199,6 +201,9 @@ class MainActivity : ComponentActivity() {
         /** 登录过期通知的「重新登录」用它直达登录页。 */
         const val EXTRA_OPEN_LOGIN = "open_login"
 
+        /** 只有本应用通知里的 PendingIntent 能带上这个随机串，外部伪造的 open_login 会被忽略。 */
+        const val EXTRA_OPEN_LOGIN_TOKEN = "open_login_token"
+
         /** 「有新版本」通知点进来时置位一次：直接把更新弹窗摆出来，别让用户找。 */
         const val EXTRA_OPEN_UPDATE = "open_update"
 
@@ -300,6 +305,15 @@ private fun previewAccountEntries(): List<AccountEntry> = listOf(
         ref = AccountRef(Platform.CLOUD189, 0),
         label = "云上住客",
         platform = Platform.CLOUD189,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
+        ref = AccountRef(Platform.SMZDM, 0),
+        label = "值得买用户",
+        platform = Platform.SMZDM,
         slot = 0,
         expired = false,
         paused = false,
@@ -460,6 +474,16 @@ private fun platformPreview(
             rewards = mapOf("signed" to 1L, "bonus" to 30L, "capacity" to 10_240L)
             summary = "天翼云盘 签到成功 +30 MB"
         }
+        Platform.SMZDM -> {
+            rewards = mapOf(
+                "signed" to 1L,
+                "days" to 6L,
+                "points_add" to 5L,
+                "gold" to 1_234L,
+                "silver" to 56L,
+            )
+            summary = "什么值得买 签到成功 · 积分 +5 · 连签 6 天"
+        }
     }
     return (40 downTo 0).map { daysAgo ->
         if (missed && daysAgo <= 2) {
@@ -474,7 +498,11 @@ private fun platformPreview(
                 // 每天的数要有点起伏：全一样的话走势图就是一把梳子，看不出任何信息
                 rewards = rewards.mapValues { (_, value) -> value + (daysAgo % 5) },
                 // B 币余额：记录页照着小黑盒的 H 币那样画一条余额走势
-                balance = if (platform == Platform.BILIBILI) 300L + (40 - daysAgo) * 4L else null,
+                balance = when (platform) {
+                    Platform.BILIBILI -> 300L + (40 - daysAgo) * 4L
+                    Platform.SMZDM -> 1_200L + (40 - daysAgo) * 3L
+                    else -> null
+                },
             )
         }
     }
@@ -509,11 +537,11 @@ private fun previewInboxMessages(): List<InboxMessage> {
         ),
         InboxMessage(
             id = "preview-release",
-            title = "v2.3.5 已更新",
-            body = "### 移除\n\n- B 站自动投币：B 站对网页端投币一律要求人机验证，官方 App 才能正常投，这个功能绕不过去就撤掉了。需要投币请在 B 站官方 App 里手动投\n\n" +
-                "### 新增\n\n- 有新版本时会发一条通知，不用等打开 App 才知道\n\n" +
-                "### 优化\n\n- B 站账号详情页原本显示的「硬币」改为显示 B 币余额\n" +
-                "- 诊断信息新增「值守兜底」状态：后台不执行时，可以直接看出是不是被系统清掉了兜底任务",
+            title = "v2.3.11 已更新",
+            body = "### 新增\n\n- 新增「什么值得买」平台：网页登录后每天自动签到，详情页显示积分、连签和金币 / 碎银余额，记录页可按天回看\n\n" +
+                "### 修复\n\n- 修复天翼云盘续期时遇到临时故障，被误判为「登录过期」的问题\n" +
+                "- 修复关闭「全部跑完再推」后，已攒着的签到结果可能留到第二天的问题\n\n" +
+                "### 优化\n\n- 汇总推送内容过长时不再悄悄截掉尾部，会明确提示还有多少账号未展示",
             publishedAt = now - 600_000L,
             level = InboxLevel.IMPORTANT,
             pinned = false,
@@ -521,11 +549,11 @@ private fun previewInboxMessages(): List<InboxMessage> {
         InboxMessage(
             id = "preview-disclaimer",
             title = "使用声明与免责声明",
-            body = "一、身份\n盒签是非官方客户端，与小黑盒官方无任何关联、合作或授权。名称与图标仅为说明用途，不代表官方认可。\n\n" +
+            body = "一、身份\n盒签是非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买官方均无任何关联、合作或授权。名称与图标仅为说明用途，不代表官方认可。\n\n" +
                 "二、用途限制\n仅供个人学习与自用。请勿用于代签、售卖、批量养号等商业行为，也不要以任何形式对外分发修改版或收取费用。\n\n" +
                 "三、账号风险\n平台可能对自动化行为做风控。签到奖励异常、账号受限或封禁的风险由使用者自行承担；" +
                 "同一设备登录多个账号也可能被平台关联。使用前请自行评估平台协议与当地法规。\n\n" +
-                "四、数据与隐私\n手机号、pkey 与设备标识只加密保存在你自己的设备上，签到请求直接发往小黑盒官方接口。" +
+                "四、数据与隐私\n登录凭据（手机号、Cookie、设备标识）只加密保存在你自己的设备上，请求直接发往各平台官方接口。" +
                 "没有中转服务器、没有统计 SDK，也不读取通讯录、相册与位置。\n\n" +
                 "五、奖励说明\n签到奖励由平台服务端决定，可能出现签到成功但奖励未入账的情况，这属于平台侧策略，本工具无法保证。\n\n" +
                 "六、责任声明\n因使用本工具产生的任何损失，包括但不限于账号风险、奖励异常、数据异常与第三方损失，均由使用者自行承担。\n\n" +
@@ -565,7 +593,9 @@ private fun App(
     var addPlatform by remember { mutableStateOf<Platform?>(previewPlatform) }
     // 通知上的「重新登录」：清掉失效凭据落到登录页，定时与外观保留；只影响通知指定的账号
     val openLogin = remember(resumeTick) {
-        (context as? ComponentActivity)?.intent?.getBooleanExtra(MainActivity.EXTRA_OPEN_LOGIN, false) == true
+        val intent = (context as? ComponentActivity)?.intent
+        intent?.getBooleanExtra(MainActivity.EXTRA_OPEN_LOGIN, false) == true &&
+            intent.getStringExtra(MainActivity.EXTRA_OPEN_LOGIN_TOKEN) == store.openLoginToken()
     }
     val openLoginRef = remember(resumeTick) {
         AccountRef.parse(
@@ -831,6 +861,9 @@ private fun App(
                             store.setScheduled(false)
                             Scheduler.cancelAll(context)
                         }
+                        if (store.pushDigest() || store.pushInbox().isNotEmpty()) {
+                            CheckInService.startDigest(context)
+                        }
                         store.markOnboardingDone()
                         store.markPermissionHelpSeen()
                     }
@@ -904,6 +937,12 @@ private fun App(
                         } else {
                             Scheduler.cancel(context, ref)
                             com.heybox.checkin.data.PlatformStore(context).remove(ref)
+                        }
+                        // 删除账号也清掉 WebView 的 Cookie / localStorage，避免旧凭据留在网页里
+                        PlatformAuthenticator(context).clearWebCookies()
+                        // 删掉账号后「今天还该不该等」变了，让汇总重新判断
+                        if (store.pushDigest() || store.pushInbox().isNotEmpty()) {
+                            CheckInService.startDigest(context)
                         }
                         accounts = AccountRegistry.all(context)
                         Widgets.refresh(context)

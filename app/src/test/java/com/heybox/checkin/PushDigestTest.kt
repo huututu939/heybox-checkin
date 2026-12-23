@@ -19,9 +19,11 @@ class PushDigestTest {
         text: String = "成长值 +2",
         at: Long = 1L,
         streak: Int = 0,
+        runDay: Int = 20261222,
     ) = PushEntry(
         id = id,
         at = at,
+        runDay = runDay,
         label = label,
         success = success,
         text = text,
@@ -160,5 +162,15 @@ class PushDigestTest {
             (1..12).map { "✗ p:$it　${"很".repeat(40)}…" },
             PushDigest.message(entries).lines,
         )
+    }
+
+    @Test
+    fun `超过字节预算时明确提示还有几个账号未展示`() {
+        val entries = (1..80).map { entry("p:$it", success = false, text = "很".repeat(80)) }
+
+        val lines = PushDigest.message(entries).lines
+        assertTrue(lines.size < 80)
+        assertTrue(lines.last().contains("还有"))
+        assertTrue(lines.last().contains("个账号未展示"))
     }
 }

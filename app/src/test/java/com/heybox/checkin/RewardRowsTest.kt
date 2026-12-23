@@ -80,6 +80,26 @@ class RewardRowsTest {
     }
 
     @Test
+    fun `网易云摘要里的黑胶乐签不会被明细吃掉`() {
+        val lines = RewardRows.lines(
+            Platform.NETEASE,
+            cell(
+                platform = Platform.NETEASE,
+                summary = "成长值 +2 · 云贝 +5 · 黑胶乐签已签",
+                rewards = mapOf("point" to 2L, "yunbei" to 5L),
+            ),
+        )
+        assertEquals(
+            listOf(
+                RewardRows.Line("成长值 +2", true),
+                RewardRows.Line("云贝 +5", true),
+                RewardRows.Line("黑胶乐签已签", false),
+            ),
+            lines,
+        )
+    }
+
+    @Test
     fun `米游社显示角色和米游币`() {
         val rows = RewardRows.rows(
             Platform.MIHOYO,
@@ -160,6 +180,24 @@ class RewardRowsTest {
             cell(platform = Platform.CLOUD189, rewards = mapOf("signed" to 1L), summary = "天翼云盘 今日已签到"),
         )
         assertEquals(listOf("天翼云盘 今日已签到"), lines.map { it.text })
+    }
+
+    @Test
+    fun `什么值得买显示积分和金币`() {
+        val rows = RewardRows.rows(
+            Platform.SMZDM,
+            cell(
+                platform = Platform.SMZDM,
+                rewards = mapOf(
+                    "points_add" to 5L,
+                    "days" to 6L,
+                    "gold" to 1234L,
+                    "silver" to 56L,
+                    "cards" to 1L,
+                ),
+            ),
+        )
+        assertEquals(listOf("积分 +5", "连签 6 天", "金币余额 1234", "碎银余额 56", "补签卡 1"), rows)
     }
 
     @Test

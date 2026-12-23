@@ -132,6 +132,21 @@ class RewardTrendTest {
     }
 
     @Test
+    fun `什么值得买画金币余额折线`() {
+        val history = (0 until 5).map { i ->
+            record(at = now - (4 - i) * day, platform = Platform.SMZDM, balance = 1_200L + i * 3)
+        }
+
+        val trend = rewardTrend(Platform.SMZDM, history)
+
+        assertNotNull(trend)
+        assertTrue(trend!!.title.contains("金币余额"))
+        assertEquals(1_212L, trend.value)
+        assertEquals(12L, trend.delta)
+        assertTrue(!trend.asBars)
+    }
+
+    @Test
     fun `什么数据都没有就不画`() {
         assertNull(rewardTrend(Platform.WEIBO, emptyList()))
         // 只有签到标记、没有空间奖励：没有可画的东西

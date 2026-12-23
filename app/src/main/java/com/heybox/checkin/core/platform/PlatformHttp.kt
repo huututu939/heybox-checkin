@@ -73,10 +73,17 @@ internal class PlatformHttp(
         form: Map<String, String>,
         cookies: Map<String, String> = emptyMap(),
         headers: Map<String, String> = emptyMap(),
+        /**
+         * 允许在 Cookie 头里保留空值的键。
+         *
+         * 某些 App 协议把「字段存在但值为空」当成设备指纹的一部分（SMZDM 的 `device_type`），
+         * 默认过滤空值会把这个字段整个删掉。
+         */
+        keepEmptyCookieKeys: Set<String> = emptySet(),
     ): TransportResponse = transport.executeWithHeaders(
         PreparedRequest(
             url = url,
-            headers = headers + cookieHeader(cookies) + mapOf(
+            headers = headers + cookieHeader(cookies, keepEmptyCookieKeys) + mapOf(
                 "Content-Type" to "application/x-www-form-urlencoded",
             ),
             body = encodeForm(form),
@@ -108,10 +115,13 @@ internal class PlatformHttp(
         referer?.let { put("Referer", it) }
     }
 
-    private fun cookieHeader(cookies: Map<String, String>): Map<String, String> {
+    private fun cookieHeader(
+        cookies: Map<String, String>,
+        keepEmptyKeys: Set<String> = emptySet(),
+    ): Map<String, String> {
         if (cookies.isEmpty()) return emptyMap()
         val value = cookies.entries
-            .filter { it.value.isNotBlank() }
+            .filter { it.value.isNotBlank() || it.key in keepEmptyKeys }
             .joinToString("; ") { "${it.key}=${it.value}" }
         if (value.isEmpty()) return emptyMap()
         return mapOf("Cookie" to value)

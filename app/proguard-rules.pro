@@ -1,11 +1,16 @@
 # R8 keep 规则（v1.8.1 起 release 启用；新增反射/JS 桥时先补 keep 规则并在真机回归登录与小组件）
 #
-# 项目里没有 @JavascriptInterface、没有 Class.forName；设备指纹走 evaluateJavascript 回调，
-# 小组件用显式 RemoteViews id。所以规则保持最小：只兜住 WebView 回调和 device / widget 包。
+# 项目里有两个 @JavascriptInterface 桥（森空岛 HxSkland、库街区 HxKuro），只允许官方域名加载；
+# 设备指纹走 evaluateJavascript 回调，小组件用显式 RemoteViews id。规则保持最小。
 
 # WebView 里的求值与回调入口，别被裁掉
 -keepclassmembers class * extends android.webkit.WebViewClient {
     public *;
+}
+
+# JS Bridge 的方法名要原样暴露给网页
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
 }
 
 # 设备指纹 SDK 的注入脚本与 WebView 流程

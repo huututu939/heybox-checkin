@@ -585,6 +585,30 @@ internal fun PlatformIcon(platform: Platform, iconSize: Int = 38) {
                     }
                     drawPath(cloud, tint, style = stroke)
                 }
+                // 什么值得买：一张价签，扣眼在左上
+                Platform.SMZDM -> {
+                    val tag = Path().apply {
+                        moveTo(w * 0.18f, w * 0.12f)
+                        lineTo(w * 0.72f, w * 0.12f)
+                        lineTo(w * 0.92f, w * 0.50f)
+                        lineTo(w * 0.72f, w * 0.88f)
+                        lineTo(w * 0.18f, w * 0.88f)
+                        close()
+                    }
+                    drawPath(tag, tint, style = stroke)
+                    drawCircle(
+                        color = tint,
+                        radius = w * 0.055f,
+                        center = Offset(w * 0.32f, w * 0.30f),
+                    )
+                    drawLine(
+                        tint,
+                        Offset(w * 0.44f, w * 0.36f),
+                        Offset(w * 0.68f, w * 0.64f),
+                        stroke.width,
+                        StrokeCap.Round,
+                    )
+                }
             }
         }
     }
@@ -603,6 +627,7 @@ internal fun Platform.tint(): Color = when (this) {
     Platform.SONKWO -> Color(0xFFD08A4E)
     Platform.WEIBO -> Color(0xFFD46F6F)
     Platform.CLOUD189 -> Color(0xFF5C9FD6)
+    Platform.SMZDM -> Color(0xFFC96F5E)
 }
 
 /**

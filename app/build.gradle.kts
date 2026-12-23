@@ -16,8 +16,8 @@ android {
         applicationId = "com.heybox.checkin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 65
-        versionName = "2.3.10"
+        versionCode = 66
+        versionName = "2.3.11"
     }
 
     // 发布签名：keystore.properties 不进仓库，换机器时把 keystore 与属性文件一起带走，
@@ -83,30 +83,45 @@ android {
 /**
  * 发版前扫一遍占位符。
  *
- * 敏感值（邮箱、手机号）在会话里是掩码形态，写进文件后如果忘了替换，
+ * 敏感值（邮箱、手机号、密钥）在会话里是掩码形态，写进文件后如果忘了替换，
  * 就会带着 `{{XXX_xxx}}` 发出去——用户看到的是一串看不懂的东西。
- * 这里只警告不拦：拦下来会让发版流程莫名其妙地失败。
+ * 扫描所有会随包分发或给用户看的文本；发现残留直接让发布构建失败。
  */
 val checkPlaceholders by tasks.registering {
     group = "verification"
     description = "检查发布内容里有没有残留的占位符"
-    val sources = file("src/main/java")
-    val inbox = rootProject.file("docs/inbox.json")
+    val roots = listOf(
+        file("src/main"),
+        rootProject.file("README.md"),
+        rootProject.file("THIRD_PARTY_NOTICES.md"),
+        rootProject.file("docs"),
+    )
     doLast {
         val pattern = Regex("\\{\\{[A-Z][A-Z0-9_]*_[a-z0-9]+\\}\\}")
+        val textExtensions = setOf("kt", "xml", "txt", "md", "json")
         val files = buildList {
-            if (sources.exists()) addAll(sources.walkTopDown().filter { it.isFile && it.extension == "kt" })
-            if (inbox.exists()) add(inbox)
+            roots.forEach { root ->
+                if (root.isFile) {
+                    add(root)
+                } else if (root.exists()) {
+                    addAll(
+                        root.walkTopDown().filter {
+                            it.isFile && it.extension.lowercase() in textExtensions
+                        },
+                    )
+                }
+            }
         }
         val hits = files.mapNotNull { file ->
             val found = pattern.findAll(file.readText()).map { it.value }.distinct().toList()
-            if (found.isEmpty()) null else file.name to found
+            if (found.isEmpty()) null else file.relativeTo(rootProject.projectDir).path to found
         }
         if (hits.isNotEmpty()) {
-            logger.warn("")
-            logger.warn("⚠️  发布内容里还有占位符，发版前请替换成真实值：")
-            hits.forEach { (name, found) -> logger.warn("   $name → ${found.joinToString()}") }
-            logger.warn("")
+            logger.error("")
+            logger.error("⚠️  发布内容里还有占位符，发版前请替换成真实值：")
+            hits.forEach { (name, found) -> logger.error("   $name → ${found.joinToString()}") }
+            logger.error("")
+            throw GradleException("发布内容里还有 ${hits.size} 个文件含占位符")
         }
     }
 }
