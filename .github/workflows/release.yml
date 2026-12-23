@@ -35,6 +35,10 @@ jobs:
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 
+      # lint 也在 tag 流程里跑：main 的 CI 挂了不会拦住发版，tag 这条要自己拦
+      - name: Lint
+        run: ./gradlew lintDebug --stacktrace
+
       # 版本号与 tag 必须一致，避免 v1.4.1 的 tag 打出 1.4.0 的包；
       # versionCode 必须比上一版大，否则 CI 全绿发出去、用户覆盖安装被系统拒绝
       - name: Check version matches tag
@@ -80,12 +84,31 @@ jobs:
         run: ./gradlew assembleRelease --stacktrace
 
       - name: Verify signature and manifest
+        env:
+          # 签名证书指纹是公开信息：写在这里是为了「签错证书」能被当场发现，
+          # 而不是发出去后用户覆盖安装失败
+          EXPECTED_CERT_SHA256: "7975c9563df462a26e70a575a7b3d5bb82c003f7e439ba8699074caf11d07d95"
         run: |
           APK=app/build/outputs/apk/release/app-release.apk
           test -f "$APK"
           BT=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
-          "$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs "$APK"
-          "$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK" | grep -E "^(package|sdkVersion|targetSdkVersion):"
+          CERTS=$("$ANDROID_HOME/build-tools/$BT/apksigner" verify --print-certs "$APK")
+          echo "$CERTS"
+          echo "$CERTS" | grep -qi "$EXPECTED_CERT_SHA256" || {
+            echo "签名证书指纹不是预期的 $EXPECTED_CERT_SHA256，别发这个包" >&2
+            exit 1
+          }
+          BADGING=$("$ANDROID_HOME/build-tools/$BT/aapt2" dump badging "$APK")
+          echo "$BADGING" | grep -E "^(package|sdkVersion|targetSdkVersion):"
+          echo "$BADGING" | grep -q "versionName='${GITHUB_REF_NAME#v}'" || {
+            echo "包里的 versionName 与 tag 不一致" >&2
+            exit 1
+          }
+          VC=$(grep -m1 '^ *versionCode' app/build.gradle.kts | sed -E 's/.*versionCode = ([0-9]+).*/\1/')
+          echo "$BADGING" | grep -q "versionCode='$VC'" || {
+            echo "包里的 versionCode 与 build.gradle.kts 不一致" >&2
+            exit 1
+          }
 
       - name: Package artifacts
         run: |
@@ -98,14 +121,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           NOTES="docs/release-notes/$GITHUB_REF_NAME.md"
-          if [ -f "$NOTES" ]; then
-            gh release create "$GITHUB_REF_NAME" \
-              app-release.apk app-release.apk.sha256 \
-              --title "盒签 $GITHUB_REF_NAME" \
-              --notes-file "$NOTES"
-          else
-            gh release create "$GITHUB_REF_NAME" \
-              app-release.apk app-release.apk.sha256 \
-              --title "盒签 $GITHUB_REF_NAME" \
-              --generate-notes
+          # 没有发版说明就不发：--generate-notes 会把自动生成的空列表发给用户，
+          # 比晚发一版更糟
+          if [ ! -f "$NOTES" ]; then
+            echo "缺少发版说明 $NOTES，先写 docs/release-notes/$GITHUB_REF_NAME.md" >&2
+            exit 1
           fi
+          gh release create "$GITHUB_REF_NAME" \
+            app-release.apk app-release.apk.sha256 \
+            --title "盒签 $GITHUB_REF_NAME" \
+            --notes-file "$NOTES"

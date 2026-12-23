@@ -10,7 +10,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** 更新日志里的一条改动：[section] 是「新增 / 优化 / 修复 / 安全」，[text] 是条目正文。 */
+/** 更新日志里的一条改动：[section] 是「新增 / 修复 / 优化 / 安全」，[text] 是条目正文。 */
 data class NoteItem(val section: String, val text: String)
 
 /**
@@ -240,7 +240,7 @@ object UpdateCheck {
     /**
      * 把 Release 正文拆成「分节 + 条目」。
      *
-     * 更新日志固定按 `### 新增 / 优化 / 修复` 分条写，弹窗据此逐条显示，
+     * 更新日志固定按 `### 新增 / 修复 / 优化` 分条写，弹窗据此逐条显示，
      * 用户不用在弹窗里读一整段。正文没有分节（老版本日志）时返回空，
      * 由 [summarizeNotes] 兜底。
      */
@@ -282,7 +282,7 @@ object UpdateCheck {
     /**
      * 发版说明取第一段正文的第一条，给弹窗当「这版有什么」的一行预览。
      *
-     * 更新日志按 `新增 / 优化 / 修复` 分条写，一条一行，所以取第一条就是最想让人看到的那条；
+     * 更新日志按 `新增 / 修复 / 优化` 分条写，一条一行，所以取第一条就是最想让人看到的那条；
      * 把整段拼起来会在弹窗里堆成一面墙。完整清单去 Release 页面看。
      */
     internal fun summarizeNotes(body: String, maxChars: Int = 160): String? {

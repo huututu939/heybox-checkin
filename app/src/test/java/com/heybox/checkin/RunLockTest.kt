@@ -99,6 +99,20 @@ class RunLockTest {
     }
 
     @Test
+    fun `排队时手动执行的标记要一起带出去`() {
+        // 手动补跑的账号失败后不该再自动排重试；标记丢了就会变回自动语义
+        RunLock.tryAcquire(heybox0)
+        RunLock.enqueue(heybox1, force = true)
+        RunLock.enqueue(bilibili0)
+        RunLock.release()
+
+        val first = RunLock.pollNextRequest()
+        assertEquals(heybox1, first?.ref)
+        assertTrue(first?.force == true)
+        assertFalse(RunLock.pollNextRequest()?.force == true)
+    }
+
+    @Test
     fun `清空队列后没有等待的账号`() {
         RunLock.tryAcquire(heybox0)
         RunLock.enqueue(heybox1)

@@ -678,6 +678,36 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         return token
     }
 
+    /* ---------------------------------------------------------------- 登录体检 */
+
+    /**
+     * 上次做登录态体检是哪一天（yyyyMMdd）。
+     *
+     * 单独记一份，不能复用 `last_run_day`：那是「今天签过了」的标记，
+     * 拿来当体检时间戳会让当天的定时签到被当成已经跑过。
+     */
+    internal fun sessionHealthCheckedDay(): Int = prefs.getInt(KEY_SESSION_HEALTH_DAY, 0)
+
+    internal fun markSessionHealthChecked(day: Int) {
+        prefs.edit().putInt(KEY_SESSION_HEALTH_DAY, day).apply()
+    }
+
+    /** 这个账号今天是不是已经提醒过「登录快到期/已过期」了。 */
+    internal fun healthWarnedOn(ref: AccountRef, day: Int): Boolean =
+        prefs.getStringSet(KEY_HEALTH_WARNED, emptySet())
+            ?.contains("${ref.id}@$day") == true
+
+    internal fun markHealthWarned(ref: AccountRef, day: Int) {
+        val current = prefs.getStringSet(KEY_HEALTH_WARNED, emptySet())?.toMutableSet() ?: mutableSetOf()
+        // 只留最近三天的记录，别让这个集合无限长
+        current.retainAll { item ->
+            val stamp = item.substringAfterLast('@').toIntOrNull() ?: return@retainAll false
+            stamp >= day - 3
+        }
+        current += "${ref.id}@$day"
+        prefs.edit().putStringSet(KEY_HEALTH_WARNED, current).apply()
+    }
+
     private fun keyPush(kind: PushKind, field: String) = "push_${kind.key}_$field"
 
     /**
@@ -871,6 +901,8 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_PUSH_INBOX = "push_inbox"
         private const val KEY_PUSH_DIGEST_FLUSH = "push_digest_flush"
         private const val KEY_OPEN_LOGIN_TOKEN = "open_login_token"
+        private const val KEY_SESSION_HEALTH_DAY = "session_health_day"
+        private const val KEY_HEALTH_WARNED = "health_warned"
         // v1.12 的企业微信键：只作为读回落的来源，写入会顺手清掉
         private const val KEY_WECOM_WEBHOOK = "wecom_webhook"
         private const val KEY_WECOM_ENABLED = "wecom_enabled"

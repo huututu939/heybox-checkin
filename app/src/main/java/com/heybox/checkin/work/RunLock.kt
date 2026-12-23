@@ -49,7 +49,15 @@ object RunLock {
     private val epochSeq = AtomicLong(0)
 
     /** 等待中的账号，按入队顺序。锁外的对象 synchronized 保护。 */
-    private val waiting = ArrayDeque<AccountRef>()
+    private val waiting = ArrayDeque<QueuedRun>()
+
+    /**
+     * 队列里的一项：账号 + 这次是不是「手动执行」。
+     *
+     * 手动执行（force）失败后不该再自动排重试——人就在旁边看着。
+     * 以前队列只存账号，排队的那几个会丢掉这个标记，补跑时又变回自动语义。
+     */
+    data class QueuedRun(val ref: AccountRef, val force: Boolean)
     private val queueLock = Any()
 
     /** 取当前墙钟的接口，单测可注入假时钟。 */
@@ -142,11 +150,14 @@ object RunLock {
     /**
      * 把账号排进等待队列。已经在队里就不重复排。
      *
+     * @param force 这次是不是手动执行；排队后要保留这个语义。
      * @return true 表示新排进去的，false 表示队列里已经有了。
      */
-    fun enqueue(ref: AccountRef): Boolean = synchronized(queueLock) {
-        if (waiting.any { it == ref }) return false
-        waiting.addLast(ref)
+    fun enqueue(ref: AccountRef): Boolean = enqueue(ref, force = false)
+
+    fun enqueue(ref: AccountRef, force: Boolean): Boolean = synchronized(queueLock) {
+        if (waiting.any { it.ref == ref }) return false
+        waiting.addLast(QueuedRun(ref, force))
         true
     }
 
@@ -155,7 +166,10 @@ object RunLock {
      *
      * 调用方负责起服务——队列只管顺序，不碰 Android 的东西。
      */
-    fun pollNext(): AccountRef? = synchronized(queueLock) {
+    fun pollNext(): AccountRef? = pollNextRequest()?.ref
+
+    /** 取出队首，并保留「手动执行」的标记。 */
+    fun pollNextRequest(): QueuedRun? = synchronized(queueLock) {
         if (waiting.isEmpty()) null else waiting.removeFirst()
     }
 

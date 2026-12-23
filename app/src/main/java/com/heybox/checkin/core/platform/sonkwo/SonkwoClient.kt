@@ -3,6 +3,7 @@ package com.heybox.checkin.core.platform.sonkwo
 import com.heybox.checkin.core.HeyboxHttpException
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
@@ -203,6 +204,18 @@ internal class SonkwoClient(private val http: PlatformHttp) {
         ensureOk(json)
         return json
     }
+
+    /** 只读登录态探测：签到记录接口同样要求有效 token。 */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult =
+        try {
+            clockInfo(cookies)
+            SessionProbeResult.Ok()
+        } catch (e: AlreadyChecked) {
+            // 「今天已经签过」不是登录问题，凭据还有效
+            SessionProbeResult.Ok()
+        } catch (e: SessionExpired) {
+            SessionProbeResult.Expired(e.message ?: "杉果登录已过期")
+        }
 
     /** 提交签到，返回拿到的果豆数；0 表示没带奖励字段。 */
     private fun doClockIn(cookies: Map<String, String>): Long {

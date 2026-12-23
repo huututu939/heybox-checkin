@@ -3,6 +3,7 @@ package com.heybox.checkin.core.platform.kuro
 import com.heybox.checkin.core.platform.PlatformAuth
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
@@ -281,6 +282,21 @@ internal class KuroClient(private val http: PlatformHttp) {
             throw IllegalStateException("库街区要求人工验证：$message")
         }
         throw IllegalStateException(message.ifBlank { "库街区返回 code $code" })
+    }
+
+    /** 只读登录态探测：角色列表接口会走统一的 LOGIN_EXPIRED 错误码。 */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult {
+        val token = cookies["token"].orEmpty()
+        if (token.isBlank()) return SessionProbeResult.Expired("缺少库街区 token")
+        val json = post(
+            "/gamer/role/list",
+            mapOf("gameId" to GAMES.first().gameId),
+            token,
+            cookies["devcode"].orEmpty(),
+            cookies["distinct_id"].orEmpty(),
+        )
+        checkCode(json)
+        return SessionProbeResult.Ok()
     }
 
     private fun post(

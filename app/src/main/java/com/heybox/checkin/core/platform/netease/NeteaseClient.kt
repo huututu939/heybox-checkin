@@ -5,6 +5,7 @@ import com.heybox.checkin.core.platform.PlatformAuth
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
 import com.heybox.checkin.core.platform.QrState
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
@@ -155,6 +156,42 @@ internal class NeteaseClient(private val http: PlatformHttp) {
             ?.optString("nickname")
             ?.takeIf { it.isNotBlank() }
         return NeteaseUser(id, nickname)
+    }
+
+    /**
+     * 只读登录态探测。
+     *
+     * 不能复用 [account]：它把 IOException 和「账号确实没了」都吞成 null。
+     * 这里保留异常，并把服务端明确返回的登录错误与普通响应区分开；
+     * 同时收下服务端轮换的 MUSIC_U，避免体检自己把会话弄旧。
+     */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult {
+        if (cookies["MUSIC_U"].isNullOrBlank()) {
+            return SessionProbeResult.Expired("缺少 MUSIC_U")
+        }
+        val response = http.postFormWithHeaders(
+            accountUrl(cookies),
+            form = emptyMap(),
+            cookies = cookies,
+            headers = HEADERS,
+        )
+        val json = JSONObject(response.body)
+        val account = json.optJSONObject("account")
+        val id = account?.opt("id")?.toString()?.takeIf { it.isNotBlank() && it != "0" }
+        if (id == null) {
+            val code = json.optInt("code", -1)
+            val message = json.optString("message").ifBlank { json.optString("msg") }
+            return if (code == 301 || code == -462 || message.contains("登录")) {
+                SessionProbeResult.Expired(message.ifBlank { "网易云登录已过期" })
+            } else {
+                SessionProbeResult.Unavailable(
+                    FailureKind.OTHER,
+                    message.ifBlank { "网易云没有返回账号信息" },
+                )
+            }
+        }
+        val fresh = mergeCookies(cookies, parseCookies(response.setCookies()))
+        return SessionProbeResult.Ok(fresh.takeIf { it != cookies })
     }
 
     /**

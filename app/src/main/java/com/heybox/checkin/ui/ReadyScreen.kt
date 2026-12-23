@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.SessionStore
@@ -375,7 +376,7 @@ private fun ReadyRow(
             .fillMaxWidth()
             .then(
                 if (effectiveAction != null) {
-                    Modifier.clickable(onClick = effectiveAction)
+                    Modifier.clickable(onClick = effectiveAction, role = Role.Button)
                 } else {
                     Modifier
                 },

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.core.platform.PlatformAuthenticator
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRegistry
@@ -134,7 +135,7 @@ internal fun AccountDetailScreen(
                 Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             }
             Spacer(Modifier.weight(1f))
-            PlatformIcon(platform = entry.platform, iconSize = 30)
+            PlatformIcon(platform = entry.platform, iconSize = 30, description = entry.platform.label)
             Spacer(Modifier.width(6.dp))
             Text(
                 entry.platform.label,
@@ -178,7 +179,7 @@ internal fun AccountDetailScreen(
                             else -> Ink.ink
                         },
                     )
-                    .then(if (action == null) Modifier else Modifier.clickable(onClick = action))
+                    .then(if (action == null) Modifier else Modifier.clickable(onClick = action, role = Role.Button))
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }
@@ -433,7 +434,7 @@ private fun SummaryCard(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(Ink.raised)
-                    .clickable(onClick = onRelogin)
+                    .clickable(onClick = onRelogin, role = Role.Button)
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

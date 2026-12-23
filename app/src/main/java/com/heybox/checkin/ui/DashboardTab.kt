@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
@@ -75,6 +77,8 @@ internal fun DashboardTab(
     onAddPlatform: () -> Unit,
     onRunAll: () -> Unit,
     onRunAllForce: () -> Unit,
+    /** 筛选后只跑这几个账号（「未完成」「异常」时用）。 */
+    onRunFiltered: (List<AccountRef>) -> Unit,
     onRelogin: (AccountRef) -> Unit,
     onResume: (AccountRef) -> Unit,
     onInbox: () -> Unit,
@@ -100,9 +104,15 @@ internal fun DashboardTab(
         if (order.isEmpty()) {
             accounts
         } else {
-            val rank = order.withIndex().associate { (i, ref) -> ref to i }
+            val rank = order.withIndex().associate { (index, ref) -> ref to index }
             accounts.sortedBy { rank[it.ref] ?: Int.MAX_VALUE }
         }
+    }
+
+    // 账号筛选：全部 / 未完成 / 异常。账号少的时候不显示这排胶囊，免得白占地方。
+    var filter by rememberSaveable { mutableStateOf(BoardFilter.ALL) }
+    val visible = remember(sorted, filter, states) {
+        sorted.filter { BoardFilter.matches(filter, it, states[it.ref]?.kind) }
     }
 
     // 长按拖拽的现场：拖的是谁、拖到第几位、手指移了多少
@@ -154,13 +164,35 @@ internal fun DashboardTab(
                 val done = counted.count { states[it.ref]?.kind == AccountState.DONE }
                 // 可重跑的账号：有凭据、没暂停、登录没过期（过期的只能先重登）
                 val runnable = accounts.count { it.hasCredentials && !it.paused && !it.expired }
-                val actionLabel = todayActionLabel(
-                    running = running,
-                    pendingCount = pendingCount,
-                    runnable = runnable,
-                )
+                // 筛选后还没跑完的账号：只有筛选生效时才按它算「执行 N」
+                val filteredPending = visible.count {
+                    val kind = states[it.ref]?.kind
+                    kind == AccountState.PENDING || kind == AccountState.FAILED
+                }
+                val actionLabel = when {
+                    running -> null
+                    filter != BoardFilter.ALL ->
+                        if (filteredPending > 0) "执行 $filteredPending" else null
+                    else -> todayActionLabel(
+                        running = running,
+                        pendingCount = pendingCount,
+                        runnable = runnable,
+                    )
+                }
                 val action = when {
                     actionLabel == null -> null
+                    filter != BoardFilter.ALL -> {
+                        {
+                            onRunFiltered(
+                                visible
+                                    .filter {
+                                        val kind = states[it.ref]?.kind
+                                        kind == AccountState.PENDING || kind == AccountState.FAILED
+                                    }
+                                    .map { it.ref },
+                            )
+                        }
+                    }
                     pendingCount > 0 -> onRunAll
                     else -> onRunAllForce
                 }
@@ -179,11 +211,32 @@ internal fun DashboardTab(
             }
         }
 
+        // 账号多起来以后，一屏拉到底很费劲：加一排筛选胶囊，
+        // 让「还没跑的」「出问题的」能一眼挑出来。账号少的时候不显示。
+        if (accounts.size > 3) {
+            item(key = "filter") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BoardFilter.entries.forEach { option ->
+                        FilterChip(
+                            label = option.label,
+                            selected = filter == option,
+                            onClick = { filter = option },
+                            tag = "filter_${option.name.lowercase()}",
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+
         if (accounts.isEmpty()) {
             item(key = "empty") { EmptyBoard(onAddPlatform) }
         } else {
             itemsIndexed(
-                items = sorted,
+                items = visible,
                 key = { _, entry -> entry.ref.id },
             ) { index, entry ->
                 val isDragged = drag?.ref == entry.ref
@@ -211,12 +264,14 @@ internal fun DashboardTab(
                                 }
                             }
                         }
-                        .pointerInput(entry.ref.id) {
+                        .pointerInput(entry.ref.id, filter) {
+                            // 筛选状态下不拖拽：拖拽排的是完整顺序，筛过的子集重排会写乱
+                            if (filter != BoardFilter.ALL) return@pointerInput
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
                                     // 用 ref 反查位置：item 被 LazyColumn 复用时，
                                     // 组合期捕获的 index 可能是旧的，会拖错卡
-                                    val idx = sorted.indexOfFirst { it.ref == entry.ref }
+                                    val idx = visible.indexOfFirst { it.ref == entry.ref }
                                     val box = scroll.layoutInfo.visibleItemsInfo
                                         .firstOrNull { it.key == entry.ref.id }
                                     if (idx >= 0 && box != null) {
@@ -241,7 +296,7 @@ internal fun DashboardTab(
                                     // 用「中心」而不是指针：手指在卡片任何位置按下去都算数。
                                     val center = box.offset + box.size / 2f + offset
                                     var target = 0
-                                    sorted.forEachIndexed { i, other ->
+                                    visible.forEachIndexed { i, other ->
                                         if (i == d.from) return@forEachIndexed
                                         val oi = scroll.layoutInfo.visibleItemsInfo
                                             .firstOrNull { it.key == other.ref.id }
@@ -256,8 +311,9 @@ internal fun DashboardTab(
                                 onDragEnd = {
                                     val d = drag
                                     drag = null
-                                    if (d != null && d.to != d.from) {
-                                        val next = sorted.map { it.ref }.toMutableList()
+                                    // 只有完整列表才能整体写回顺序；筛过的子集写回去会把别的账号弄丢
+                                    if (d != null && d.to != d.from && visible.size == sorted.size) {
+                                        val next = visible.map { it.ref }.toMutableList()
                                         val moved = next.removeAt(d.from)
                                         next.add(d.to.coerceIn(0, next.size), moved)
                                         order = next
@@ -336,7 +392,7 @@ private fun EmptyBoard(onAddPlatform: () -> Unit) {
             modifier = Modifier
                 .clip(androidx.compose.foundation.shape.RoundedCornerShape(999.dp))
                 .background(Ink.ink)
-                .clickable(onClick = onAddPlatform)
+                .clickable(onClick = onAddPlatform, role = Role.Button)
                 .padding(horizontal = 18.dp, vertical = 10.dp),
         )
     }
@@ -355,7 +411,7 @@ private fun AddPlatformRow(onClick: () -> Unit) {
                 Ink.muted.copy(alpha = 0.45f),
                 androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
             )
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick, role = Role.Button),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

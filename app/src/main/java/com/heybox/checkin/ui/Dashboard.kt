@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +68,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -290,7 +298,12 @@ internal fun AccountCard(
                     }
                 }
             }
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
+            // 整张卡是一个语义节点：屏幕阅读器读出账号名 + 状态，而不是一堆碎片
+            .semantics(mergeDescendants = true) {
+                stateDescription = state.kind.semanticsLabel()
+            }
+            .testTag("account_card_${entry.ref.id}")
             .padding(horizontal = 15.dp, vertical = verticalPad),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -369,6 +382,17 @@ internal fun StatusMark(
 /** 账号卡的状态：用来决定右侧画什么、下面那行写什么。 */
 internal enum class AccountState { DONE, RUNNING, PENDING, EXPIRED, PAUSED, FAILED, NONE }
 
+/** 状态念给人听的样子：屏幕阅读器只认文字，不认图标。 */
+internal fun AccountState.semanticsLabel(): String = when (this) {
+    AccountState.DONE -> "已完成"
+    AccountState.RUNNING -> "执行中"
+    AccountState.PENDING -> "待执行"
+    AccountState.EXPIRED -> "登录已过期"
+    AccountState.PAUSED -> "已暂停"
+    AccountState.FAILED -> "失败"
+    AccountState.NONE -> "未登录"
+}
+
 /**
  * 账号卡的一份渲染数据。
  *
@@ -384,13 +408,25 @@ internal data class AccountCardState(
 )
 
 @Composable
-internal fun PlatformIcon(platform: Platform, iconSize: Int = 38) {
+internal fun PlatformIcon(
+    platform: Platform,
+    iconSize: Int = 38,
+    /** 单独出现时给屏幕阅读器念一句；旁边已有文字就传 null，避免重复朗读。 */
+    description: String? = null,
+) {
     val tint = platform.tint()
     Box(
         modifier = Modifier
             .size(iconSize.dp)
             .clip(RoundedCornerShape((iconSize * 0.34f).dp))
-            .background(tint.copy(alpha = 0.15f)),
+            .background(tint.copy(alpha = 0.15f))
+            .then(
+                if (description != null) {
+                    Modifier.semantics { this.contentDescription = description }
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size((iconSize * 0.55f).dp)) {
@@ -755,7 +791,9 @@ internal fun SmallAction(text: String, color: Color, onClick: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(9.dp))
             .background(color.copy(alpha = 0.12f))
-            .clickable(onClick = onClick)
+            // 触控目标至少 48dp：字只有 12sp，按钮本身也得够大才按得准
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 10.dp, vertical = 6.dp),
     )
 }
@@ -870,6 +908,13 @@ internal fun ProgressHeader(
                 }
             }
             .glass(24.dp, raised = false)
+            // 屏幕阅读器要知道进度到哪了：分段条是画出来的，读不出来
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(
+                    current = done.toFloat(),
+                    range = 0f..total.toFloat().coerceAtLeast(1f),
+                )
+            }
             .drawBehind {
                 // 起手：一圈光从按钮那儿扩散出去，扫过整张卡
                 val rp = ripple.value

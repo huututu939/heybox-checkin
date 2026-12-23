@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
 
@@ -328,7 +329,7 @@ private fun FaqCard(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
             .drawBehind {
                 drawRoundRect(color = borderColor, style = Stroke(width = borderWidth))
             }
-            .clickable(onClick = onToggle)
+            .clickable(onClick = onToggle, role = Role.Button)
             .padding(horizontal = 16.dp, vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -56,6 +56,9 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -516,6 +519,7 @@ private fun TabItem(
     // 没有折射的机型（API < 33）必须留着，否则那一格会凭空消失
     val lensActive = com.kyant.backdrop.isRuntimeShaderSupported()
     val hidden = covered() && lensActive
+    val isSelected = selected
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -528,7 +532,12 @@ private fun TabItem(
                 scaleY = scale
             }
             .clip(RoundedCornerShape(percent = 50))
-            .clickable(interactionSource = null, indication = null, role = Role.Tab, onClick = onClick),
+            .clickable(interactionSource = null, indication = null, role = Role.Tab, onClick = onClick)
+            // 屏幕阅读器要能听出「现在在哪个页签」
+            .semantics {
+                // 选中状态用文字说清：页签图标是画出来的，读不出来
+                stateDescription = if (isSelected) "已选中" else "未选中"
+            },
     ) {
         if (!hidden) {
             Canvas(Modifier.size(19.dp)) {
@@ -565,7 +574,10 @@ private fun GhostTabItem(label: String, icon: TabIcon, accent: Color, press: Flo
                 val scale = 1f + 0.12f * press
                 scaleX = scale
                 scaleY = scale
-            },
+            }
+            // 这一层只是给玻璃珠折射用的副本，屏幕上看不见：
+            // 不清掉的话屏幕阅读器会把同一个页签念两遍
+            .clearAndSetSemantics { },
     ) {
         Canvas(Modifier.size(19.dp)) {
             drawTabIcon(icon, accent, holeColor = null)

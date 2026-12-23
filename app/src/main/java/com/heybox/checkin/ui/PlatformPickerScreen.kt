@@ -81,7 +81,7 @@ internal fun PlatformPickerScreen(
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PlatformIcon(platform = platform, iconSize = 34)
+                PlatformIcon(platform = platform, iconSize = 34, description = platform.label)
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

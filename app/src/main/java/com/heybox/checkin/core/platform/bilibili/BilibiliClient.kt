@@ -1,6 +1,7 @@
 package com.heybox.checkin.core.platform.bilibili
 
 import com.heybox.checkin.core.platform.PlatformAuth
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.core.HttpStatusException
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.QrState
@@ -176,6 +177,14 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             isVip = data?.optJSONObject("vip")?.optInt("status") == 1,
         )
     }
+
+    /** 只读登录态探测：nav 是 B 站自己的当前账号接口。 */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult =
+        if (nav(cookies).isLogin) {
+            SessionProbeResult.Ok()
+        } else {
+            SessionProbeResult.Expired("B站返回未登录")
+        }
 
     /**
      * 今天已经拿到的东西。

@@ -46,6 +46,7 @@ import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformOptions
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SettingsExport
+import com.heybox.checkin.data.SessionHealth
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.data.decodeUpdateInfo
@@ -367,6 +368,13 @@ internal fun HomeScreen(
             withContext(Dispatchers.IO) { AutoUpdate.start(context, info) }
         }
     }
+    // 登录态体检：每天第一次打开 App 时问一遍「这些凭据还在不在」。
+    // 问出来的结果会写进账号状态（明确失效才标过期），所以跑完要重读账号列表。
+    LaunchedEffect(resumeTick) {
+        if (previewHistory != null) return@LaunchedEffect
+        withContext(Dispatchers.IO) { SessionHealth.runIfDue(context) }
+        onAccountsChanged()
+    }
     // 上次运行已经把包装好了（文件在缓存里）：这次启动直接把「安装」摆出来，
     // 不用等六小时后的下一次检查。
     LaunchedEffect(restoredUpdate) {
@@ -406,11 +414,16 @@ internal fun HomeScreen(
             runCatching { manager.unregisterNetworkCallback(callback) }
         }
     }
+    // 走查模式完全离线：不连 Gitee/GitHub，截图与 UI 测试才稳定
     LaunchedEffect(Unit) {
-        if (previewInbox == null) refreshInbox()
+        if (previewInbox == null && previewHistory == null) refreshInbox()
     }
     LaunchedEffect(resumeTick) {
-        if (previewInbox == null && InboxFeed.shouldCheck(store.inboxCheckedAt(), store.inboxCheckOk())) refreshInbox()
+        if (previewInbox == null && previewHistory == null &&
+            InboxFeed.shouldCheck(store.inboxCheckedAt(), store.inboxCheckOk())
+        ) {
+            refreshInbox()
+        }
     }
     LaunchedEffect(inboxOpen) {
         if (inboxOpen && previewInbox == null &&
@@ -725,6 +738,8 @@ internal fun HomeScreen(
                         store.updateIdentity(target, accountId, displayName)
                         store.saveCookies(target, cookies, displayName)
                         store.clearExpired(target)
+                        // 重新登录后，上一次记的到期时间不再作数
+                        store.clearExpiresAt(target)
                         if (!AccountRegistry.ranToday(context, target) && SessionStore(context).scheduledEnabled()) {
                             Scheduler.scheduleNext(context, target)
                         }
@@ -941,6 +956,7 @@ internal fun HomeScreen(
                                         .map { it.ref },
                                 )
                             },
+                            onRunFiltered = { refs -> runAccounts(refs) },
                             onRelogin = { ref ->
                                 if (ref.platform == Platform.HEYBOX) {
                                     onReloginAccount(ref)
@@ -1253,6 +1269,22 @@ internal fun earliestNext(context: Context, accounts: List<AccountEntry>): Pair<
  * 兜着——只要你正在看这个时间，它大概率是真排着的。
  */
 internal fun accountState(context: Context, entry: AccountEntry): AccountCardState {
+    val now = System.currentTimeMillis()
+    // 登录快到期的账号要提前说一声：网易云这类会话过期后要重新登录，
+    // 等签到失败才发现就晚了。
+    val expiryNote = entry.expiresAt?.let { at ->
+        val days = ((at - now) / 86_400_000L).toInt()
+        if (days in 0..3) "登录 $days 天后到期" else null
+    }
+    val state = baseAccountState(context, entry, now)
+    return if (expiryNote == null) {
+        state
+    } else {
+        state.copy(subtitle = listOfNotNull(state.subtitle, expiryNote).joinToString(" · "))
+    }
+}
+
+private fun baseAccountState(context: Context, entry: AccountEntry, now: Long): AccountCardState {
     val ref = entry.ref
     if (entry.paused) {
         return AccountCardState(AccountState.PAUSED, "已暂停")
@@ -1263,7 +1295,6 @@ internal fun accountState(context: Context, entry: AccountEntry): AccountCardSta
     if (!entry.hasCredentials) {
         return AccountCardState(AccountState.NONE, "还没有登录")
     }
-    val now = System.currentTimeMillis()
     val record = AccountRegistry.todayRecord(context, ref, now)
         ?: return AccountCardState(
             kind = AccountState.PENDING,
@@ -1284,9 +1315,10 @@ internal fun accountState(context: Context, entry: AccountEntry): AccountCardSta
             subtitle = record.error,
             time = time,
         )
+        // 执行过但既没签上也没有报错：不能当成「已完成」，要如实显示还没签上
         else -> AccountCardState(
-            kind = AccountState.DONE,
-            subtitle = summary.orEmpty(),
+            kind = AccountState.PENDING,
+            subtitle = summary.orEmpty().ifBlank { "今天还没签上" },
             time = time,
         )
     }

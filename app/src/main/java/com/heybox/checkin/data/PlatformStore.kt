@@ -125,18 +125,34 @@ internal class PlatformStore(context: Context) {
 
     /* ---------------------------------------------------------------- 凭据 */
 
-    fun saveCookies(ref: AccountRef, cookies: Map<String, String>, displayName: String? = null) {
+    /**
+     * 存一份新凭据。
+     *
+     * [expiresAt] 是这次拿到的到期时间（毫秒时间戳）：有值就覆盖，
+     * 没有就**保留原来那份**——刷新凭据不等于换了账号，原来的到期时间还有参考价值。
+     * 真正要清掉它的地方是重新登录，那由 [clearExpiresAt] 显式做。
+     */
+    fun saveCookies(
+        ref: AccountRef,
+        cookies: Map<String, String>,
+        displayName: String? = null,
+        expiresAt: Long? = null,
+    ) {
         val json = JSONObject().apply {
             cookies.forEach { (name, value) -> put(name, value) }
         }.toString()
         val editor = prefs.edit()
             .putString(key(ref, KEY_COOKIE), encryptOrThrow(json))
             .putBoolean(key(ref, KEY_EXPIRED), false)
-            // 换了凭据就不知道它什么时候到期了：等下次响应头里带了再记
-            .remove(key(ref, KEY_EXPIRES_AT))
+        expiresAt?.let { editor.putLong(key(ref, KEY_EXPIRES_AT), it) }
         displayName?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
             ?.let { editor.putString(key(ref, KEY_DISPLAY_NAME), it) }
         editor.apply()
+    }
+
+    /** 清掉记着的到期时间：重新登录后那份已经不准了。 */
+    fun clearExpiresAt(ref: AccountRef) {
+        prefs.edit().remove(key(ref, KEY_EXPIRES_AT)).apply()
     }
 
     fun cookies(ref: AccountRef): Map<String, String>? = runCatching {
@@ -175,9 +191,9 @@ internal class PlatformStore(context: Context) {
     fun expiresAt(ref: AccountRef): Long? =
         prefs.getLong(key(ref, KEY_EXPIRES_AT), 0L).takeIf { it > 0L }
 
+    /** 标成登录过期：到期时间留着，诊断里还要看它当初是几号到期的。 */
     fun markExpired(ref: AccountRef) = prefs.edit()
         .putBoolean(key(ref, KEY_EXPIRED), true)
-        .remove(key(ref, KEY_EXPIRES_AT))
         .apply()
 
     fun expired(ref: AccountRef): Boolean = prefs.getBoolean(key(ref, KEY_EXPIRED), false)
@@ -195,6 +211,17 @@ internal class PlatformStore(context: Context) {
 
     fun setLastResult(ref: AccountRef, value: String) =
         prefs.edit().putString(key(ref, KEY_LAST_RESULT), value.take(200)).apply()
+
+    /**
+     * 上次执行停在哪个阶段（正在签到 / 等待网络 / 完成……）。
+     *
+     * 和 [lastResult] 分开：结果会被「完成 / 失败」覆盖，阶段只记最后停在哪，
+     * 卡住的时候诊断里就靠这一行。
+     */
+    fun lastStage(ref: AccountRef): String? = prefs.getString(key(ref, KEY_LAST_STAGE), null)
+
+    fun setLastStage(ref: AccountRef, value: String) =
+        prefs.edit().putString(key(ref, KEY_LAST_STAGE), value.take(80)).apply()
 
     fun options(ref: AccountRef): PlatformOptions {
         val raw = prefs.getString(key(ref, KEY_OPTIONS), null)
@@ -504,6 +531,7 @@ internal class PlatformStore(context: Context) {
         const val KEY_EXPIRES_AT = "expires_at"
         const val KEY_PAUSED = "paused"
         const val KEY_LAST_RESULT = "last_result"
+        const val KEY_LAST_STAGE = "last_stage"
         const val KEY_OPTIONS = "options"
         const val KEY_RUN_RECORD = "run_record"
         const val KEY_RUN_HISTORY = "run_history"
@@ -528,7 +556,7 @@ internal class PlatformStore(context: Context) {
         /** 退出账号时要一起清掉的账号级 key（实际用时再拼平台与槽位）。 */
         val ACCOUNT_KEYS = listOf(
             KEY_COOKIE, KEY_DISPLAY_NAME, KEY_EXPIRED, KEY_PAUSED, KEY_EXPIRES_AT,
-            KEY_LAST_RESULT, KEY_OPTIONS,
+            KEY_LAST_RESULT, KEY_LAST_STAGE, KEY_OPTIONS,
             KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
             KEY_TODAY_DAY, KEY_TODAY_RECORD,
             KEY_NEXT_TRIGGER, KEY_NEXT_KIND, KEY_LAST_RUN_DAY,

@@ -3,6 +3,7 @@ package com.heybox.checkin.core.platform.tieba
 import com.heybox.checkin.core.platform.PlatformAuth
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
@@ -74,6 +75,15 @@ internal class TiebaClient(private val http: PlatformHttp) {
         if (tbs.isEmpty()) throw IllegalStateException("贴吧没有返回 tbs")
         return Session(tbs = tbs, userName = null)
     }
+
+    /** 只读登录态探测：tbs 接口本身就是贴吧的登录校验。 */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult =
+        try {
+            session(cookies)
+            SessionProbeResult.Ok()
+        } catch (e: TiebaLoginExpired) {
+            SessionProbeResult.Expired(e.message ?: "贴吧登录已过期")
+        }
 
     /** 从 Cookie 判断能不能登录；用于界面上的「检查凭据」。 */
     fun authFromCookies(cookies: Map<String, String>): PlatformAuth? {

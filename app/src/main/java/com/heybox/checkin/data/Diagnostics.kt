@@ -57,6 +57,13 @@ object Diagnostics {
                     val days = ((at - System.currentTimeMillis()) / 86_400_000L).toInt()
                     sb.append("·" + if (days > 0) "$days 天后到期" else "已到期")
                 }
+                // 上次结果与停在哪个阶段：所有平台都要有，卡住的时候全靠这两行
+                AccountRegistry.lastResult(context, entry.ref)?.takeIf { it.isNotBlank() }?.let {
+                    sb.append("·上次 $it")
+                }
+                AccountRegistry.lastStage(context, entry.ref)?.takeIf { it.isNotBlank() }?.let {
+                    sb.append("·阶段 $it")
+                }
                 sb.appendLine()
             }
         }

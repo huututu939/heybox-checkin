@@ -5,6 +5,7 @@ import com.heybox.checkin.core.platform.PlatformAuth
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
 import com.heybox.checkin.core.platform.QrState
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
@@ -380,6 +381,30 @@ internal class Cloud189Client(
         }
     }
 
+    /**
+     * 只读登录态探测。
+     *
+     * 换一张 sessionKey 就够判断凭据还有没有效；换不出来分两种：
+     * 服务端明确拒绝（凭据作废）和暂时问不到（网络/服务异常），后者不能当过期。
+     */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult {
+        if (cookies[KEY_ACCESS].isNullOrBlank() && cookies[KEY_REFRESH].isNullOrBlank()) {
+            return SessionProbeResult.Expired("没有天翼云盘登录凭据")
+        }
+        return when (val session = openSession(cookies)) {
+            is Session.Ok -> SessionProbeResult.Ok(session.cookies.takeIf { it != cookies })
+            is Session.Rejected -> SessionProbeResult.Expired(
+                "天翼云盘登录已过期",
+                session.refreshed,
+            )
+            is Session.Unreachable -> SessionProbeResult.Unavailable(
+                session.kind,
+                session.message,
+                session.refreshed,
+            )
+        }
+    }
+
     /** 用 accessToken 换 sessionKey。 */
     private fun trySession(cookies: Map<String, String>, access: String): Session {
         val session = try {
@@ -415,7 +440,9 @@ internal class Cloud189Client(
         // 成功时只回 expiresIn / accessToken / refreshToken，不带 result；带了 result 就是出错了
         val result = json.opt("result")
         if (result == null || result == 0 || result == "0") {
-            if (access == null) throw Unreadable("天翼没有返回新的登录凭据", FailureKind.SERVER)
+            // 成功却没有新 token：这张 refresh_token 已经换不出东西了，等于凭据作废。
+            // 当成「暂时问不到」会让账号一直空跑，用户还以为是天翼在抽风。
+            if (access == null) throw Rejected("登录已过期")
             return json
         }
         if (json.optInt("result", -1) == RESULT_REFRESH_INVALID) throw Rejected("登录已过期")

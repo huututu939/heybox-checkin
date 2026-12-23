@@ -1,0 +1,49 @@
+package com.heybox.checkin.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.heybox.checkin.ui.theme.Ink
+
+/**
+ * 一颗筛选胶囊。
+ *
+ * 记录页按账号筛、今天页按状态筛，用的是同一套外观与选中语义，
+ * 所以放在一处，避免两页各画一遍。
+ */
+@Composable
+internal fun FilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tag: String? = null,
+) {
+    Text(
+        label,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (selected) Ink.ink else Ink.muted,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        modifier = modifier
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .clip(RoundedCornerShape(99.dp))
+            .background(if (selected) Ink.raised else Color.Transparent)
+            // 用 selectable 而不是 clickable：屏幕阅读器要能念出「已选中」
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    )
+}

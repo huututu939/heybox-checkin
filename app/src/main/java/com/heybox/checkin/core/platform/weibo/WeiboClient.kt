@@ -3,6 +3,7 @@ package com.heybox.checkin.core.platform.weibo
 import com.heybox.checkin.core.HeyboxHttpException
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
@@ -228,6 +229,15 @@ internal class WeiboClient(
         }
         if (json.optInt("ok", 0) == -100) throw SessionExpired()
     }
+
+    /** 只读登录态探测：真实调一个需登录的私有接口。 */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult =
+        try {
+            verifyLogin(cookies)
+            SessionProbeResult.Ok()
+        } catch (e: SessionExpired) {
+            SessionProbeResult.Expired(e.message ?: "微博登录已过期")
+        }
 
     /** 关注列表：`data.list[].oid` 形如 `1022:<超话 id>`，按 `max_page` 翻页。 */
     private fun followedTopics(cookies: Map<String, String>): List<Topic> {

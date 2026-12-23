@@ -46,6 +46,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.R
 import com.heybox.checkin.data.AppLog
@@ -482,7 +483,7 @@ private fun StarPill(text: String, primary: Boolean, onClick: () -> Unit) {
             .clip(shape)
             .background(if (primary) Ink.ink else Color.Transparent)
             .then(if (primary) Modifier else Modifier.border(1.dp, Ink.line, shape))
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

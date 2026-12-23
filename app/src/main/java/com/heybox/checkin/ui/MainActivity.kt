@@ -351,6 +351,8 @@ private fun registerPlatformAccount(
         displayName = displayName,
     ) ?: return null
     store.saveCookies(ref, cookies, displayName)
+    // 重新登录后，上一次记的到期时间不再作数
+    store.clearExpiresAt(ref)
     if (!AccountRegistry.ranToday(context, ref)) {
         Scheduler.scheduleNext(context, ref)
     }
@@ -514,7 +516,7 @@ private fun previewUpdateInfo() = UpdateInfo(
     url = UpdateCheck.RELEASES_URL,
     apkSize = 8_820_850,
     changes = listOf(
-        NoteItem("优化", "更新提示按「新增 / 优化 / 修复」分条显示本版改动，不再堆成一整段"),
+        NoteItem("优化", "更新提示按「新增 / 修复 / 优化」分条显示本版改动，不再堆成一整段"),
         NoteItem("修复", "首页出现提示条时，「立即执行一次」被悬浮底栏遮挡"),
         NoteItem("优化", "这一条只用来验证超出的「全部 3 条改动」链接"),
     ),

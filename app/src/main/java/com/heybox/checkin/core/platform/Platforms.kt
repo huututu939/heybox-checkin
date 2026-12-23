@@ -109,6 +109,15 @@ internal object Platforms {
         RetryingTransport(LoggingTransport(context, tag = "platform"))
 
     /**
+     * 体检用的传输链：只试一次。
+     *
+     * 重试是给「签到这种有副作用的请求」兜底的；体检只是问一句「还在不在」，
+     * 反复问三次只会把体检拖慢，还容易撞出限流。
+     */
+    fun probeTransport(context: Context): Transport =
+        LoggingTransport(context, tag = "probe")
+
+    /**
      * 带预算的传输链：日志层在重试内层，预算层在最内层。
      *
      * 预算层放最内层是有意的——每次尝试（包括重试）都要过它，
@@ -116,6 +125,119 @@ internal object Platforms {
      */
     fun budgetTransport(context: Context, budget: RunBudget): Transport =
         RetryingTransport(BudgetTransport(budget, LoggingTransport(context, tag = "platform")))
+
+    /**
+     * 只读登录态探测：新平台通用入口。
+     *
+     * 只查「这个凭据还能不能用」，不签到、不写任何业务状态。
+     * 失败分三类：凭据明确失效、暂时问不到（网络/限流/服务端故障）、其它。
+     * 中间那类不能当成失效——否则一次断网就会让用户被要求重登。
+     */
+    fun probeSession(
+        context: Context,
+        platform: Platform,
+        cookies: Map<String, String>,
+        transport: Transport = probeTransport(context),
+    ): SessionProbeResult {
+        val http = PlatformHttp(transport, userAgent = webViewUserAgent(context))
+        return probeSessionWith(
+            http = http,
+            platform = platform,
+            cookies = cookies,
+            mihoyoDeviceId = MihoyoDevice.id(context),
+            sklandDeviceId = SklandDevice.id(context),
+        )
+    }
+
+    /**
+     * 不依赖 Context 的探测入口：给单测用，也方便在别处复用同一套分发。
+     *
+     * 平台设备 id 由调用方给；单测里随便填一个就行。
+     */
+    internal fun probeSessionWith(
+        http: PlatformHttp,
+        platform: Platform,
+        cookies: Map<String, String>,
+        mihoyoDeviceId: String = "probe-device",
+        sklandDeviceId: String = "probe-device",
+    ): SessionProbeResult {
+        return try {
+            when (platform) {
+                Platform.BILIBILI -> BilibiliClient(http).probeSession(cookies)
+                Platform.TIEBA -> TiebaClient(http).probeSession(cookies)
+                Platform.NETEASE -> NeteaseClient(http).probeSession(cookies)
+                Platform.MIHOYO -> MihoyoClient(http, mihoyoDeviceId).probeSession(cookies)
+                Platform.SKLAND -> SklandClient(http, sklandDeviceId).probeSession(cookies)
+                Platform.KURO -> KuroClient(http).probeSession(cookies)
+                Platform.SONKWO -> SonkwoClient(http).probeSession(cookies)
+                Platform.WEIBO -> WeiboClient(http).probeSession(cookies)
+                Platform.CLOUD189 -> Cloud189Client(http).probeSession(cookies)
+                Platform.SMZDM -> SmzdmClient(http).probeSession(cookies)
+                // 小黑盒不走平台通道，凭据在 SessionStore 里，由 SessionHealth 单独探测
+                Platform.HEYBOX -> SessionProbeResult.Unsupported
+            }
+        } catch (e: RunTimeoutException) {
+            throw e
+        } catch (e: Exception) {
+            when {
+                e is HttpStatusException -> when {
+                    e.status == 401 || e.status == 403 -> SessionProbeResult.Expired("登录已过期")
+                    e.status == 429 -> SessionProbeResult.Unavailable(FailureKind.RATE_LIMIT, "请求太频繁")
+                    e.status >= 500 -> SessionProbeResult.Unavailable(FailureKind.SERVER, "服务异常")
+                    else -> SessionProbeResult.Unavailable(FailureKind.OTHER, "HTTP ${e.status}")
+                }
+                e is IOException -> SessionProbeResult.Unavailable(
+                    FailureKind.NETWORK,
+                    e.message ?: "网络不通",
+                )
+                else -> SessionProbeResult.Unavailable(
+                    FailureKind.OTHER,
+                    e.message?.takeIf(String::isNotBlank) ?: "探测失败",
+                )
+            }
+        }
+    }
+
+    /**
+     * 小黑盒的登录态探测：读一次任务与签到状态，不做任何写入。
+     *
+     * 走 [TaskRunner.inspect]：它已经包含「返回的用户是不是这个号」的校验，
+     * 比单看一个接口更能说明凭据还有效。
+     */
+    suspend fun probeHeybox(
+        context: Context,
+        slot: Int,
+        transport: Transport = probeTransport(context),
+    ): SessionProbeResult {
+        val config = com.heybox.checkin.data.SessionStore(context, slot).load()
+            ?: return SessionProbeResult.Expired("小黑盒没有登录")
+        return try {
+            val client = com.heybox.checkin.core.HeyboxClient(config, transport)
+            com.heybox.checkin.core.TaskRunner(client, config.session.heyboxId).inspect()
+            SessionProbeResult.Ok()
+        } catch (e: com.heybox.checkin.core.SessionExpiredException) {
+            SessionProbeResult.Expired(e.message ?: "小黑盒登录已过期")
+        } catch (e: com.heybox.checkin.core.DeviceTokenInvalidException) {
+            SessionProbeResult.Expired(e.message ?: "设备令牌无效")
+        } catch (e: Exception) {
+            when {
+                e is HttpStatusException -> when {
+                    e.status == 401 || e.status == 403 -> SessionProbeResult.Expired("登录已过期")
+                    e.status == 429 -> SessionProbeResult.Unavailable(FailureKind.RATE_LIMIT, "请求太频繁")
+                    e.status >= 500 -> SessionProbeResult.Unavailable(FailureKind.SERVER, "服务异常")
+                    else -> SessionProbeResult.Unavailable(FailureKind.OTHER, "HTTP ${e.status}")
+                }
+                e is IOException -> SessionProbeResult.Unavailable(
+                    FailureKind.NETWORK,
+                    e.message ?: "网络不通",
+                )
+                else -> SessionProbeResult.Unavailable(
+                    FailureKind.OTHER,
+                    e.message?.takeIf(String::isNotBlank) ?: "探测失败",
+                )
+            }
+        }
+    }
 
     /**
      * 登录页 WebView 用的默认 UA。

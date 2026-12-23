@@ -5,6 +5,7 @@ import com.heybox.checkin.core.HttpStatusException
 import com.heybox.checkin.core.RunTimeoutException
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
@@ -101,6 +102,16 @@ internal class SmzdmClient(private val http: PlatformHttp) {
      */
     fun profile(cookies: Map<String, String>): Profile? =
         (profileResult(cookies) as? ProfileResult.Success)?.profile
+
+    /** 只读登录态探测：复用 [profileResult] 的三态，不把断网当成过期。 */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult =
+        when (val result = profileResult(cookies)) {
+            is ProfileResult.Success -> SessionProbeResult.Ok(
+                result.profile.cookies.takeIf { it != cookies },
+            )
+            ProfileResult.InvalidCredentials -> SessionProbeResult.Expired("什么值得买登录已过期")
+            is ProfileResult.Unavailable -> SessionProbeResult.Unavailable(result.kind, result.message)
+        }
 
     private fun profileResult(cookies: Map<String, String>): ProfileResult {
         if (cookies["sess"].isNullOrBlank()) return ProfileResult.InvalidCredentials

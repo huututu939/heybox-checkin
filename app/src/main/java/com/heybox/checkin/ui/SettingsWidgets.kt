@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -164,7 +166,8 @@ internal fun ChevronRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            // 这是一行可点的入口：屏幕阅读器要念得出「按钮」
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -215,7 +218,7 @@ internal fun SegmentedOption(text: String, selected: Boolean, modifier: Modifier
             .height(34.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) Ink.surface else Color.Transparent)
-            .clickable(onClick = onClick),
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -259,7 +262,7 @@ private fun StepButton(text: String, enabled: Boolean, onClick: () -> Unit) {
             .size(30.dp)
             .clip(RoundedCornerShape(9.dp))
             .background(if (enabled) Ink.surface else Ink.raised)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick, role = Role.Button),
         contentAlignment = Alignment.Center,
     ) {
         Text(

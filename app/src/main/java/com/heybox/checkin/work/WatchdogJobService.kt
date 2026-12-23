@@ -2,6 +2,7 @@ package com.heybox.checkin.work
 
 import android.app.job.JobParameters
 import android.app.job.JobService
+import com.heybox.checkin.data.SessionHealth
 import com.heybox.checkin.data.UpdateAlerter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,6 +26,8 @@ class WatchdogJobService : JobService() {
         // 检查更新要联网，放后台线程；跑完必须告诉系统任务结束
         scope.launch {
             runCatching { UpdateAlerter.checkAndNotify(applicationContext) }
+            // 登录态体检：用户不开 App 时，这是唯一能提前发现「凭据已经失效」的时机
+            runCatching { SessionHealth.runIfDue(applicationContext) }
             if (params != null) jobFinished(params, false)
         }
         return true

@@ -4,13 +4,12 @@ import android.app.job.JobScheduler
 import android.content.Context
 import android.os.Build
 import com.heybox.checkin.core.HeyboxSign
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.device.OfficialDeviceIdentity
 import com.heybox.checkin.device.ShaderProvider
 import com.heybox.checkin.work.Watchdog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** 自检里的一条：说清「查的是什么、过没过、没过该怎么办」。 */
 data class CheckItem(
@@ -26,7 +25,11 @@ data class CheckItem(
  * 账号相关的项一律走 [AccountRegistry]：多平台之后只看小黑盒槽位 0，
  * 会让 B 站/贴吧/米游社等账号的「登录过期」「没排上闹钟」在自检里完全隐形。
  */
-suspend fun runSelfCheck(context: Context): List<CheckItem> = withContext(Dispatchers.IO) {
+suspend fun runSelfCheck(
+    context: Context,
+    now: Long = System.currentTimeMillis(),
+    probe: suspend (AccountEntry) -> SessionProbeResult = { SessionHealth.probeAccount(context, it) },
+): List<CheckItem> = withContext(Dispatchers.IO) {
     val store = SessionStore(context)
     // 先读官方 App 的真实设备身份，再 load：这样下面的令牌/签名检查看的就是实际会发出去的值
     runCatching { OfficialDeviceIdentity(context).read() }.getOrNull()
@@ -47,11 +50,18 @@ suspend fun runSelfCheck(context: Context): List<CheckItem> = withContext(Dispat
     }
     val shader = store.shaderVersion()
     val shaderChecked = store.shaderCheckedAt() > 0
-    // 所有平台的账号：登录态、排程都要按账号分别看
-    val accounts = AccountRegistry.all(context)
+        // 所有平台的账号：登录态、排程都要按账号分别看
+        val accounts = AccountRegistry.all(context)
+        // 逐账号探一次登录态：多平台之后，「接口连通」不能只看小黑盒一个域名
+        val health = SessionHealth.probeAll(
+            accounts.filter { it.hasCredentials && !it.paused },
+            now,
+            probe,
+        )
 
     buildList {
         add(summarizeAccounts(accounts))
+        add(summarizeHealth(health))
         add(
             CheckItem(
                 label = "通知权限",
@@ -134,8 +144,7 @@ suspend fun runSelfCheck(context: Context): List<CheckItem> = withContext(Dispat
                 ),
             )
         }
-        val api = apiReachable()
-        add(CheckItem(label = "接口连通", ok = api.first, detail = api.second))
+        add(summarizeHealth(health))
     }
 }
 
@@ -172,6 +181,33 @@ internal fun summarizeAccounts(accounts: List<AccountEntry>): CheckItem {
             }
             if (missing.isNotEmpty()) append("，缺凭据 ${missing.size}")
             if (paused.isNotEmpty()) append("，已暂停 ${paused.size}")
+        },
+    )
+}
+
+/**
+ * 逐平台登录态体检的总结。
+ *
+ * 分开说四种情况：正常、明确失效、问不到、没做探测。
+ * 「问不到」不是失败：断网时把账号说成掉登录，用户会被平白要求重登。
+ */
+internal fun summarizeHealth(health: List<AccountHealth>): CheckItem {
+    if (health.isEmpty()) return CheckItem("平台登录态", true, "没有可检查的账号")
+    val expired = health.filter { it.state == HealthState.EXPIRED }
+    val unknown = health.filter { it.state == HealthState.UNKNOWN }
+    val expiring = health.filter { it.state == HealthState.EXPIRING }
+    val unsupported = health.filter { it.state == HealthState.UNSUPPORTED }
+    val ok = health.size - expired.size - unknown.size - expiring.size - unsupported.size
+    fun names(list: List<AccountHealth>) = list.joinToString("、") { it.platform.label }
+    return CheckItem(
+        label = "平台登录态",
+        ok = expired.isEmpty(),
+        detail = buildString {
+            append("正常 $ok")
+            if (expired.isNotEmpty()) append("，登录失效 ${expired.size}（${names(expired)}）")
+            if (expiring.isNotEmpty()) append("，即将到期 ${expiring.size}（${names(expiring)}）")
+            if (unknown.isNotEmpty()) append("，暂时无法确认 ${unknown.size}（${names(unknown)}）")
+            if (unsupported.isNotEmpty()) append("，不支持探测 ${unsupported.size}")
         },
     )
 }
@@ -222,23 +258,6 @@ private fun watchdogScheduled(context: Context): Boolean {
 }
 
 /** 只求「能不能连上」，不读内容；4xx 也算通，5xx 与异常算不通。 */
-private fun apiReachable(): Pair<Boolean, String> = runCatching {
-    val connection = (URL("https://api.xiaoheihe.cn/").openConnection() as HttpURLConnection).apply {
-        connectTimeout = 5_000
-        readTimeout = 5_000
-        requestMethod = "GET"
-        instanceFollowRedirects = false
-    }
-    try {
-        val code = connection.responseCode
-        Pair(code in 200..499, "HTTP $code")
-    } finally {
-        connection.disconnect()
-    }
-}.getOrElse {
-    Pair(false, "连接失败：${it.javaClass.simpleName}")
-}
-
 /** 复制到剪贴板时的文本。 */
 fun selfCheckText(items: List<CheckItem>): String = buildString {
     appendLine("盒签自检")

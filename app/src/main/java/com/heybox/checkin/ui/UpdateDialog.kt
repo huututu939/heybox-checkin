@@ -172,7 +172,7 @@ internal fun UpdateDialog(
             },
         )
 
-        // 按「新增 / 优化 / 修复」逐条显示；弹窗里最多两条，其余去 Release 页面看
+        // 按「新增 / 修复 / 优化」逐条显示；弹窗里最多两条，其余去 Release 页面看
         val shown = remember(info.tag) { info.changes.take(2) }
         if (shown.isNotEmpty()) {
             Spacer(Modifier.height(10.dp))

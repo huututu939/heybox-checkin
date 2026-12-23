@@ -103,12 +103,12 @@ class CheckInService : Service() {
         // 多个账号串行：已经有任务在跑、或别的账号占着锁，就把这次排进等待队列，
         // 等前一个跑完再接上——既不打断别人，也不像直接 return 那样把今天的任务静默丢掉。
         if (job?.isActive == true) {
-            defer(ref)
+            defer(ref, force)
             return START_NOT_STICKY
         }
         val acquired = RunLock.acquire(ref)
         if (acquired == null) {
-            defer(ref)
+            defer(ref, force)
             // 本实例没有任务在跑（上面的 job 不活跃），这一步排完就不会再有人来停服务：
             // 不 stop 的话前台通知会一直挂着。
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -140,19 +140,20 @@ class CheckInService : Service() {
      */
     private suspend fun drainQueue() {
         while (true) {
-            val next = RunLock.pollNext() ?: return
+            val next = RunLock.pollNextRequest() ?: return
             // 锁可能刚被别人抢走（用户手动点了一次执行）：抢不到就放回队列，
             // 等下一个闹钟再试，不能把这个账号丢掉。
-            val acquired = RunLock.acquire(next)
+            val acquired = RunLock.acquire(next.ref)
             if (acquired == null) {
-                RunLock.enqueue(next)
+                RunLock.enqueue(next.ref, next.force)
                 return
             }
             // 队首那个「过一会儿再问一次锁空没空」的短闹钟要清掉，不然会再触发一次
-            Scheduler.cancelRunAlarm(this, next)
-            AppLog.info(this, "run", "接续等待队列 账号=${next.id}")
+            Scheduler.cancelRunAlarm(this, next.ref)
+            AppLog.info(this, "run", "接续等待队列 账号=${next.ref.id}")
             try {
-                runDaily(next, force = false, System.currentTimeMillis(), acquired)
+                // force 要跟着队列一起走：手动补跑的账号失败后不该再自动排重试
+                runDaily(next.ref, force = next.force, System.currentTimeMillis(), acquired)
             } catch (e: CancellationException) {
                 // 服务被回收：队列里剩下的账号不能跟着消失，
                 // 各自排一个短闹钟，等下次被叫醒时重新排队。
@@ -192,8 +193,8 @@ class CheckInService : Service() {
     }
 
     /** 另一个账号占用执行锁：把本账号排进等待队列，等前一个跑完就接上。 */
-    private fun defer(ref: AccountRef) {
-        val queued = RunLock.enqueue(ref)
+    private fun defer(ref: AccountRef, force: Boolean = false) {
+        val queued = RunLock.enqueue(ref, force)
         // 队列只在进程内：进程被杀就丢了，靠这个短闹钟把它叫醒。
         // 不是闹钟，而是「过一会儿再问一次锁空没空」。
         val at = System.currentTimeMillis() + Random.nextLong(60_000L, 120_000L)
@@ -397,7 +398,7 @@ class CheckInService : Service() {
                 // 这里会立刻发现「已经很久没进展了」，不至于继续傻等。
                 budget.check("${ref.platform.label} $stage")
                 RunLock.heartbeat()
-                AccountRegistry.setLastResult(this, ref, stage)
+                AccountRegistry.setLastStage(this, ref, stage)
                 RunState.stage(ref, stage)
                 Notifications.updateService(this, label, stage)
                 AppLog.info(this, "stage", "阶段=$stage 账号=$label")
@@ -414,14 +415,18 @@ class CheckInService : Service() {
         runDay: Long,
         label: String,
     ) {
-        // 平台刷新过凭据就落盘：森空岛的 cred 只活两小时，不写回下次还得再刷一次
+        // 平台刷新过凭据就落盘：森空岛的 cred 只活两小时，不写回下次还得再刷一次。
+        // 这次要是同时带回了到期时间，就一起写上，别让旧的那份留在存储里。
         result.refreshedCookies?.let { fresh ->
-            com.heybox.checkin.data.PlatformStore(this).saveCookies(ref, fresh)
+            com.heybox.checkin.data.PlatformStore(this)
+                .saveCookies(ref, fresh, expiresAt = result.expiresAt)
             AppLog.info(this, "run", "凭据已刷新 账号=$label 键=${fresh.keys.sorted().joinToString(",")}")
         }
         // 凭据什么时候到期：网易云这类会话能提前几天提醒用户重新登录
-        result.expiresAt?.let { at ->
-            com.heybox.checkin.data.PlatformStore(this).setExpiresAt(ref, at)
+        if (result.refreshedCookies == null) {
+            result.expiresAt?.let { at ->
+                com.heybox.checkin.data.PlatformStore(this).setExpiresAt(ref, at)
+            }
         }
         if (result.success) {
             // 断网漏项：预算还在就在摘要里说一句，让用户知道漏掉的那部分会补回来，
@@ -655,9 +660,8 @@ class CheckInService : Service() {
         // 12-14 的日志里就是这么丢掉了一次推送，还留下一条「执行被取消」。
         // 真正停服务统一放在队列跑完之后的 finally 里。
         Widgets.refresh(this)
-        if (ref.platform == Platform.HEYBOX) {
-            SessionStore(this, ref.slot).setLastStage(if (success) "完成" else "失败")
-        } else {
+        AccountRegistry.setLastStage(this, ref, if (success) "完成" else "失败")
+        if (ref.platform != Platform.HEYBOX) {
             AccountRegistry.setLastResult(this, ref, if (success) "完成" else "失败")
         }
         AppLog.info(

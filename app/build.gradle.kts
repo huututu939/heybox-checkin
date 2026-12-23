@@ -18,6 +18,8 @@ android {
         targetSdk = 36
         versionCode = 66
         versionName = "2.3.11"
+        // UI 回归测试要能起真正的 Activity
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // 发布签名：keystore.properties 不进仓库，换机器时把 keystore 与属性文件一起带走，
@@ -145,4 +147,12 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
+
+    // UI 回归测试：跑在模拟器/真机上，验证登录页、首页筛选、弹窗这些界面没被改坏。
+    // Compose BOM 是 implementation 作用域，androidTest 不继承，这里要再写一次。
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

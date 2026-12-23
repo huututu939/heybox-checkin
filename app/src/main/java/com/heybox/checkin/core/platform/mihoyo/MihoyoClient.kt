@@ -6,6 +6,7 @@ import com.heybox.checkin.core.platform.PlatformAuth
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
 import com.heybox.checkin.core.platform.QrState
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
@@ -683,6 +684,15 @@ internal class MihoyoClient(
             }
         }
     }
+
+    /** 只读登录态探测：原神的绑定角色接口会先过 checkAuth。 */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult =
+        try {
+            fetchRoles(MihoyoGame.GENSHIN, cookies)
+            SessionProbeResult.Ok()
+        } catch (e: SessionExpired) {
+            SessionProbeResult.Expired(e.message ?: "米游社登录已过期")
+        }
 
     private enum class SignState { SIGNED, ALREADY, FAILED }
 

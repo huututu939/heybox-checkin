@@ -6,6 +6,7 @@ import com.heybox.checkin.core.platform.PlatformAuth
 import com.heybox.checkin.core.platform.PlatformHttp
 import com.heybox.checkin.core.platform.PlatformRunResult
 import com.heybox.checkin.core.platform.QrState
+import com.heybox.checkin.core.platform.SessionProbeResult
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
 import org.json.JSONObject
@@ -262,6 +263,56 @@ internal class SklandClient(
         val second = runOnce(refreshed, options, onStage)
         // 成功就带上新凭据；失败也带上——下次至少不会因为同一张过期 cred 再卡一次
         return second.copy(refreshedCookies = refreshed)
+    }
+
+    /**
+     * 只读登录态探测。
+     *
+     * cred 只活两小时，先看手里的 cred；过期就用长期 oauth_token 换一张再试。
+     * 只有 oauth_token 也换不出来，才算登录失效；网络/5xx 是「无法确认」。
+     */
+    internal fun probeSession(cookies: Map<String, String>): SessionProbeResult {
+        val cred = cookies["cred"].orEmpty()
+        val token = cookies["token"].orEmpty()
+        val oauth = cookies["oauth_token"].orEmpty()
+        if (cred.isNotBlank() && token.isNotBlank()) {
+            try {
+                fetchBindings(cred, token)
+                return SessionProbeResult.Ok()
+            } catch (e: SessionExpired) {
+                // 继续走 oauth 换证
+            }
+        }
+        if (oauth.isBlank()) return SessionProbeResult.Expired("森空岛 cred 已过期且没有 oauth_token")
+        val fresh = try {
+            exchangeCred(oauth)
+        } catch (e: IOException) {
+            return SessionProbeResult.Unavailable(FailureKind.NETWORK, "刷新森空岛凭据失败：${e.message}")
+        } catch (e: HeyboxHttpException) {
+            if (e.status in 500..599 || e.status == 429) {
+                return SessionProbeResult.Unavailable(
+                    if (e.status == 429) FailureKind.RATE_LIMIT else FailureKind.SERVER,
+                    "刷新森空岛凭据失败：HTTP ${e.status}",
+                )
+            }
+            return SessionProbeResult.Expired("森空岛 oauth_token 已失效")
+        } catch (e: Exception) {
+            return SessionProbeResult.Unavailable(
+                FailureKind.OTHER,
+                e.message?.takeIf(String::isNotBlank) ?: "刷新森空岛凭据失败",
+            )
+        } ?: return SessionProbeResult.Expired("森空岛 oauth_token 已失效")
+        val refreshed = cookies.toMutableMap().apply {
+            put("cred", fresh.cred)
+            put("token", fresh.signToken)
+            put("oauth_token", oauth)
+        }
+        return try {
+            fetchBindings(fresh.cred, fresh.signToken)
+            SessionProbeResult.Ok(refreshed)
+        } catch (e: SessionExpired) {
+            SessionProbeResult.Expired("森空岛登录已过期", refreshed)
+        }
     }
 
     private fun runOnce(

@@ -176,6 +176,17 @@ object AccountRegistry {
         else -> PlatformStore(context).setLastResult(ref, value)
     }
 
+    /** 上次执行停在哪个阶段；诊断与「卡住了」排查靠它。 */
+    fun lastStage(context: Context, ref: AccountRef): String? = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).lastStage()
+        else -> PlatformStore(context).lastStage(ref)
+    }
+
+    fun setLastStage(context: Context, ref: AccountRef, value: String) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context, ref.slot).setLastStage(value)
+        else -> PlatformStore(context).setLastStage(ref, value)
+    }
+
     fun nextTrigger(context: Context, ref: AccountRef): Long = when (ref.platform) {
         Platform.HEYBOX -> SessionStore(context, ref.slot).nextTrigger()
         else -> PlatformStore(context).nextTrigger(ref)

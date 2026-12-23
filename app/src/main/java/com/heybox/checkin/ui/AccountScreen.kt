@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
@@ -87,7 +88,7 @@ internal fun AccountScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glass(20.dp, raised = false)
-                    .clickable(onClick = onAdd)
+                    .clickable(onClick = onAdd, role = Role.Button)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -140,7 +141,7 @@ private fun AccountRow(
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PlatformIcon(platform = account.platform, iconSize = 32)
+            PlatformIcon(platform = account.platform, iconSize = 32, description = account.platform.label)
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,6 +162,15 @@ private fun AccountRow(
                     } else if (!account.hasCredentials) {
                         Spacer(Modifier.width(6.dp))
                         AccountTag("未登录", Ink.error)
+                    }
+                    // 登录快到期：到期后要重新登录，提前标出来比等签到失败强
+                    val expiresAt = account.expiresAt
+                    if (!account.expired && expiresAt != null) {
+                        val days = ((expiresAt - System.currentTimeMillis()) / 86_400_000L).toInt()
+                        if (days in 0..3) {
+                            Spacer(Modifier.width(6.dp))
+                            AccountTag("即将到期", Ink.accent)
+                        }
                     }
                 }
                 Spacer(Modifier.height(3.dp))
@@ -185,7 +195,7 @@ private fun AccountRow(
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
                         .background(Ink.accent)
-                        .clickable(onClick = onRelogin)
+                        .clickable(onClick = onRelogin, role = Role.Button)
                         .padding(horizontal = 11.dp, vertical = 5.dp),
                 )
             }
@@ -196,7 +206,7 @@ private fun AccountRow(
                 fontSize = 12.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onLogout)
+                    .clickable(onClick = onLogout, role = Role.Button)
                     .padding(horizontal = 4.dp, vertical = 4.dp),
             )
         }

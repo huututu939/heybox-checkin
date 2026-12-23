@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.Platform
@@ -308,11 +309,11 @@ private fun OverviewRow(
         modifier = Modifier
             .fillMaxWidth()
             .glass(20.dp, raised = false)
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 15.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlatformIcon(platform = entry.platform, iconSize = 32)
+        PlatformIcon(platform = entry.platform, iconSize = 32, description = entry.platform.label)
         Spacer(Modifier.width(11.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -358,23 +359,6 @@ private fun OverviewRow(
             }
         }
     }
-}
-
-@Composable
-private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (selected) Ink.ink else Ink.muted,
-        fontSize = 12.sp,
-        letterSpacing = 0.sp,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(RoundedCornerShape(99.dp))
-            .background(if (selected) Ink.raised else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-    )
 }
 
 /** 一个月的日历格子：颜色就是状态。 */

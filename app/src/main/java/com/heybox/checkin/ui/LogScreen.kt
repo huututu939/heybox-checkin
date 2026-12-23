@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.Diagnostics
 import com.heybox.checkin.ui.theme.Ink
@@ -260,7 +261,7 @@ private fun LogAction(text: String, muted: Boolean = false, onClick: () -> Unit)
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
             .background(Ink.raised.copy(alpha = 0.5f))
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     )
 }

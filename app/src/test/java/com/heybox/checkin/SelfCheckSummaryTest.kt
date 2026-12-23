@@ -1,9 +1,12 @@
 package com.heybox.checkin
 
 import com.heybox.checkin.data.AccountEntry
+import com.heybox.checkin.data.AccountHealth
 import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.HealthState
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.summarizeAccounts
+import com.heybox.checkin.data.summarizeHealth
 import com.heybox.checkin.data.summarizeSchedule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -116,4 +119,34 @@ class SelfCheckSummaryTest {
         assertTrue(item.ok)
         assertTrue(item.detail, item.detail.contains("都已暂停或过期"))
     }
+
+    @Test
+    fun `平台登录态把失效与问不到分开说`() {
+        val health = listOf(
+            health(Platform.NETEASE, HealthState.OK),
+            health(Platform.BILIBILI, HealthState.EXPIRED),
+            health(Platform.WEIBO, HealthState.UNKNOWN),
+        )
+        val item = summarizeHealth(health)
+
+        assertFalse("有账号登录失效就该报出来", item.ok)
+        assertTrue(item.detail, item.detail.contains("正常 1"))
+        assertTrue(item.detail, item.detail.contains("登录失效 1（B站）"))
+        assertTrue(item.detail, item.detail.contains("暂时无法确认 1（微博）"))
+    }
+
+    @Test
+    fun `没有可检查的账号时不算失败`() {
+        val item = summarizeHealth(emptyList())
+        assertTrue(item.ok)
+        assertTrue(item.detail, item.detail.contains("没有可检查的账号"))
+    }
+
+    private fun health(platform: Platform, state: HealthState) = AccountHealth(
+        ref = AccountRef(platform, 0),
+        label = platform.label,
+        platform = platform,
+        state = state,
+        detail = "",
+    )
 }

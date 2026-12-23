@@ -28,9 +28,18 @@ object Notifications {
      * 分开才能在系统设置里单独关掉。
      */
     private const val UPDATE_CHANNEL_ID = "checkin_update"
+
+    /**
+     * 登录态体检提醒单独一条通道：它和「今天签没签上」无关，
+     * 用户可能只想收签到结果、不想被打扰，分开才能单独关。
+     */
+    private const val SESSION_CHANNEL_ID = "checkin_session"
+
     private const val SERVICE_ID = 10
     private const val RESULT_ID = 11
     private const val UPDATE_ALERT_ID = 12
+    /** 登录态提醒的编号段：不能和结果通知撞，否则会覆盖当天的签到结果。 */
+    private const val SESSION_ID = 13
     private const val RETRY_REQUEST = 42
     private const val LOGIN_REQUEST = 43
     private const val UPDATE_REQUEST = 44
@@ -55,6 +64,13 @@ object Notifications {
             manager.createNotificationChannel(
                 NotificationChannel(UPDATE_CHANNEL_ID, "版本更新", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "有新版本时提醒一次"
+                },
+            )
+        }
+        if (manager.getNotificationChannel(SESSION_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(SESSION_CHANNEL_ID, "登录态提醒", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "登录即将到期或已经失效时提醒一次"
                 },
             )
         }
@@ -156,6 +172,37 @@ object Notifications {
                 }
                 .build(),
         )
+    }
+
+    /**
+     * 登录态体检的提醒：凭据快到期、或者服务端明确说已经失效。
+     *
+     * 编号与签到结果通知分开：结果通知是「今天签没签上」，这条是「这个账号的登录快不行了」，
+     * 两条要能同时存在。点开直接进这个账号的登录页。
+     */
+    fun sessionWarning(
+        context: Context,
+        ref: AccountRef,
+        accountLabel: String,
+        text: String,
+        expired: Boolean,
+    ) {
+        ensureChannel(context)
+        val title = if (expired) "登录可能已过期" else "登录即将到期"
+        val notification = NotificationCompat.Builder(context, SESSION_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_checkin)
+            .setContentTitle(if (accountLabel.isBlank()) title else "$title · $accountLabel")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(loginIntent(context, ref))
+            .addAction(0, "重新登录", loginIntent(context, ref))
+            .build()
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)
+                .notify(SESSION_ID + ref.lockCode, notification)
+        }
     }
 
     /** 登录过期时直接落到登录页，少一步「打开 App → 找横幅」；账号标识让重登只影响这个账号。 */
