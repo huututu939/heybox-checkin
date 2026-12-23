@@ -1,11 +1,13 @@
 package com.heybox.checkin.ui.theme
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -46,6 +48,10 @@ data class LiquidGlassSpec(
     val rimTail: Float = 0f,
     /** 高光按「叠加光」而不是「屏白」的份额，0..1。 */
     val rimAdded: Float = 0f,
+    /** 高光按 |normal.y| 的幂次衰减：底栏 2（宽），控件 16（窄）。 */
+    val rimPower: Float = 2f,
+    /** 深色背景上 tint 自动加厚的强度，0 表示不启用。 */
+    val contrast: Float = 0f,
     /** 最外一圈压暗的强度；0 表示不要暗线。 */
     val hairline: Float = 0f,
     /** 侧边的暗线强度：iOS 的透镜两侧比上下更暗。 */
@@ -98,6 +104,7 @@ object LiquidGlassSpecs {
         tint = Color(0xA8F4F4F4),
         saturation = 1.2f,
         brightness = 1f,
+        contrast = 0.22f,
         rim = 0f,
         hairline = 0.35f,
         hairlineSide = 0.35f,
@@ -121,6 +128,8 @@ object LiquidGlassSpecs {
         tint = Color(0xE0F9F9F9),
         saturation = 1.35f,
         brightness = 1.1f,
+        rimPower = 16f,
+        contrast = 0.15f,
         rim = 0f,
         hairline = 0.2f,
         hairlineSide = 0.2f,
@@ -136,6 +145,8 @@ object LiquidGlassSpecs {
         saturation = 1.35f,
         brightness = 1f,
         rim = 0.28f,
+        rimPower = 16f,
+        contrast = 0.18f,
         rimWidth = 1.2f,
         rimTail = 4.5f,
         rimAdded = 0.38f,
@@ -182,6 +193,8 @@ uniform float3 look;          // 饱和度、亮度、tint 透明度
 uniform float4 tint;          // 直通色
 uniform float3 edge;          // 暗线强度、色散(px)、两端压暗
 uniform float3 light;         // 高光强度、高光宽(px)、高光尾(px)
+uniform float rimPower;       // 高光按 |normal.y| 的幂次衰减
+uniform float contrast;       // 深色背景上的 tint 加厚强度
 uniform float2 rim;           // 叠加份额、侧边暗线强度
 uniform float hairlinePx;     // 暗线宽度(px)
 uniform float texel;          // 1 个设备像素折合多少 shader 坐标
@@ -278,14 +291,20 @@ half4 main(float2 coord) {
     // ---- 4. 透镜两端压暗
     color *= 1.0 - edge.z * abs(normal.x) * exp(-inset / 3.0);
 
-    // ---- 5. 上色
-    float cover = look.z;
+    // ---- 5. 上色：深色背景上 tint 自动加厚，保证文字压得住
+    float tintAlpha = look.z;
+    if (contrast > 0.001 && look.z > 0.001) {
+        half4 bg = content.eval(coord);
+        float bgLuma = dot(bg.rgb / max(bg.a, 1e-4), kLuma);
+        tintAlpha *= 1.0 + contrast * (1.0 - smoothstep(0.15, 0.75, bgLuma));
+    }
+    float cover = clamp(tintAlpha, 0.0, 1.0);
     float coverage = alpha * (1.0 - cover) + cover;
     vec3 glass = color * alpha * (1.0 - cover) + tint.rgb * cover;
 
     // ---- 6. 高光：只在上下（法线接近竖直）出现，加在合成之后
     if (light.x > 0.0) {
-        float facing = smoothstep(0.65, 0.95, abs(normal.y));
+        float facing = pow(clamp(abs(normal.y), 0.0, 1.0), max(rimPower, 0.001));
         float band = clamp(1.0 - max(inset - hairlinePx, 0.0) / max(light.y, 1e-3), 0.0, 1.0);
         float tail = light.z > 0.0
             ? clamp(1.0 - max(inset - hairlinePx, 0.0) / light.z, 0.0, 1.0)
@@ -346,6 +365,8 @@ fun BackdropEffectScope.liquidGlass(spec: LiquidGlassSpec, radiusPx: Float) {
             spec.endShade,
         )
         setFloatUniform("light", spec.rim, spec.rimWidth.dp.toPx(), spec.rimTail.dp.toPx())
+        setFloatUniform("rimPower", spec.rimPower)
+        setFloatUniform("contrast", spec.contrast)
         setFloatUniform("rim", spec.rimAdded, spec.hairlineSide)
         setFloatUniform("hairlinePx", 0.67f.dp.toPx())
         setFloatUniform("texel", texel)
@@ -355,15 +376,78 @@ fun BackdropEffectScope.liquidGlass(spec: LiquidGlassSpec, radiusPx: Float) {
 }
 
 /**
- * 直通色跟着明暗走：浅色主题白、深色主题深灰；透明度沿用预设。
+ * 无 RuntimeShader 的静态仿玻璃：顶高光 + 底部内阴影 + 左右压暗。
  *
- * 内联用 [BackdropEffectScope.liquidGlass] 的调用点也要过这一步，
- * 否则深色主题会得到一条白底栏。
+ * API 31/32 只剩 RenderEffect 模糊，AGSL 的折射、暗线和高光全都不生效；
+ * 这里用纯渐变把「玻璃的厚度」补回来，保证低版本不是一块透明塑料。
+ * [fill] 是可选底色（如 `Modifier.liquidGlass` 的 veil、弹窗的 glassTint）。
  */
 @Composable
-fun LiquidGlassSpec.withThemeTint(): LiquidGlassSpec =
-    if (tint == Color.Transparent) this
-    else copy(tint = Glass.palette.glassTint.copy(alpha = tint.alpha))
+internal fun Modifier.staticGlassFallback(
+    shape: Shape,
+    spec: LiquidGlassSpec,
+    fill: Color? = null,
+): Modifier {
+    val palette = Glass.palette
+    val topAlpha = (if (palette.isDark) 0.10f else 0.22f) * (0.65f + spec.rim.coerceIn(0f, 1f))
+    val bottomAlpha = if (palette.isDark) 0.18f else 0.08f
+    val sideAlpha = if (palette.isDark) 0.08f else 0.04f
+    return this
+        .clip(shape)
+        .drawWithContent {
+            if (fill != null && fill.alpha > 0f) drawRect(fill)
+            // 顶部高光：从顶边向内淡出
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = topAlpha),
+                    0.55f to Color.Transparent,
+                ),
+            )
+            // 底部内阴影
+            drawRect(
+                brush = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.62f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = bottomAlpha),
+                ),
+            )
+            // 左右边缘压暗
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = sideAlpha),
+                    0.10f to Color.Transparent,
+                    0.90f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = sideAlpha),
+                ),
+            )
+            drawContent()
+        }
+}
+
+/**
+ * 按当前明暗取玻璃参数：tint 跟 palette 走，深色主题再把高光和暗线收一档。
+ *
+ * 深色主题的物理量和亮色完全不同：白底上的高光、暗线直接搬到黑底会过曝或发脏，
+ * 所以这里按同一套预设做一次缩放，具体数值在 GlassLab 里做亮/暗对比后微调。
+ */
+@Composable
+fun LiquidGlassSpec.withTheme(): LiquidGlassSpec {
+    val palette = Glass.palette
+    val tinted = if (tint == Color.Transparent) {
+        this
+    } else {
+        copy(tint = palette.glassTint.copy(alpha = tint.alpha))
+    }
+    if (!palette.isDark) return tinted
+    return tinted.copy(
+        rim = rim * 0.65f,
+        rimAdded = rimAdded * 0.7f,
+        hairline = hairline * 0.55f,
+        hairlineSide = hairlineSide * 0.55f,
+        endShade = endShade * 0.7f,
+        dispersion = dispersion * 0.85f,
+    )
+}
 
 /**
  * 一块液态玻璃：模糊 + 上面那套光学。
@@ -380,7 +464,7 @@ fun Modifier.liquidGlass(
     if (backdrop == null) return this
     // 机器扛不住的时候自动换便宜的玻璃（见 [ProvideGlassQuality]）
     val quality = LocalGlassQuality.current
-    val themed = (if (quality == GlassQuality.Lite) spec.lite() else spec).withThemeTint()
+    val themed = (if (quality == GlassQuality.Lite) spec.lite() else spec).withTheme()
     val layer = drawBackdrop(
         backdrop = backdrop,
         shape = { shape },
@@ -393,8 +477,7 @@ fun Modifier.liquidGlass(
     )
     // Android 13 以下没有 RuntimeShader：折射、色散、rim 全都做不了，
     // 但玻璃的「面」不能没有——不然底栏在 Android 12 上会变成页面上的一个洞。
-    // 用一层半透明表面 + 描边兜住（和旧版 glass() 的做法一样）。
-    // Android 12 连模糊都没有时再压实一点，免得看着像块空气。
+    // 用静态高光/内阴影 + 半透明表面兜住，并保留一点描边。
     val legacy = if (com.kyant.backdrop.isRuntimeShaderSupported()) {
         Modifier
     } else {
@@ -404,9 +487,14 @@ fun Modifier.liquidGlass(
         } else {
             Ink.surface.copy(alpha = 0.28f + boost)
         }
+        val borderColor = if (Glass.palette.isDark) {
+            Color.White.copy(alpha = 0.14f)
+        } else {
+            Ink.line
+        }
         Modifier
-            .background(veil)
-            .border(1.dp, Ink.line, shape)
+            .staticGlassFallback(shape, themed, fill = veil)
+            .border(1.dp, borderColor, shape)
     }
     return this.then(layer).then(legacy)
 }

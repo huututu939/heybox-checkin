@@ -50,6 +50,9 @@ import com.heybox.checkin.ui.theme.LocalBackdrop
 import com.heybox.checkin.ui.theme.LocalGlassQuality
 import com.heybox.checkin.ui.theme.lite
 import com.heybox.checkin.ui.theme.liquidGlass
+import com.heybox.checkin.ui.theme.dialogSurface
+import com.heybox.checkin.ui.theme.staticGlassFallback
+import com.heybox.checkin.ui.theme.withTheme
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
@@ -207,24 +210,27 @@ private fun WindowGlassDialog(
 private fun Modifier.dialogGlass(shape: Shape = RoundedCornerShape(26.dp)): Modifier {
     val g = Glass.palette
     val backdrop = LocalBackdrop.current
+    // 没有同窗口宿主时退回静态表面，至少不会让弹窗变成页面上的一个洞
+    if (backdrop == null) return this.dialogSurface(shape)
     // 弹窗是全 App 最大的一块玻璃，扛不住的时候降档最划算
     val lite = LocalGlassQuality.current == GlassQuality.Lite
-    val glassLayer = if (backdrop != null) {
-        drawBackdrop(
-            backdrop = backdrop,
-            shape = { shape },
-            effects = {
-                // 弹窗预设：厚玻璃，保证文字压得住背后的内容
-                val alert = LiquidGlassSpecs.Alert.copy(
-                    tint = g.glassTint.copy(alpha = LiquidGlassSpecs.Alert.tint.alpha),
-                )
-                liquidGlass(
-                    if (lite) alert.lite() else alert,
-                    26.dp.toPx(),
-                )
-            },
-            highlight = { Highlight(alpha = 0f) },
-            shadow = { Shadow.Default },
+    // 弹窗预设：厚玻璃，保证文字压得住背后的内容；深色主题也走同一套修正
+    val alert = LiquidGlassSpecs.Alert.withTheme().let { if (lite) it.lite() else it }
+    val glassLayer = drawBackdrop(
+        backdrop = backdrop,
+        shape = { shape },
+        effects = {
+            liquidGlass(alert, 26.dp.toPx())
+        },
+        highlight = { Highlight(alpha = 0f) },
+        shadow = { Shadow.Default },
+    )
+    // API 31/32：Alert 的直通色/暗线在 shader 里，不会自己出现，补一层静态玻璃面
+    val staticFallback = if (!com.kyant.backdrop.isRuntimeShaderSupported()) {
+        Modifier.staticGlassFallback(
+            shape = shape,
+            spec = alert,
+            fill = g.glassTint.copy(alpha = alert.tint.alpha.coerceAtMost(0.86f)),
         )
     } else {
         Modifier
@@ -233,6 +239,7 @@ private fun Modifier.dialogGlass(shape: Shape = RoundedCornerShape(26.dp)): Modi
         .shadow(24.dp, shape, clip = false, ambientColor = g.shadow, spotColor = g.shadow)
         .clip(shape)
         .then(glassLayer)
+        .then(staticFallback)
 }
 
 @Composable

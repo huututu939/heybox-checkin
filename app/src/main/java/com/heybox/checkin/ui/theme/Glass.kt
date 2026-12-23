@@ -67,6 +67,8 @@ data class GlassPalette(
     val tintB: Color,
     /** 液态玻璃的直通色：浅色主题是白，深色主题是深灰。 */
     val glassTint: Color,
+    /** 当前是否深色主题：玻璃的光学参数要据此收着点。 */
+    val isDark: Boolean = false,
 )
 
 val LightGlass = GlassPalette(
@@ -99,6 +101,7 @@ val DarkGlass = GlassPalette(
     tintA = Color(0xFF7FA8C9),
     tintB = Color(0xFF9C86BC),
     glassTint = Color(0x9E1E2126),
+    isDark = true,
 )
 
 private val LocalGlass = staticCompositionLocalOf { LightGlass }

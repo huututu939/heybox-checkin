@@ -69,7 +69,8 @@ import com.heybox.checkin.ui.theme.LiquidGlassSpecs
 import com.heybox.checkin.ui.theme.LocalGlassQuality
 import com.heybox.checkin.ui.theme.lite
 import com.heybox.checkin.ui.theme.liquidGlass
-import com.heybox.checkin.ui.theme.withThemeTint
+import com.heybox.checkin.ui.theme.staticGlassFallback
+import com.heybox.checkin.ui.theme.withTheme
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -326,13 +327,14 @@ internal fun LiquidBottomBar(
     // 机器扛不住的时候自动换便宜的玻璃（见 ProvideGlassQuality）
     val lite = LocalGlassQuality.current == GlassQuality.Lite
     // 内联调用不过 Modifier 那层，直通色要自己按明暗取
-    val barGlass = (if (lite) LiquidGlassSpecs.Pill.lite() else LiquidGlassSpecs.Pill).withThemeTint()
-    // Android 12 以下连模糊都没有，栏体只剩一层透明壳子；
-    // 垫一层实底，才像块玻璃而不是空气
-    val barSurface = if (com.kyant.backdrop.isRenderEffectSupported()) {
-        Color.Transparent
-    } else {
-        Ink.surface.copy(alpha = 0.35f)
+    val barGlass = (if (lite) LiquidGlassSpecs.Pill.lite() else LiquidGlassSpecs.Pill).withTheme()
+    val shaderActive = com.kyant.backdrop.isRuntimeShaderSupported()
+    // Android 13 以下没有 RuntimeShader：Pill 的直通色在 shader 里，不会自己出现；
+    // 这里补一层底色，API 30 及以下连模糊都没有时再压实一点。
+    val barSurface = when {
+        !com.kyant.backdrop.isRenderEffectSupported() -> Ink.surface.copy(alpha = 0.35f)
+        !shaderActive -> barGlass.tint.copy(alpha = barGlass.tint.alpha.coerceAtMost(0.8f))
+        else -> Color.Transparent
     }
 
     Box(
@@ -373,6 +375,13 @@ internal fun LiquidBottomBar(
                         highlight = { Highlight(alpha = 0f) },
                         shadow = { Shadow.Default },
                         onDrawSurface = { drawRect(barSurface) },
+                    )
+                    .then(
+                        if (!shaderActive) {
+                            Modifier.staticGlassFallback(pill, barGlass)
+                        } else {
+                            Modifier
+                        },
                     ),
             )
 
@@ -453,6 +462,9 @@ internal fun LiquidBottomBar(
                         .fillMaxHeight()
                         .offset { IntOffset((drag.value.value * tabWidthPx).roundToInt(), 0) }
                         .graphicsLayer {
+                            // 没有 RuntimeShader 时玻璃珠没有光学效果，只剩一层淡底；
+                            // 用页签自己的静态胶囊表示选中，别让这颗空珠子盖住图标。
+                            if (!shaderActive) alpha = 0f
                             // 缩放放在最外面这一层：drawBackdrop 内部的 layerBlock 会把玻璃裁在自己的
                             // 原始高度里，按下放大时上沿会出现一条直边
                             val v = drag.velocity.value / 10f
@@ -520,12 +532,20 @@ private fun TabItem(
     val lensActive = com.kyant.backdrop.isRuntimeShaderSupported()
     val hidden = covered() && lensActive
     val isSelected = selected
+    // 没有 RuntimeShader 时玻璃珠不出现，用一层很淡的胶囊兜住选中态；
+    // 否则 API 31/32 上只剩图标颜色深浅，选中的页签不够明显。
+    val selectedSurface = if (selected && !lensActive) {
+        Glass.palette.glassTop.copy(alpha = if (Glass.palette.isDark) 0.12f else 0.32f)
+    } else {
+        Color.Transparent
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
             .width(TabWidth)
             .fillMaxHeight()
+            .background(selectedSurface, RoundedCornerShape(percent = 50))
             .graphicsLayer {
                 val scale = 1f + 0.12f * press
                 scaleX = scale
