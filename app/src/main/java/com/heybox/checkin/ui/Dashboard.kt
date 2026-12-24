@@ -47,6 +47,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,10 +112,12 @@ internal fun AccountCard(
     runningAny: Boolean = false,
     /** 被长按拿起来正在拖：描一圈强调色，说明「这张现在听你的」。 */
     dragRing: Boolean = false,
-    /** 进场编排：整页打开时错开上浮；null 表示不参与编排。 */
-    reveal: Animatable<Float, AnimationVector1D>? = null,
-    /** 编排里的次序：越靠后越晚上浮。 */
-    revealIndex: Int = 0,
+    /** 进场编排：整页打开时错开落下；null 表示不参与编排。 */
+    stage: Animatable<Float, AnimationVector1D>? = null,
+    /** 编排里的次序：越靠后越晚落下。 */
+    enterIndex: Int = 0,
+    /** 刚签完的那一刻：外层靠它把卡片留住 1 秒多，收窄动画播完再收进摘要。 */
+    onJustDone: () -> Unit = {},
 ) {
     val running = state.kind == AccountState.RUNNING
     val done = state.kind == AccountState.DONE
@@ -146,6 +149,7 @@ internal fun AccountCard(
     // 刚完成那一下：对勾要「画」出来
     var justDone by remember { mutableStateOf(false) }
     var lastKind by remember { mutableStateOf(state.kind) }
+    val currentOnJustDone by rememberUpdatedState(onJustDone)
     LaunchedEffect(state.kind) {
         val was = lastKind
         lastKind = state.kind
@@ -156,6 +160,8 @@ internal fun AccountCard(
             return@LaunchedEffect
         }
         justDone = true
+        // 外层要靠这个把卡片留在原位一会儿，收窄动画播完再挪走
+        currentOnJustDone()
         // 手比眼睛快：震动先到
         launch {
             delay(Motion.scaledMs(60, scale).toLong())
@@ -210,15 +216,26 @@ internal fun AccountCard(
             .fillMaxWidth()
             .heightIn(min = minHeight)
             .graphicsLayer {
-                // 进场编排
+                // 进场编排：从下方落下来，落地压一下再弹回
                 var enterAlpha = 1f
                 var enterShift = 0f
-                val r = reveal
-                if (r != null) {
-                    val step = revealIndex.coerceAtMost(7)
-                    val p = ((r.value - step * 0.055f) / 0.58f).coerceIn(0f, 1f)
-                    enterAlpha = p
-                    enterShift = (1f - p) * 16.dp.toPx()
+                var enterScaleX = 1f
+                var enterScaleY = 1f
+                val st = stage
+                if (st != null) {
+                    val p = stageAt(
+                        st.value,
+                        EnterTimeline.CardStartMs.toFloat(),
+                        enterIndex,
+                        EnterTimeline.CardStepMs.toFloat(),
+                        DropMs.toFloat(),
+                    )
+                    val frame = dropFrameAt(p)
+                    // 落到一半就该完全显形，别等落地才亮出来
+                    enterAlpha = (p / 0.42f).coerceAtMost(1f)
+                    enterShift = frame.lift.dp.toPx()
+                    enterScaleX = frame.scaleX
+                    enterScaleY = frame.scaleY
                 }
                 // 完成时间线一旦接管，姿态就只认它——两套叠加会打架
                 val t = timeline.value
@@ -232,8 +249,8 @@ internal fun AccountCard(
                     val l = lifted.value
                     val shrink = 1f - 0.035f * rec
                     translationY = enterShift - 7.dp.toPx() * l
-                    scaleX = (1f + 0.045f * l) * shrink
-                    scaleY = (1f + 0.045f * l) * shrink
+                    scaleX = enterScaleX * (1f + 0.045f * l) * shrink
+                    scaleY = enterScaleY * (1f + 0.045f * l) * shrink
                 }
                 alpha = enterAlpha * (1f - 0.28f * rec)
             }
@@ -812,30 +829,9 @@ internal fun ProgressHeader(
     /** 正在跑的是谁：「平台 · 账号」。 */
     runningLabel: String? = null,
     /** 进场编排：整张卡落下来。 */
-    reveal: Animatable<Float, AnimationVector1D>? = null,
+    stage: Animatable<Float, AnimationVector1D>? = null,
 ) {
     val scale = rememberMotionScale()
-    // 文案与按钮依次浮现
-    val textIn = remember { Animatable(0f) }
-    val buttonIn = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        textIn.animateTo(
-            1f,
-            tween(
-                Motion.scaledMs(300, scale),
-                delayMillis = Motion.scaledMs(240, scale),
-                easing = Motion.Ease,
-            ),
-        )
-        buttonIn.animateTo(
-            1f,
-            tween(
-                Motion.scaledMs(380, scale),
-                delayMillis = Motion.scaledMs(420, scale),
-                easing = Motion.Ease,
-            ),
-        )
-    }
 
     // 全部完成的那一下：整卡扫过一道光
     val allDone = total > 0 && done >= total
@@ -891,10 +887,12 @@ internal fun ProgressHeader(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                val r = reveal
-                if (r != null) {
-                    alpha = r.value
-                    translationY = (1f - r.value) * -18.dp.toPx()
+                val st = stage
+                if (st != null) {
+                    // 整张卡从上方落下来，跟标题一起到
+                    val p = stageAt(st.value, 0f, 0, 0f, EnterTimeline.TitleMs.toFloat())
+                    alpha = p
+                    translationY = (1f - p) * -18.dp.toPx()
                 }
             }
             .glass(24.dp, raised = false)
@@ -969,32 +967,34 @@ internal fun ProgressHeader(
                             )
                         },
                 ) {
-                    // 数字变化时向上滚出、新的滚进来：不是突然换一个
-                    AnimatedContent(
-                        targetState = done,
-                        transitionSpec = {
-                            val out = slideOutVertically(tween(280, easing = Motion.Ease)) { -it / 2 } +
-                                fadeOut(tween(150))
-                            val incoming = slideInVertically(tween(280, easing = Motion.Ease)) { it / 2 } +
-                                fadeIn(tween(200))
-                            incoming togetherWith out
-                        },
-                        label = "doneCount",
-                    ) { value ->
-                        Text(
-                            "$value",
-                            style = NumberStyle,
-                            color = numColor,
-                            fontSize = 34.sp,
-                        )
-                    }
+                    // 数字自己数上去：进场时从 0 数到位，之后跟着完成数变
+                    RollingNumber(
+                        value = done,
+                        delayMs = EnterTimeline.NumberStartMs,
+                        durationMs = EnterTimeline.NumberMs,
+                        style = NumberStyle,
+                        color = numColor,
+                        fontSize = 34.sp,
+                    )
                 }
                 Text(
                     " / $total",
                     style = NumberSmall,
                     color = Ink.muted,
                     fontSize = 18.sp,
-                    modifier = Modifier.graphicsLayer { alpha = slashAlpha },
+                    modifier = Modifier.graphicsLayer {
+                        val st = stage
+                        val p = st?.let {
+                            stageAt(
+                                it.value,
+                                EnterTimeline.NumberStartMs.toFloat(),
+                                0,
+                                0f,
+                                EnterTimeline.NumberMs.toFloat(),
+                            )
+                        } ?: 1f
+                        alpha = slashAlpha * p
+                    },
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -1002,8 +1002,19 @@ internal fun ProgressHeader(
                 modifier = Modifier
                     .weight(1f)
                     .graphicsLayer {
-                        alpha = textIn.value
-                        translationY = (1f - textIn.value) * 6.dp.toPx()
+                        // 数字数上去的同时，这两行跟着亮起来
+                        val st = stage
+                        val p = st?.let {
+                            stageAt(
+                                it.value,
+                                EnterTimeline.NumberStartMs.toFloat(),
+                                0,
+                                0f,
+                                EnterTimeline.NumberMs.toFloat(),
+                            )
+                        } ?: 1f
+                        alpha = p
+                        translationY = (1f - p) * 6.dp.toPx()
                     },
             ) {
                 Text("已完成", style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
@@ -1016,9 +1027,21 @@ internal fun ProgressHeader(
                 // 执行中：按钮变成进度环，一眼看出跑到哪了
                 Box(
                     modifier = Modifier.graphicsLayer {
-                        alpha = buttonIn.value
-                        scaleX = 0.86f + 0.14f * buttonIn.value
-                        scaleY = 0.86f + 0.14f * buttonIn.value
+                        val st = stage
+                        val p = st?.let {
+                            stageAt(
+                                it.value,
+                                EnterTimeline.ButtonStartMs.toFloat(),
+                                0,
+                                0f,
+                                EnterTimeline.ButtonMs.toFloat(),
+                            )
+                        } ?: 1f
+                        val frame = dropFrameAt(p, distance = 10f)
+                        alpha = p
+                        translationY = frame.lift.dp.toPx()
+                        scaleX = frame.scaleX
+                        scaleY = frame.scaleY
                     },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1038,9 +1061,22 @@ internal fun ProgressHeader(
                         .clip(RoundedCornerShape(999.dp))
                         .background(Ink.ink)
                         .graphicsLayer {
-                            alpha = buttonIn.value
-                            scaleX = 0.86f + 0.14f * buttonIn.value
-                            scaleY = 0.86f + 0.14f * buttonIn.value
+                            // 按钮落下 → 压扁 → 弹回，不再是孤零零一个淡入
+                            val st = stage
+                            val p = st?.let {
+                                stageAt(
+                                    it.value,
+                                    EnterTimeline.ButtonStartMs.toFloat(),
+                                    0,
+                                    0f,
+                                    EnterTimeline.ButtonMs.toFloat(),
+                                )
+                            } ?: 1f
+                            val frame = dropFrameAt(p, distance = 10f)
+                            alpha = p
+                            translationY = frame.lift.dp.toPx()
+                            scaleX = frame.scaleX
+                            scaleY = frame.scaleY
                         }
                         .clickable { onAction() }
                         .padding(horizontal = 14.dp, vertical = 9.dp),
@@ -1050,7 +1086,12 @@ internal fun ProgressHeader(
         // 分段条放进卡片里：它和上面的数字讲的是同一件事，
         // 放在卡片外面会像一条游离的装饰条
         if (segments.isNotEmpty()) {
-            SegmentedBar(segments, allDone = allDone, scale = scale)
+            SegmentedBar(
+                segments,
+                allDone = allDone,
+                scale = scale,
+                enterDelayMs = EnterTimeline.SegmentStartMs,
+            )
         }
     }
 }
@@ -1172,6 +1213,8 @@ internal fun SegmentedBar(
     states: List<AccountState>,
     allDone: Boolean = false,
     scale: Float = 1f,
+    /** 进场时整条等多久才开始一格一格填。 */
+    enterDelayMs: Int = 0,
 ) {
     // 全部完成的那一下：整条闪一下光，并且整体呼吸一次
     val flash = remember { Animatable(0f) }
@@ -1201,6 +1244,8 @@ internal fun SegmentedBar(
             },
         )
     }
+    // 进场时每格错开多少：账号一多要收一收，22 格按 70ms 排开能排到一秒半以后
+    val enterStepMs = (240 / states.size.coerceAtLeast(1)).coerceIn(12, 40)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1209,7 +1254,13 @@ internal fun SegmentedBar(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         states.forEachIndexed { index, kind ->
-            SegmentCell(kind = kind, index = index, flash = flash, scale = scale)
+            SegmentCell(
+                kind = kind,
+                index = index,
+                flash = flash,
+                scale = scale,
+                enterDelayMs = enterDelayMs + index * enterStepMs,
+            )
         }
     }
 }
@@ -1221,12 +1272,22 @@ private fun RowScope.SegmentCell(
     index: Int,
     flash: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     scale: Float,
+    /** 进场时这一格等多久才填。跑起来之后填的不用等。 */
+    enterDelayMs: Int,
 ) {
     val filled = kind == AccountState.DONE || kind == AccountState.RUNNING
     val fill = remember { Animatable(0f) }
+    // 第一次填是「进场」：整条要等编排走到进度层再开始。
+    // 后面填的是「跑完了」：照旧错开落，一格一格来，像事情真的一件件做完。
+    var entering by remember { mutableStateOf(true) }
     LaunchedEffect(filled) {
-        // 错开落：一格一格来，像事情真的一件件做完
-        delay(index * 70L)
+        val wait = if (entering) {
+            entering = false
+            enterDelayMs.toLong()
+        } else {
+            index * 70L
+        }
+        delay(wait)
         fill.animateTo(if (filled) 1f else 0f, tween(Motion.scaledMs(380, scale), easing = Motion.Ease))
     }
     // 完成那一下：这一格纵向弹起来再收住。

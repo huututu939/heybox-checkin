@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +57,26 @@ import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/**
+ * 记录页的进场编排：跟今天页同一套语言，只是内容不同。
+ *
+ * 汇总卡先落 → 完成率数上去 → 热力按周翻开 → 月报入口滑进来 →
+ * 筛选条与记录行依次淡入。每一步都错开，不抢彼此的戏。
+ */
+private const val MonthCardStartMs = 120f
+
+/** 热力格子：按周错开落。 */
+private const val HeatStartMs = 240f
+private const val HeatStepMs = 40f
+
+/** 月报入口：最后滑进来。 */
+private const val ReportEntryStartMs = 360f
+
+/** 筛选条与记录行。 */
+private const val ChipsStartMs = 280f
+private const val RowsStartMs = 400f
+private const val RowsStepMs = 28f
 
 /**
  * 记录页：全部账号总览 + 单账号明细。
@@ -77,6 +100,9 @@ internal fun RecordsTab(
     var selected by remember { mutableStateOf<com.heybox.checkin.data.AccountRef?>(null) }
     var dayDetail by remember { mutableStateOf<WeekCell?>(null) }
     val scroll = rememberLazyListState()
+    // 进场编排：跟今天页同一套语言——完成率数上去、热力像日历一样翻开。
+    val scale = rememberMotionScale()
+    val stage = rememberEnterStage(scale)
 
     // 全部账号：每个账号今天与本月完成情况
     val now = remember(dayStamp) { System.currentTimeMillis() }
@@ -129,7 +155,14 @@ internal fun RecordsTab(
         state = scroll,
     ) {
         item(key = "title") {
-            Column {
+            Column(
+                modifier = Modifier.graphicsLayer {
+                    // 标题层：最先落下来
+                    val p = stageAt(stage.value, 0f, 0, 0f, EnterTimeline.TitleMs.toFloat())
+                    alpha = p
+                    translationY = (1f - p) * -10.dp.toPx()
+                },
+            ) {
                 Text(
                     "记录",
                     style = MaterialTheme.typography.headlineMedium,
@@ -155,6 +188,7 @@ internal fun RecordsTab(
                 report = report,
                 onOpenAudit = onOpenAudit,
                 onOpenReport = onOpenReport,
+                stage = stage,
             )
             Spacer(Modifier.height(6.dp))
         }
@@ -164,6 +198,17 @@ internal fun RecordsTab(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        val p = stageAt(
+                            stage.value,
+                            ChipsStartMs,
+                            0,
+                            0f,
+                            DropMs.toFloat(),
+                        )
+                        alpha = p
+                        translationY = (1f - p) * 8.dp.toPx()
+                    }
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -207,6 +252,18 @@ internal fun RecordsTab(
                     failed = summary.failed,
                     last = history.firstOrNull(),
                     onClick = { onOpenAccount(entry.ref) },
+                    modifier = Modifier.graphicsLayer {
+                        // 记录行依次淡入上移
+                        val p = stageAt(
+                            stage.value,
+                            RowsStartMs,
+                            index,
+                            RowsStepMs,
+                            DropMs.toFloat(),
+                        )
+                        alpha = p
+                        translationY = (1f - p) * 10.dp.toPx()
+                    },
                 )
             }
             if (accounts.isEmpty()) {
@@ -320,16 +377,43 @@ private fun MonthSummaryCard(
     report: MonthlyReport,
     onOpenAudit: () -> Unit,
     onOpenReport: () -> Unit,
+    stage: Animatable<Float, AnimationVector1D>? = null,
 ) {
-    Card {
+    Card(
+        modifier = Modifier.graphicsLayer {
+            // 汇总卡落下来，里面才有东西可数
+            val st = stage
+            if (st != null) {
+                val p = stageAt(st.value, MonthCardStartMs, 0, 0f, DropMs.toFloat())
+                val frame = dropFrameAt(p)
+                alpha = (p / 0.42f).coerceAtMost(1f)
+                translationY = frame.lift.dp.toPx()
+                scaleX = frame.scaleX
+                scaleY = frame.scaleY
+            }
+        },
+    ) {
         Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.width(92.dp)) {
-                Text(
-                    if (report.isEmpty) "—" else "${report.rate}%",
-                    style = NumberStyle,
-                    color = Ink.ink,
-                    fontSize = 30.sp,
-                )
+                if (report.isEmpty) {
+                    Text(
+                        "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                } else {
+                    // 完成率从 0 数到位：到位那一下有咔哒感
+                    RollingNumber(
+                        value = report.rate,
+                        delayMs = EnterTimeline.NumberStartMs,
+                        durationMs = EnterTimeline.NumberMs,
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                        suffix = "%",
+                    )
+                }
                 Text(
                     "本月完成率",
                     style = MaterialTheme.typography.bodySmall,
@@ -352,7 +436,7 @@ private fun MonthSummaryCard(
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                MiniMonthHeat(report)
+                MiniMonthHeat(report, stage)
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "${report.month} 月 · 已完成的日子",
@@ -391,6 +475,15 @@ private fun MonthSummaryCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    // 月报入口最后滑进来：它是这张卡上唯一的出口，得让人看见
+                    val st = stage
+                    if (st != null) {
+                        val p = stageAt(st.value, ReportEntryStartMs, 0, 0f, DropMs.toFloat())
+                        alpha = p
+                        translationY = (1f - p) * 10.dp.toPx()
+                    }
+                }
                 .clickable(role = Role.Button, onClick = onOpenReport),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -417,7 +510,10 @@ private fun MonthSummaryCard(
 
 /** 本月的热力格子：只画状态，不写数字——概览要的是一眼看全，不是逐格读。 */
 @Composable
-private fun MiniMonthHeat(report: MonthlyReport) {
+private fun MiniMonthHeat(
+    report: MonthlyReport,
+    stage: Animatable<Float, AnimationVector1D>? = null,
+) {
     if (report.days.isEmpty()) {
         Text(
             "这个月还没有记录",
@@ -443,23 +539,30 @@ private fun MiniMonthHeat(report: MonthlyReport) {
             }
         }
         Spacer(Modifier.height(4.dp))
-        cells.chunked(7).forEach { week ->
+        // 按周错开落：像日历一页一页翻过去。
+        // 按格子逐个来要 3 秒，太拖。
+        cells.chunked(7).forEachIndexed { week, days ->
             Row(modifier = Modifier.fillMaxWidth()) {
-                week.forEach { day ->
+                days.forEach { day ->
                     if (day == null) {
                         Spacer(Modifier.weight(1f))
                     } else {
-                        MiniHeatDay(day, Modifier.weight(1f))
+                        MiniHeatDay(day, Modifier.weight(1f), stage, week)
                     }
                 }
-                repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
+                repeat(7 - days.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
 @Composable
-private fun MiniHeatDay(day: MonthDay, modifier: Modifier = Modifier) {
+private fun MiniHeatDay(
+    day: MonthDay,
+    modifier: Modifier = Modifier,
+    stage: Animatable<Float, AnimationVector1D>? = null,
+    week: Int = 0,
+) {
     val fill = when {
         day.failed > 0 -> Ink.error.copy(alpha = 0.18f)
         day.done + day.skipped > 0 && day.missed == 0 -> Ink.success.copy(alpha = 0.24f)
@@ -470,6 +573,17 @@ private fun MiniHeatDay(day: MonthDay, modifier: Modifier = Modifier) {
         modifier = modifier
             .padding(1.5.dp)
             .aspectRatio(1f)
+            .graphicsLayer {
+                val st = stage
+                if (st != null) {
+                    val p = stageAt(st.value, HeatStartMs, week, HeatStepMs, DropMs.toFloat())
+                    val frame = dropFrameAt(p, distance = 8f)
+                    alpha = (p / 0.42f).coerceAtMost(1f)
+                    translationY = frame.lift.dp.toPx()
+                    scaleX = frame.scaleX
+                    scaleY = frame.scaleY
+                }
+            }
             .clip(RoundedCornerShape(5.dp))
             .background(fill),
     )
@@ -519,9 +633,10 @@ private fun OverviewRow(
     failed: Int,
     last: RunRecord?,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .glass(20.dp, raised = false)
             .clickable(onClick = onClick, role = Role.Button)

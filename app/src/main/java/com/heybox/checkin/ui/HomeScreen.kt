@@ -1162,7 +1162,6 @@ internal fun HomeScreen(
                                         .map { it.ref },
                                 )
                             },
-                            onRunFiltered = { refs -> runAccounts(refs) },
                             onRelogin = { ref ->
                                 if (ref.platform == Platform.HEYBOX) {
                                     onReloginAccount(ref)

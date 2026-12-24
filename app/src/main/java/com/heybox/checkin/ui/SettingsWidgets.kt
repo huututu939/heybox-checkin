@@ -68,9 +68,12 @@ internal fun GroupLabel(text: String, first: Boolean = false) {
 }
 
 @Composable
-internal fun Card(content: @Composable ColumnScope.() -> Unit) {
+internal fun Card(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .glass(24.dp)
             .padding(horizontal = 18.dp, vertical = 16.dp),
