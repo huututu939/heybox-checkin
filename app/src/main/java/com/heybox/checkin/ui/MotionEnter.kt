@@ -30,7 +30,7 @@ import kotlin.math.sin
 /**
  * 一页进场的「时间闸门」。
  *
- * 每个页签第一次打开时播一遍错峰落位；之后切回来不再重播。
+ * 每次切进一页（页签切换会重新组合整页）都从零播一遍错峰落位；
  * 闸门在页面首次组合时开表：窗口内的项按自己的开始时间落位，
  * 窗口外才组合出来的项（滑出去的懒加载行）直接到位，不会半路冒出来。
  */
@@ -60,7 +60,7 @@ internal val LocalEnterGate = staticCompositionLocalOf<EnterGate?> { null }
  * 建一页的进场闸门。
  *
  * @param windowMs 进场总共播多久（毫秒，未缩放）；超过它才组合出来的项不再补播
- * @param enabled false = 这页不播进场（比如不是首次进入）；系统关了动画时也自动关
+ * @param enabled false = 这页不播进场；系统关了动画时也自动关
  */
 @Composable
 internal fun rememberEnterGate(windowMs: Int, enabled: Boolean = true): EnterGate? {

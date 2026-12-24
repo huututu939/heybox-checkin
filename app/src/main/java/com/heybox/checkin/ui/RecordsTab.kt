@@ -27,7 +27,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -95,17 +94,13 @@ internal fun RecordsTab(
     onOpenReport: () -> Unit = {},
     /** 「奖励未到账」那一行点进去直接开对账页。 */
     onOpenAudit: () -> Unit = {},
-    /** 这次进入是不是首次进场（只有第一次播错峰落位）。 */
-    playEntrance: Boolean = true,
-    onEntrancePlayed: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember { mutableStateOf<com.heybox.checkin.data.AccountRef?>(null) }
     var dayDetail by remember { mutableStateOf<WeekCell?>(null) }
     val scroll = rememberLazyListState()
-    // 进场：每项自己的弹簧 + 闸门决定要不要播、延迟多久；切回页签不重播
-    val gate = rememberEnterGate(RecordsMotion.WindowMs, enabled = playEntrance)
-    LaunchedEffect(Unit) { if (playEntrance) onEntrancePlayed() }
+    // 进场：每项自己的弹簧 + 闸门决定延迟多久；每次切进这一页都从零播一遍
+    val gate = rememberEnterGate(RecordsMotion.WindowMs)
     val bounce = rememberBounceOverscroll()
 
     // 全部账号：每个账号今天与本月完成情况

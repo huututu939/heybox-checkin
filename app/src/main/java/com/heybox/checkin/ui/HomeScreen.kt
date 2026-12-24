@@ -223,8 +223,6 @@ internal fun HomeScreen(
     onLogoutAccount: (AccountRef) -> Unit,
 ) {
     var tab by remember { mutableStateOf(previewTab ?: HomeTab.Today) }
-    // 每个页签第一次打开才播完整进场；之后切回只淡入（像 iOS 不重播）
-    var enteredTabs by remember { mutableStateOf(emptySet<HomeTab>()) }
     var detailRef by remember { mutableStateOf<AccountRef?>(null) }
     var showInbox by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -1212,8 +1210,6 @@ internal fun HomeScreen(
                                 onAccountsChanged()
                             },
                             onInbox = { inboxOpen = true },
-                            playEntrance = HomeTab.Today !in enteredTabs,
-                            onEntrancePlayed = { enteredTabs = enteredTabs + HomeTab.Today },
                             onReorder = { refs ->
                                 // 走查时账号是假的：写进存储会打乱真实账号的顺序，
                                 // 回读也会把假账号冲成空列表。界面靠 DashboardTab 自己的本地顺序。
@@ -1232,8 +1228,6 @@ internal fun HomeScreen(
                             onOpenAccount = { detailRef = it },
                             onOpenReport = { showReport = true },
                             onOpenAudit = { showAudit = true },
-                            playEntrance = HomeTab.Record !in enteredTabs,
-                            onEntrancePlayed = { enteredTabs = enteredTabs + HomeTab.Record },
                         )
 
                         HomeTab.Settings -> SettingsTab(

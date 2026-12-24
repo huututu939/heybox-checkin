@@ -1,6 +1,13 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -117,18 +124,13 @@ internal fun DashboardTab(
     onRelogin: (AccountRef) -> Unit,
     onResume: (AccountRef) -> Unit,
     onInbox: () -> Unit,
-    /** 这次进入是不是首次进场：只有第一次播完整错峰落位，之后切回只淡入。 */
-    playEntrance: Boolean = true,
-    /** 进场已经开播：告诉父级，之后切回不再重播。 */
-    onEntrancePlayed: () -> Unit = {},
     /** 长按拖完一次顺序：传回完整的新顺序。 */
     onReorder: (List<AccountRef>) -> Unit,
 ) {
     val scroll = rememberLazyListState()
     val scale = rememberMotionScale()
-    // 进场闸门：每个元素自己的弹簧、自己的延迟；首次进入才开，系统关了动画自动关。
-    val gate = rememberEnterGate(TodayMotion.WindowMs, enabled = playEntrance)
-    LaunchedEffect(Unit) { if (playEntrance) onEntrancePlayed() }
+    // 进场闸门：每个元素自己的弹簧、自己的延迟；每次切进这一页都从零播一遍。
+    val gate = rememberEnterGate(TodayMotion.WindowMs)
     val bounce = rememberBounceOverscroll()
 
     // 拖完先本地生效，不等存储回读——回读要一次 IO，中间会闪回旧顺序
@@ -170,6 +172,12 @@ internal fun DashboardTab(
     val grouped = accounts.size > 3
     var doneOpen by rememberSaveable { mutableStateOf(false) }
     var pausedOpen by rememberSaveable { mutableStateOf(false) }
+    // 收起动画播完之前，卡片还得留在列表里
+    val doneCards = rememberGroupExpanded(doneOpen)
+    val pausedCards = rememberGroupExpanded(pausedOpen)
+    // 刚点开的一小会儿：这时才组合出来的卡片走展开动画，之后滚回来的直接到位
+    val doneFresh = rememberOpenFresh(doneOpen)
+    val pausedFresh = rememberOpenFresh(pausedOpen)
 
     // 长按拖拽的现场：拖的是谁、拖到第几位、手指移了多少
     var drag by remember { mutableStateOf<DragState?>(null) }
@@ -387,40 +395,37 @@ internal fun DashboardTab(
                         onToggle = { doneOpen = !doneOpen },
                     )
                 }
-                if (doneOpen) {
+                if (doneCards) {
                     itemsIndexed(
                         items = done,
                         key = { _, entry -> entry.ref.id },
                     ) { index, entry ->
-                        AccountItem(
-                            entry = entry,
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = MotionToken.Control.spec(scale),
-                                placementSpec = MotionToken.Bounce.spec(scale),
-                                fadeOutSpec = MotionToken.Control.spec(scale),
-                            ),
-                            enterIndex = 0,
-                            groupIndex = index,
-                            first = index == 0,
-                            group = BoardGroup.DONE,
-                            groupItems = done,
-                            scroll = scroll,
-                            states = states,
-                            running = running,
-                            drag = drag,
-                            order = order,
-                            gapPx = gapPx,
-                            haptic = haptic,
-                            onDrag = { drag = it },
-                            onOpenAccount = onOpenAccount,
-                            onRelogin = onRelogin,
-                            onResume = onResume,
-                            onJustDone = markJustDone,
-                            onReorder = { next ->
-                                order = next
-                                onReorder(next)
-                            },
-                        )
+                        SummaryCard(visible = doneOpen, animateEnter = doneFresh) {
+                            AccountItem(
+                                entry = entry,
+                                enterIndex = 0,
+                                groupIndex = index,
+                                first = index == 0,
+                                group = BoardGroup.DONE,
+                                groupItems = done,
+                                scroll = scroll,
+                                states = states,
+                                running = running,
+                                drag = drag,
+                                order = order,
+                                gapPx = gapPx,
+                                haptic = haptic,
+                                onDrag = { drag = it },
+                                onOpenAccount = onOpenAccount,
+                                onRelogin = onRelogin,
+                                onResume = onResume,
+                                onJustDone = markJustDone,
+                                onReorder = { next ->
+                                    order = next
+                                    onReorder(next)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -435,40 +440,37 @@ internal fun DashboardTab(
                         onToggle = { pausedOpen = !pausedOpen },
                     )
                 }
-                if (pausedOpen) {
+                if (pausedCards) {
                     itemsIndexed(
                         items = paused,
                         key = { _, entry -> entry.ref.id },
                     ) { index, entry ->
-                        AccountItem(
-                            entry = entry,
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = MotionToken.Control.spec(scale),
-                                placementSpec = MotionToken.Bounce.spec(scale),
-                                fadeOutSpec = MotionToken.Control.spec(scale),
-                            ),
-                            enterIndex = 0,
-                            groupIndex = index,
-                            first = index == 0,
-                            group = BoardGroup.PAUSED,
-                            groupItems = paused,
-                            scroll = scroll,
-                            states = states,
-                            running = running,
-                            drag = drag,
-                            order = order,
-                            gapPx = gapPx,
-                            haptic = haptic,
-                            onDrag = { drag = it },
-                            onOpenAccount = onOpenAccount,
-                            onRelogin = onRelogin,
-                            onResume = onResume,
-                            onJustDone = markJustDone,
-                            onReorder = { next ->
-                                order = next
-                                onReorder(next)
-                            },
-                        )
+                        SummaryCard(visible = pausedOpen, animateEnter = pausedFresh) {
+                            AccountItem(
+                                entry = entry,
+                                enterIndex = 0,
+                                groupIndex = index,
+                                first = index == 0,
+                                group = BoardGroup.PAUSED,
+                                groupItems = paused,
+                                scroll = scroll,
+                                states = states,
+                                running = running,
+                                drag = drag,
+                                order = order,
+                                gapPx = gapPx,
+                                haptic = haptic,
+                                onDrag = { drag = it },
+                                onOpenAccount = onOpenAccount,
+                                onRelogin = onRelogin,
+                                onResume = onResume,
+                                onJustDone = markJustDone,
+                                onReorder = { next ->
+                                    order = next
+                                    onReorder(next)
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -489,6 +491,90 @@ internal fun DashboardTab(
 
 /** 刚签完的卡在原地留多久（毫秒），够收窄动画播完再收进摘要。 */
 private const val JustDoneHoldMs = 1200L
+
+/** 收起动画播完再移出卡片的留白时间（毫秒，未缩放）。 */
+private const val CollapseHoldMs = 420
+
+/** 展开动画的时长：这段时间里组合出来的卡片才播展开（毫秒，未缩放）。 */
+private const val ExpandFreshMs = 480
+
+/**
+ * 折叠组展开 / 收起时，卡片还要不要留在列表里。
+ *
+ * 点开时立刻在；收起要等收回动画播完才移出列表，否则卡片会「啪」地消失。
+ * 半路再点开：收起被打断，卡片从当前高度直接弹回去。
+ */
+@Composable
+private fun rememberGroupExpanded(open: Boolean): Boolean {
+    val scale = rememberMotionScale()
+    var lingering by remember { mutableStateOf(false) }
+    LaunchedEffect(open) {
+        if (open) {
+            lingering = true
+        } else if (lingering) {
+            if (scale > 0f) delay(Motion.scaledMs(CollapseHoldMs, scale).toLong())
+            lingering = false
+        }
+    }
+    return open || lingering
+}
+
+/**
+ * 刚点开的一小会儿为 true。
+ *
+ * 折叠组点开后这段时间里才组合出来的卡片走展开动画；
+ * 之后滚出屏幕再滚回来的卡片已经是「展开过的」，直接到位、不重播。
+ */
+@Composable
+private fun rememberOpenFresh(open: Boolean): Boolean {
+    val scale = rememberMotionScale()
+    var settled by remember { mutableStateOf(false) }
+    LaunchedEffect(open) {
+        if (!open) {
+            settled = false
+            return@LaunchedEffect
+        }
+        settled = false
+        if (scale > 0f) delay(Motion.scaledMs(ExpandFreshMs, scale).toLong())
+        settled = true
+    }
+    return open && !settled
+}
+
+/**
+ * 折叠组里的一张卡：展开时从 0 高度长出来，同时淡入并轻轻滑下；收起反向收回。
+ *
+ * 高度用不过冲的 Settle 弹簧——卡片是叠着排的，高度过冲会把整组的间距一起弹开；
+ * 弹感交给卡片自己的淡入和滑入，它们只动图层、不挤邻居。
+ *
+ * @param animateEnter 第一次组合时要不要从 0 播展开；滚出屏幕又滚回来的卡片传 false，
+ *   否则每次滚回来都会重新长一遍
+ */
+@Composable
+private fun SummaryCard(
+    visible: Boolean,
+    animateEnter: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val scale = rememberMotionScale()
+    // 刚点开时从收起态开始（0 → 1 展开）；之后组合出来的直接是展开态
+    val state = remember { MutableTransitionState(!animateEnter) }
+    LaunchedEffect(visible) { state.targetState = visible }
+    AnimatedVisibility(
+        visibleState = state,
+        enter = expandVertically(
+            animationSpec = MotionToken.Settle.spec(scale),
+            expandFrom = Alignment.Top,
+        ) + fadeIn(animationSpec = MotionToken.Control.spec(scale)) +
+            slideInVertically(animationSpec = MotionToken.Bounce.spec(scale)) { -it / 5 },
+        exit = shrinkVertically(
+            animationSpec = MotionToken.Settle.spec(scale),
+            shrinkTowards = Alignment.Top,
+        ) + fadeOut(animationSpec = MotionToken.Control.spec(scale)),
+    ) {
+        content()
+    }
+}
 
 /**
  * 一张账号卡：外加长按拖拽排序。
