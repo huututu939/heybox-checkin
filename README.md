@@ -28,8 +28,9 @@
 | 微博 | 网页登录 | 关注超话逐个签到 |
 | 天翼云盘 | 扫码 | 每日签到，领取随机的网盘空间 |
 | 什么值得买 | 网页登录 | 每日签到，得积分与连签（金币 / 碎银为账户余额） |
+| 夸克网盘 | 扫码 | 每日签到，领网盘空间（连签第 7 天翻十倍） |
 
-每个平台最多 2 个账号，共 22 个位置。只做每日签到与上面列出的日常，不发帖、不评论、不做任何社区行为。
+每个平台最多 2 个账号，共 24 个位置。只做每日签到与上面列出的日常，不发帖、不评论、不做任何社区行为。
 
 ## 截图
 
@@ -59,7 +60,7 @@
 - **每天自动签到**：在可配置时段（默认 08:00–20:00）内随机挑时刻，跑完自动排下一天；也可以在今天页点「执行 N」立刻跑，或全部跑完后点「一键执行」重跑一遍
 - **第一次跑通再放手**：首个账号登录后，一次检查通知、电池、精确闹钟与自启动，并试跑一次真实签到；每天自动签到默认打开
 - **结果可见**：成功失败都有系统通知，失败会写明是哪一类问题（网络 / 服务 / 登录 / 验证 / 限流）和下一步做什么，通知上带「立即重试」
-- **奖励对账**：签到成功不等于奖励到账。小黑盒、B 站、天翼云盘、什么值得买有独立账本或余额快照，每天自动核对；连续两天没到账会提醒，其余平台明确标「无法核对」
+- **奖励对账**：签到成功不等于奖励到账。小黑盒、B 站、天翼云盘、什么值得买、夸克网盘有独立账本或余额快照，每天自动核对；连续两天没到账会提醒，其余平台明确标「无法核对」
 - **月报**：记录页首屏直接看本月完成率和这个月的日历；「12 月月报」里还有平台汇总，可分享长图，也可每月 1 号自动推送到已开启的群机器人
 - **换机迁移**：设置 → 数据与备份 → 换机迁移，把账号登录态、签到历史、平台选项、推送渠道和设置加密带到新手机；两台手机连同一个 Wi-Fi 可扫码直传，也可以导出带口令的迁移包文件
 - **漏签兜底**：闹钟被系统清掉，窗口结束后也会自动补一次；网络恢复后当晚还能再补一次；另有周期性看门狗检查，重启 / 覆盖安装后自动恢复
@@ -90,6 +91,7 @@
 | 微博 | 微博官方网页登录；短信验证码、账号密码或扫码 |
 | 天翼云盘 | 用天翼云盘 App 扫码，小翼管家、支付宝也能扫；不走账号密码，新设备用密码登录会被设备锁拦下 |
 | 什么值得买 | 什么值得买官方网页登录；账号密码或手机验证码 |
+| 夸克网盘 | 用夸克 App 扫一次码；登录态过期会自己续，续不动才需要重扫 |
 
 登录带「新设备」标记，会把手机端对应 App 挤下线一次，重新登录手机端即可。
 
@@ -114,7 +116,7 @@
 
 | 现象 | 说明 |
 | --- | --- |
-| 签到成功但奖励没到账 | 先看「设置 → 工具 → 奖励对账」：小黑盒 / B 站 / 天翼云盘 / 什么值得买会自动核对，连续两天没到账会提醒；其余平台没有可读的余额或流水，只能以平台 App 为准 |
+| 签到成功但奖励没到账 | 先看「设置 → 工具 → 奖励对账」：小黑盒 / B 站 / 天翼云盘 / 什么值得买 / 夸克网盘会自动核对，连续两天没到账会提醒；其余平台没有可读的余额或流水，只能以平台 App 为准 |
 | 提示需要人机验证 | 小黑盒：打开小黑盒 App 手动签一次。米游社社区打卡：是风控不是掉登录，到米游社 App 手动完成一次酒馆打卡并过掉弹窗验证即可恢复；重新扫码和反复重试都没用 |
 | 某个平台一直失败 | 先看通知里写的是哪一类问题；「登录」类进对应账号详情重登；「验证」类去平台官方 App 手动签一次 |
 | 某天完全没跑 | 多半是后台被杀，到「设置 → 工具 → 保活向导」按机型检查 |
@@ -150,6 +152,6 @@ Windows 用 `gradlew.bat`，或在 `local.properties` 里写 `sdk.dir=...`。首
 
 本项目以 **MIT License** 发布，完整文本见 [LICENSE](LICENSE)。
 
-小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）；米游社社区打卡的 BBS 接口与 DS 参考 [`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；杉果的签到接口按官网任务中心的公开请求实现；微博的超话列表与签到按网页端公开请求实现；天翼云盘的扫码登录、换会话与续期参考并移植自 [`wes-lin/cloud189-sdk`](https://github.com/wes-lin/cloud189-sdk)（MIT）；什么值得买的 App 签到签名与 `sk` 生成参考并移植自 [`hex-ci/smzdm_script`](https://github.com/hex-ci/smzdm_script)（MIT）。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于 → 开源许可」展示同一份文本。
+小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）；米游社社区打卡的 BBS 接口与 DS 参考 [`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；杉果的签到接口按官网任务中心的公开请求实现；微博的超话列表与签到按网页端公开请求实现；天翼云盘的扫码登录、换会话与续期参考并移植自 [`wes-lin/cloud189-sdk`](https://github.com/wes-lin/cloud189-sdk)（MIT）；什么值得买的 App 签到签名与 `sk` 生成参考并移植自 [`hex-ci/smzdm_script`](https://github.com/hex-ci/smzdm_script)（MIT）；夸克网盘的扫码登录与凭据计算参考并移植自 [`nircikt/magpie-kbot`](https://github.com/nircikt/magpie-kbot)（MIT）。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于 → 开源许可」展示同一份文本。
 
-> 本项目为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买官方均无任何关联或授权。因使用本工具产生的账号风险或数据异常，由使用者自行承担。
+> 本项目为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘官方均无任何关联或授权。因使用本工具产生的账号风险或数据异常，由使用者自行承担。

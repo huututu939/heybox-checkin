@@ -11,6 +11,7 @@ import com.heybox.checkin.core.platform.kuro.KuroSmsResult
 import com.heybox.checkin.core.platform.mihoyo.MihoyoClient
 import com.heybox.checkin.core.platform.mihoyo.MihoyoDevice
 import com.heybox.checkin.core.platform.netease.NeteaseClient
+import com.heybox.checkin.core.platform.quark.QuarkAuth
 import com.heybox.checkin.core.platform.skland.SklandClient
 import com.heybox.checkin.core.platform.skland.SklandDevice
 import com.heybox.checkin.core.platform.smzdm.SmzdmClient
@@ -48,6 +49,8 @@ internal class PlatformAuthenticator(private val context: Context) {
             Platform.MIHOYO -> MihoyoClient(http, mihoyoDeviceId).generateQr()
             // 天翼的二维码内容就是一段链接，和上面几家一样由盒签自己画
             Platform.CLOUD189 -> Cloud189Client(http).generateQr()
+            // 夸克也是：CAS 换一段链接，盒签本地画码
+            Platform.QUARK -> QuarkAuth(http).generateQr()
             else -> error("${platform.label} 不支持扫码登录")
         }
     }
@@ -60,6 +63,7 @@ internal class PlatformAuthenticator(private val context: Context) {
             Platform.SKLAND -> SklandClient(http, sklandDeviceId).pollQr(key)
             Platform.MIHOYO -> MihoyoClient(http, mihoyoDeviceId).pollQr(key)
             Platform.CLOUD189 -> Cloud189Client(http).pollQr(key)
+            Platform.QUARK -> QuarkAuth(http).pollQr(key)
             else -> QrState.Failed("${platform.label} 不支持扫码登录")
         }
     }
@@ -122,6 +126,8 @@ internal class PlatformAuthenticator(private val context: Context) {
         // 天翼只走扫码（见 Cloud189Client），这里给的地址不会被界面用到
         Platform.CLOUD189 -> "https://cloud.189.cn/"
         Platform.HEYBOX -> "https://www.xiaoheihe.cn/"
+        // 夸克只走扫码（见 QuarkAuth），这里给的地址不会被界面用到
+        Platform.QUARK -> "https://pan.quark.cn/"
     }
 
     /** 网页登录会把凭据写在主域或登录域上，两处都要查。 */
@@ -146,6 +152,7 @@ internal class PlatformAuthenticator(private val context: Context) {
         )
         Platform.CLOUD189 -> emptyList()
         Platform.HEYBOX -> emptyList()
+        Platform.QUARK -> emptyList()
     }
 
     /**
@@ -185,6 +192,8 @@ internal class PlatformAuthenticator(private val context: Context) {
                 .firstOrNull()
             Platform.CLOUD189 -> null
             Platform.HEYBOX -> null
+            // 夸克的凭据是扫码换来的票据，不在浏览器 Cookie 里
+            Platform.QUARK -> null
         } ?: return null
 
         val cookies = linkedMapOf<String, String>()
@@ -297,6 +306,8 @@ internal class PlatformAuthenticator(private val context: Context) {
                 }
                 // 天翼的账号信息在扫码成功时已经随会话带全，不需要再查
                 Platform.CLOUD189 -> null
+                // 夸克同理：uid 与昵称在扫码成功时就带回来了
+                Platform.QUARK -> null
             }
         }
 
@@ -317,6 +328,7 @@ internal class PlatformAuthenticator(private val context: Context) {
                     // 天翼的账号名只在换会话的响应里出现，登录时已经写进展示名
                     Platform.CLOUD189 -> null
                     Platform.HEYBOX -> null
+                    Platform.QUARK -> cookies[QuarkAuth.KEY_NICKNAME]?.takeIf { it.isNotBlank() }
                 }
             }.getOrNull()
         }
@@ -335,6 +347,8 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.SMZDM -> cookies["smzdm_id"]?.takeIf {
             it.isNotBlank() && it != "0" && !it.equals("null", ignoreCase = true)
         }
+        // 夸克的 uid 就是网盘账号 id，不是敏感凭据，可以直接当账号标识
+        Platform.QUARK -> cookies[QuarkAuth.KEY_UID]?.takeIf { it.isNotBlank() }
         else -> null
     }
 

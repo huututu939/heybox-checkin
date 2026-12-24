@@ -83,6 +83,8 @@ internal fun rewardTrend(platform: Platform, history: List<RunRecord>): RewardTr
     // 什么值得买：金币是余额，画折线；老记录没有余额就退回每日积分
     Platform.SMZDM -> balanceTrend(history, "金币余额 · 近一年") { it.balance }
         ?: dailyTrend(history, 30, "每日积分") { it.rewards["points_add"] }
+    // 夸克网盘：每天签到领到的空间（MB）
+    Platform.QUARK -> dailyTrend(history, 30, "每日签到空间 MB") { it.rewards["bonus"] }
 }
 
 /** 余额走势：一条线，末点是现在的余额。 */

@@ -455,6 +455,10 @@ private fun platformPreview(
     val summary: String
     when (platform) {
         Platform.HEYBOX -> return emptyList()
+        Platform.QUARK -> {
+            rewards = mapOf("bonus" to 100L, "capacity" to 6_291_456L, "days" to 8L)
+            summary = "夸克网盘签到成功 +100 MB · 连续签到 8 天"
+        }
         Platform.BILIBILI -> {
             rewards = mapOf("exp" to 15L)
             summary = "经验 +15"
@@ -567,7 +571,7 @@ private fun previewInboxMessages(): List<InboxMessage> {
         InboxMessage(
             id = "preview-disclaimer",
             title = "使用声明与免责声明",
-            body = "一、身份\n盒签是非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买官方均无任何关联、合作或授权。名称与图标仅为说明用途，不代表官方认可。\n\n" +
+            body = "一、身份\n盒签是非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘官方均无任何关联、合作或授权。名称与图标仅为说明用途，不代表官方认可。\n\n" +
                 "二、用途限制\n仅供个人学习与自用。请勿用于代签、售卖、批量养号等商业行为，也不要以任何形式对外分发修改版或收取费用。\n\n" +
                 "三、账号风险\n平台可能对自动化行为做风控。签到奖励异常、账号受限或封禁的风险由使用者自行承担；" +
                 "同一设备登录多个账号也可能被平台关联。使用前请自行评估平台协议与当地法规。\n\n" +

@@ -106,6 +106,20 @@ internal class PlatformHttp(
         ),
     )
 
+    /**
+     * 纯文本提交：body 原样发出去，内容类型由调用方给。
+     *
+     * 夸克的 UOP 通道要把一段信封密文当 `text/plain` 发，
+     * 表单与 JSON 都不合适，所以留这个口子。
+     */
+    fun postText(
+        url: String,
+        body: String,
+        headers: Map<String, String> = emptyMap(),
+    ): String = transport.execute(
+        PreparedRequest(url = url, headers = headers, body = body),
+    )
+
     /** 跟登录页一致的移动端请求头。 */
     fun mobileHeaders(referer: String? = null): Map<String, String> = buildMap {
         put("User-Agent", userAgent?.takeIf { it.isNotBlank() } ?: UA_MOBILE)

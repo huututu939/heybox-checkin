@@ -1,0 +1,27 @@
+{
+  "status": 200,
+  "code": 0,
+  "message": "",
+  "timestamp": 1798125902,
+  "data": {
+    "member_type": "SUPER_VIP",
+    "use_capacity": 2377593406654,
+    "total_capacity": 6598691773696,
+    "cap_growth": {
+      "cur_total_cap": 671088640,
+      "cur_total_sign_day": 8
+    },
+    "cap_sign": {
+      "sign_daily": true,
+      "sign_target": 7,
+      "sign_daily_reward": 104857600,
+      "sign_progress": 1
+    },
+    "cap_composition": {
+      "other": 0,
+      "member_own": 6597069766656,
+      "sign_reward": 671088640
+    },
+    "88VIP": false
+  }
+}

@@ -366,6 +366,12 @@ internal fun AccountDetailScreen(
                     SmzdmTaskRows(record = record)
                 }
             }
+            Platform.QUARK -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("今日任务") {
+                    QuarkTaskRows(record = record)
+                }
+            }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -909,6 +915,41 @@ private fun SummaryCard(
                     }
                 }
             }
+            Platform.QUARK -> {
+                val bonus = record?.rewards?.get("bonus")
+                val capacity = record?.rewards?.get("capacity")
+                val days = record?.rewards?.get("days")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (bonus != null) "+$bonus MB" else "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                record?.signed != true -> "今日未签"
+                                days != null -> "连续签到 $days 天"
+                                else -> "今日已签"
+                            },
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                        if (capacity != null) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "总容量 ${formatCloudCapacity(capacity)}",
+                                style = NumberTiny,
+                                color = Ink.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
         }
         // 天翼云盘、什么值得买的余额快照对账：详情页也标一句，不只藏在记录日历里
         if (record?.signUnpaid == true &&
@@ -1380,6 +1421,29 @@ private fun Cloud189TaskRows(record: RunRecord?) {
 /** 什么值得买：每天一次签到，奖励金币/碎银。 */
 @Composable
 private fun SmzdmTaskRows(record: RunRecord?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(24.dp, raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "每日签到",
+            state = when {
+                record == null -> "—"
+                record.signed -> "已完成"
+                !record.error.isNullOrBlank() -> "失败"
+                else -> "待执行"
+            },
+            note = record?.error?.takeIf { !record.signed && it.isNotBlank() },
+            trailing = null,
+        )
+    }
+}
+
+/** 夸克网盘：每天一次签到，奖励网盘空间。 */
+@Composable
+private fun QuarkTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()

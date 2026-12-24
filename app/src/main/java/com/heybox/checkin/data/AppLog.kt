@@ -246,6 +246,8 @@ object AppLog {
         // 天翼云盘：会话密钥、换会话的回调地址（里面是一次性票据）、扫码轮询的票据
         "sessionkey", "accesstoken", "refreshtoken", "redirecturl", "uuid", "encryuuid",
         "lt", "paramid", "reqid",
+        // 夸克网盘：票据与现算出来的凭据
+        "service_ticket", "kps", "sign", "vcode", "uid", "nickname",
     )
 
     private val SECRET_JSON_KEYS = listOf(
@@ -261,6 +263,8 @@ object AppLog {
         "oauth_token", "cred", "cred_token", "cookie_token", "cookie_token_v2",
         "ltoken", "ltoken_v2", "sessdata", "bili_jct", "bduss",
         "music_u", "musickey", "unikey", "device_token", "deviceToken",
+        // 夸克网盘的登录票据
+        "service_ticket",
         // 什么值得买：网页会话与账号 id
         "sess", "smzdm_id", "user_smzdm_id",
         // 天翼云盘：sessionKey 连同 sessionSecret / familySessionKey / familySessionSecret 一起下发；

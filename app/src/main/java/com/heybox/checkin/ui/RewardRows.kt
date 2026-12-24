@@ -73,6 +73,8 @@ internal object RewardRows {
             Platform.CLOUD189 -> if (rows.isEmpty()) note() else detail() + tail()
             // 首行是「签到成功 · 积分 +N · 连签 N 天」，明细重复；明细为空时留着首行
             Platform.SMZDM -> if (rows.isEmpty()) note() else detail() + tail()
+            // 首行是「签到成功 +N MB · 连续签到 N 天」，明细重复；明细为空时留着首行
+            Platform.QUARK -> if (rows.isEmpty()) note() else detail() + tail()
         }
     }
 
@@ -128,6 +130,10 @@ internal object RewardRows {
             Platform.CLOUD189 -> {
                 // `signed` 恒为 1，写出来只是一句「签到 1 次」；有空间奖励才值得单列一行
                 rewards["bonus"]?.let { out += "空间 +$it MB" }
+            }
+            Platform.QUARK -> {
+                rewards["bonus"]?.let { out += "空间 +$it MB" }
+                rewards["days"]?.let { out += "连签 $it 天" }
             }
             Platform.SMZDM -> {
                 rewards["points_add"]?.let { out += "积分 +$it" }

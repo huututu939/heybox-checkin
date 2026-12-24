@@ -22,6 +22,7 @@ enum class Platform(val id: String, val label: String) {
     WEIBO("weibo", "微博"),
     CLOUD189("cloud189", "天翼云盘"),
     SMZDM("smzdm", "什么值得买"),
+    QUARK("quark", "夸克网盘"),
     ;
 
     companion object {

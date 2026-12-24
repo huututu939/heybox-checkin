@@ -138,6 +138,8 @@ internal fun PlatformLoginScreen(
         KuroLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.CLOUD189) {
         Cloud189LoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+    } else if (platform == Platform.QUARK) {
+        QuarkLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
     } else {
         Column(
             modifier = Modifier
@@ -330,6 +332,33 @@ private fun Cloud189LoginScreen(
         Spacer(Modifier.height(10.dp))
         QrLoginPane(
             platform = Platform.CLOUD189,
+            onLoggedIn = onLoggedIn,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 20.dp),
+        )
+    }
+}
+
+/** 夸克网盘：扫一次码就算登录，票据过期时会自动续。 */
+@Composable
+private fun QuarkLoginScreen(
+    onBack: () -> Unit,
+    onLoggedIn: (Map<String, String>, String, String?) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .imePadding(),
+    ) {
+        Spacer(Modifier.height(6.dp))
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            LoginHead(platform = Platform.QUARK, onBack = onBack)
+        }
+        Spacer(Modifier.height(10.dp))
+        QrLoginPane(
+            platform = Platform.QUARK,
             onLoggedIn = onLoggedIn,
             modifier = Modifier
                 .weight(1f)

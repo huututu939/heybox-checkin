@@ -19,6 +19,7 @@ internal enum class RewardLedger(val label: String) {
     BILIBILI_EXP("今日经验流水"),
     CLOUD189_CAPACITY("总容量快照"),
     SMZDM_POINTS("积分余额快照"),
+    QUARK_CAPACITY("总容量快照"),
 }
 
 internal fun Platform.rewardLedger(): RewardLedger? = when (this) {
@@ -26,6 +27,7 @@ internal fun Platform.rewardLedger(): RewardLedger? = when (this) {
     Platform.BILIBILI -> RewardLedger.BILIBILI_EXP
     Platform.CLOUD189 -> RewardLedger.CLOUD189_CAPACITY
     Platform.SMZDM -> RewardLedger.SMZDM_POINTS
+    Platform.QUARK -> RewardLedger.QUARK_CAPACITY
     else -> null
 }
 
@@ -100,6 +102,7 @@ internal fun reconcileRecord(
     val (balanceKey, rewardKey, note) = when (platform) {
         Platform.CLOUD189 -> Triple("capacity", "bonus", "容量未增加")
         Platform.SMZDM -> Triple("points", "points_add", "积分未入账")
+        Platform.QUARK -> Triple("capacity", "bonus", "容量未增加")
         else -> return record
     }
     if (!record.signed) return record

@@ -606,6 +606,22 @@ internal fun PlatformIcon(
                     }
                     drawPath(cloud, tint, style = stroke)
                 }
+                // 夸克：圆环加右下角一条尾巴
+                Platform.QUARK -> {
+                    drawCircle(
+                        color = tint,
+                        radius = w * 0.30f,
+                        center = Offset(w * 0.45f, w * 0.45f),
+                        style = stroke,
+                    )
+                    drawLine(
+                        tint,
+                        Offset(w * 0.64f, w * 0.66f),
+                        Offset(w * 0.90f, w * 0.92f),
+                        stroke.width,
+                        StrokeCap.Round,
+                    )
+                }
                 // 什么值得买：一张价签，扣眼在左上
                 Platform.SMZDM -> {
                     val tag = Path().apply {
@@ -649,6 +665,7 @@ internal fun Platform.tint(): Color = when (this) {
     Platform.WEIBO -> Color(0xFFD46F6F)
     Platform.CLOUD189 -> Color(0xFF5C9FD6)
     Platform.SMZDM -> Color(0xFFC96F5E)
+    Platform.QUARK -> Color(0xFF7A83D6)
 }
 
 /**

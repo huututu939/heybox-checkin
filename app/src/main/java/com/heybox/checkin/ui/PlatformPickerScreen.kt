@@ -110,6 +110,7 @@ internal fun PlatformPickerScreen(
                             Platform.WEIBO -> "网页登录 · 超话签到"
                             Platform.CLOUD189 -> "扫码登录"
                             Platform.SMZDM -> "网页登录 · 每日签到"
+                            Platform.QUARK -> "扫码登录 · 每日签到领空间"
                         },
                         style = NumberTiny,
                         color = Ink.muted,
