@@ -6,11 +6,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import com.heybox.checkin.R
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.TodayProgress
 import com.heybox.checkin.ui.MainActivity
 
 object Notifications {
@@ -55,7 +58,6 @@ object Notifications {
     private const val MISSED_ID = 300
     /** 月报固定一条，避开每日结果通知的编号段。 */
     private const val REPORT_ID = 500
-    private const val RETRY_REQUEST = 42
     private const val LOGIN_REQUEST = 43
     private const val UPDATE_REQUEST = 44
     private const val REPAIR_REQUEST = 45
@@ -146,20 +148,62 @@ object Notifications {
         }
     }
 
-    fun serviceNotification(context: Context, accountLabel: String?, text: String): Notification =
-        NotificationCompat.Builder(context, CHANNEL_ID)
+    fun serviceNotification(
+        context: Context,
+        accountLabel: String?,
+        text: String,
+        progress: TodayProgress? = null,
+    ): Notification {
+        val title = if (accountLabel.isNullOrBlank()) "盒签正在执行" else "盒签正在执行 · $accountLabel"
+        // Android 16 起，进行中的通知可以提到状态栏最上方并画出进度；
+        // 更早的机型没有这些 API，走原来的普通通知，外观与行为都不变。
+        if (Build.VERSION.SDK_INT >= LiveNotification.API && progress != null) {
+            return liveServiceNotification(context, title, text, progress)
+        }
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_checkin)
-            .setContentTitle(if (accountLabel.isNullOrBlank()) "盒签正在执行" else "盒签正在执行 · $accountLabel")
+            .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(openApp(context))
             .build()
+    }
 
-    fun updateService(context: Context, accountLabel: String?, text: String) {
+    /**
+     * Android 16 的实时更新通知：带进度条与一句短文案。
+     *
+     * 这里用平台的 [android.app.Notification.Builder] 而不是 NotificationCompat：
+     * 进度样式是平台类型，兼容库里没有对应的挂载口。
+     */
+    @RequiresApi(LiveNotification.API)
+    private fun liveServiceNotification(
+        context: Context,
+        title: String,
+        text: String,
+        progress: TodayProgress,
+    ): Notification {
+        val builder = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_checkin)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openApp(context))
+        LiveNotification.decorate(builder, progress)
+        LiveNotification.requestPromoted(context, builder)
+        return builder.build()
+    }
+
+    fun updateService(
+        context: Context,
+        accountLabel: String?,
+        text: String,
+        progress: TodayProgress? = null,
+    ) {
         context.getSystemService(NotificationManager::class.java)
-            .notify(SERVICE_ID, serviceNotification(context, accountLabel, text))
+            .notify(SERVICE_ID, serviceNotification(context, accountLabel, text, progress))
     }
 
     /**
@@ -395,7 +439,7 @@ object Notifications {
             .putExtra(Scheduler.EXTRA_SLOT, ref.slot)
         return PendingIntent.getForegroundService(
             context,
-            RETRY_REQUEST + ref.lockCode,
+            RequestCodes.notificationRetry(ref),
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -403,7 +447,7 @@ object Notifications {
 
     private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
         context,
-        0,
+        RequestCodes.OPEN_APP,
         Intent(context, MainActivity::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )

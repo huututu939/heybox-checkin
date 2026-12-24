@@ -192,6 +192,9 @@ internal fun HomeScreen(
     onReloginRequestConsumed: () -> Unit = {},
     repairRequest: AccountRef? = null,
     onRepairRequestConsumed: () -> Unit = {},
+    /** 桌面快捷方式进来时要做的事；run_all / status / record。 */
+    shortcutRequest: String? = null,
+    onShortcutConsumed: () -> Unit = {},
     openStatusRequest: Boolean = false,
     onOpenStatusConsumed: () -> Unit = {},
     onReloginAccount: (AccountRef) -> Unit,
@@ -643,6 +646,36 @@ internal fun HomeScreen(
         showStatus = false
         detailRef = null
         showReport = true
+    }
+
+    // 桌面长按图标弹出的快捷方式：立即执行 / 运行状态 / 签到记录
+    LaunchedEffect(shortcutRequest) {
+        val action = shortcutRequest ?: return@LaunchedEffect
+        onShortcutConsumed()
+        inboxOpen = false
+        showPicker = false
+        showAccounts = false
+        showAbout = false
+        showFaq = false
+        showData = false
+        showTransfer = false
+        showAudit = false
+        showReport = false
+        detailRef = null
+        when (action) {
+            // 运行状态
+            "status" -> showStatus = true
+            // 签到记录：切到记录页签
+            "record" -> {
+                showStatus = false
+                tab = HomeTab.Record
+            }
+            // 立即执行：执行由 MainActivity 触发，这里只把界面切回今天页
+            else -> {
+                showStatus = false
+                tab = HomeTab.Today
+            }
+        }
     }
 
     val inboxUnread = inbox.count { it.id !in inboxReadIds }

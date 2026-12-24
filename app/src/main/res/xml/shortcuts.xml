@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  桌面长按图标的快捷方式。
+  三个入口都用同一个字符串 extra 区分：shortcut=run_all / status / record。
+  用字符串而不是布尔，是为躲开不同 ROM 对 shortcuts.xml 里布尔 extra 的解析差异。
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_run"
+        android:shortcutId="run_all"
+        android:shortcutLongLabel="@string/shortcut_run_label"
+        android:shortcutShortLabel="@string/shortcut_run_label">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.heybox.checkin.ui.MainActivity"
+            android:targetPackage="com.heybox.checkin">
+            <extra
+                android:name="shortcut"
+                android:value="run_all" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_status"
+        android:shortcutId="status"
+        android:shortcutLongLabel="@string/shortcut_status_label"
+        android:shortcutShortLabel="@string/shortcut_status_label">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.heybox.checkin.ui.MainActivity"
+            android:targetPackage="com.heybox.checkin">
+            <extra
+                android:name="shortcut"
+                android:value="status" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_record"
+        android:shortcutId="record"
+        android:shortcutLongLabel="@string/shortcut_record_label"
+        android:shortcutShortLabel="@string/shortcut_record_label">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.heybox.checkin.ui.MainActivity"
+            android:targetPackage="com.heybox.checkin">
+            <extra
+                android:name="shortcut"
+                android:value="record" />
+        </intent>
+    </shortcut>
+</shortcuts>

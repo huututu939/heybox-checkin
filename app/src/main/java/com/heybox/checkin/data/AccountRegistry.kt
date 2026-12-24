@@ -100,6 +100,34 @@ object AccountRegistry {
         SessionStore(context).setAccountOrder(refs.map { it.id })
     }
 
+    /**
+     * 今天的执行状态：桌面小组件、磁贴、执行中通知都从这里取。
+     *
+     * 以前每处各判一遍「今天签没签」，抄着抄着就飘了；现在只有这一份口径。
+     */
+    internal fun todayTargets(
+        context: Context,
+        now: Long = System.currentTimeMillis(),
+    ): List<AccountTarget> = targets(all(context)) { ref -> todayRecord(context, ref, now) }
+
+    /** 今天还没签成的账号：首页「执行 N」、磁贴与「立即执行」快捷方式都用它。 */
+    internal fun pendingRefs(
+        context: Context,
+        now: Long = System.currentTimeMillis(),
+    ): List<AccountRef> = pendingTargets(todayTargets(context, now)).map { it.ref }
+
+    /** 今天还能跑的账号（含已完成的）：首页「一键执行」用它。 */
+    internal fun runnableRefs(
+        context: Context,
+        now: Long = System.currentTimeMillis(),
+    ): List<AccountRef> = runnableTargets(todayTargets(context, now)).map { it.ref }
+
+    /** 当天进度：已完成几个、总共几个。 */
+    internal fun todayProgress(
+        context: Context,
+        now: Long = System.currentTimeMillis(),
+    ): TodayProgress = progressOf(todayTargets(context, now))
+
     /** 账号的稳定身份：小黑盒是 heyboxId，新平台是登录时记下的 accountId。 */
     fun identity(context: Context, ref: AccountRef): String? = when (ref.platform) {
         Platform.HEYBOX ->

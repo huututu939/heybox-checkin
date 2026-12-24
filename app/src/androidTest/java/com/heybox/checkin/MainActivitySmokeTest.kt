@@ -154,4 +154,21 @@ class MainActivitySmokeTest {
             compose.onAllNodesWithText("粘贴 Cookie").fetchSemanticsNodes().isNotEmpty()
         }
     }
+
+    @Test
+    fun 快捷方式能打开运行状态页() {
+        launch("preview_home" to true, "shortcut" to "status")
+
+        compose.onNodeWithText("运行状态").assertExists()
+    }
+
+    @Test
+    fun 快捷方式能切到签到记录页() {
+        launch("preview_home" to true, "shortcut" to "record")
+
+        compose.mainClock.advanceTimeBy(500L)
+        compose.waitForIdle()
+        // 记录页的标题是「记录」，说明确实切过去了
+        compose.onNodeWithText("记录").assertExists()
+    }
 }

@@ -3,4 +3,7 @@
     <string name="app_name">盒签</string>
     <string name="widget_4x1_desc">一行看今天签没签、下次几点跑</string>
     <string name="widget_2x2_desc">今日到账、下次时间，一键补签</string>
+    <string name="shortcut_run_label">立即执行</string>
+    <string name="shortcut_status_label">运行状态</string>
+    <string name="shortcut_record_label">签到记录</string>
 </resources>

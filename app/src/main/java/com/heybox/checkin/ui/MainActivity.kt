@@ -61,6 +61,7 @@ import com.heybox.checkin.widget.Widget2x2Provider
 import com.heybox.checkin.widget.Widget4x1Provider
 import com.heybox.checkin.widget.Widgets
 import com.heybox.checkin.work.CheckInService
+import com.heybox.checkin.work.CheckInTileService
 import com.heybox.checkin.work.Scheduler
 
 class MainActivity : ComponentActivity() {
@@ -218,6 +219,9 @@ class MainActivity : ComponentActivity() {
 
         /** 月报通知点进来：直接打开月报页。 */
         const val EXTRA_OPEN_REPORT = "open_report"
+
+        /** 桌面长按图标的快捷方式：run_all / status / record。 */
+        const val EXTRA_SHORTCUT = "shortcut"
 
         /**
          * 从 App 内点开外部链接时置位一次：浏览器启动同样会触发 onUserLeaveHint，
@@ -698,6 +702,21 @@ private fun App(
             (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_OPEN_REPORT)
         }
     }
+    // 桌面快捷方式：长按图标弹出的三个入口
+    val shortcut = remember(resumeTick) {
+        (context as? ComponentActivity)?.intent?.getStringExtra(MainActivity.EXTRA_SHORTCUT)
+    }
+    var shortcutRequest by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(shortcut, resumeTick) {
+        if (!shortcut.isNullOrBlank()) {
+            // 立即执行：App 已经在前台，起前台服务是安全的
+            if (shortcut == "run_all") {
+                runCatching { CheckInService.startAll(context) }
+            }
+            shortcutRequest = shortcut
+            (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_SHORTCUT)
+        }
+    }
     // 设计走查用：debug 包可通过 `am start --ez preview_login true` 直接看登录页，不写任何会话。
     val previewLogin = remember {
         val activity = context as? ComponentActivity
@@ -1005,6 +1024,7 @@ private fun App(
                     onAccountsChanged = {
                         accounts = AccountRegistry.all(context)
                         Widgets.refresh(context)
+                        CheckInTileService.requestRefresh(context)
                     },
                     onAddPlatform = { platform ->
                         // 加新账号：小黑盒也要挑一个空槽位，默认 0 会覆盖已有账号的凭据
@@ -1028,6 +1048,7 @@ private fun App(
                         }
                         accounts = AccountRegistry.all(context)
                         Widgets.refresh(context)
+                        CheckInTileService.requestRefresh(context)
                     },
                     reloginRequest = reloginRequest,
                     onReloginRequestConsumed = { reloginRequest = null },
@@ -1035,6 +1056,8 @@ private fun App(
                     onRepairRequestConsumed = { repairRequestState = null },
                     openStatusRequest = openStatusRequestState,
                     onOpenStatusConsumed = { openStatusRequestState = false },
+                    shortcutRequest = shortcutRequest,
+                    onShortcutConsumed = { shortcutRequest = null },
                     onReloginAccount = { ref ->
                         // 只清这个账号的凭据，保留定时、备注与其它账号；然后直接进登录页。
                         // 平台账号的重登在 HomeScreen 内部处理，这里只接小黑盒。
@@ -1063,6 +1086,7 @@ private fun App(
                         }
                         accounts = AccountRegistry.all(context)
                         Widgets.refresh(context)
+                        CheckInTileService.requestRefresh(context)
                     },
                 )
             }

@@ -72,6 +72,7 @@ internal fun SettingsTab(
     var pushOpen by remember { mutableStateOf(false) }
     // 弹窗里改了任一渠道后 +1：设置页那行的「已开启 N 个」要跟着重算
     var pushRevision by remember { mutableStateOf(0) }
+    var tileGuideOpen by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -186,6 +187,13 @@ internal fun SettingsTab(
             ChevronRow("运行状态", RowGlyph.Info, note = "下一次、今天和近 7 天", onClick = onStatus)
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("运行自检", RowGlyph.Check, onClick = { selfCheckOpen = true })
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow(
+                text = "快捷设置磁贴",
+                glyph = RowGlyph.Check,
+                note = "下拉通知栏两次 → 编辑 → 盒签",
+                onClick = { tileGuideOpen = true },
+            )
         }
 
         GroupLabel("通知")
@@ -274,5 +282,31 @@ internal fun SettingsTab(
             onClose = { pushOpen = false },
             onChanged = { pushRevision++ },
         )
+    }
+
+    if (tileGuideOpen) {
+        GlassDialog(onDismissRequest = { tileGuideOpen = false }) {
+            DialogTitle("把盒签放进快捷设置")
+            Spacer(Modifier.height(10.dp))
+            DialogBody("加好之后，下拉通知栏就能直接看到今天的签到进度，点一下就签。")
+            Spacer(Modifier.height(12.dp))
+            Text("1  下拉通知栏两次，展开完整快捷设置", style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Spacer(Modifier.height(6.dp))
+            Text("2  点右下角编辑按钮", style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Spacer(Modifier.height(6.dp))
+            Text("3  把「盒签」拖到第一屏", style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Spacer(Modifier.height(14.dp))
+            Text(
+                "部分机型需要在系统里允许「盒签」后台活动，否则磁贴点不动。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.muted,
+                fontSize = 11.5.sp,
+            )
+            DialogActions(
+                primary = "知道了",
+                onPrimary = { tileGuideOpen = false },
+                secondary = null,
+            )
+        }
     }
 }

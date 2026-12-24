@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import com.heybox.checkin.core.BudgetTransport
@@ -31,6 +32,7 @@ import com.heybox.checkin.data.PushEntry
 import com.heybox.checkin.data.PushMessage
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.data.TodayProgress
 import com.heybox.checkin.data.classifyFailure
 import com.heybox.checkin.data.canAutoRetry
 import com.heybox.checkin.data.dayKey
@@ -107,6 +109,46 @@ class CheckInService : Service() {
             job = scope.launch {
                 try {
                     MissedRun.checkAndNotify(this@CheckInService, day)
+                } finally {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+            return START_NOT_STICKY
+        }
+        // 从磁贴或「立即执行」快捷方式来的：把今天还没签的账号依次跑完。
+        // 走的是同一套排队与执行逻辑，和 App 里的「执行 N」一致。
+        if (intent?.action == ACTION_RUN_ALL) {
+            val pending = AccountRegistry.pendingRefs(this)
+            if (pending.isEmpty()) {
+                // 今天都签完了：没什么可跑的，直接收掉
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            val busy = job?.isActive == true
+            startForeground(
+                SERVICE_ID,
+                Notifications.serviceNotification(this, null, RunState.stage.value.ifEmpty { "准备执行…" }),
+            )
+            if (busy) {
+                // 已经有任务在跑：全部排进队列，它跑完时 drainQueue 会把它们接上
+                pending.forEach { RunLock.enqueue(it, force = true) }
+                return START_NOT_STICKY
+            }
+            val first = pending.first()
+            // 剩下的先排队：第一个跑完后由 drainQueue 接上，不用另写一遍串行循环
+            pending.drop(1).forEach { RunLock.enqueue(it, force = true) }
+            job = scope.launch {
+                try {
+                    val acquired = RunLock.acquire(first)
+                    if (acquired == null) {
+                        // 锁被别的任务占着：这次也排队，等它跑完
+                        RunLock.enqueue(first, force = true)
+                    } else {
+                        runDaily(first, force = true, System.currentTimeMillis(), acquired)
+                        drainQueue()
+                    }
                 } finally {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
@@ -704,6 +746,17 @@ class CheckInService : Service() {
         // 12-14 的日志里就是这么丢掉了一次推送，还留下一条「执行被取消」。
         // 真正停服务统一放在队列跑完之后的 finally 里。
         Widgets.refresh(this)
+        // 磁贴画在系统面板里，App 不在前台它不会自己变；执行完一个账号就让它重画一次
+        CheckInTileService.requestRefresh(this)
+        // 通知里带上当天进度：一个账号结束时重算一次，够准也不至于每个阶段都去翻记录
+        currentProgress()?.takeIf { it.total > 0 }?.let { progress ->
+            Notifications.updateService(
+                this,
+                null,
+                "今天已完成 ${progress.done}/${progress.total}",
+                progress,
+            )
+        }
         AccountRegistry.setLastStage(this, ref, if (success) "完成" else "失败")
         if (ref.platform != Platform.HEYBOX) {
             AccountRegistry.setLastResult(this, ref, if (success) "完成" else "失败")
@@ -748,6 +801,16 @@ class CheckInService : Service() {
         // 该冲刷就冲刷，该继续等就重挂闸门，别让攒着的结果留到明天
         if (store.takeDigestFlush()) recheckDigest()
     }
+
+    /**
+     * 当天进度：已完成几个、总共几个。
+     *
+     * 算进度要读各账号的当天记录，放在后台做；
+     * 读不到就返回 null（通知退回普通样式，不要显示假数字）。
+     */
+    private fun currentProgress(): TodayProgress? = runCatching {
+        AccountRegistry.todayProgress(this)
+    }.getOrNull()
 
     /** 当天重试预算；小黑盒用自己那份，新平台借同一套逻辑。 */
     private fun takeRetry(ref: AccountRef): Boolean {
@@ -965,6 +1028,9 @@ class CheckInService : Service() {
 
     companion object {
         const val ACTION_RETRY = "com.heybox.checkin.RETRY"
+
+        /** 从磁贴或「立即执行」快捷方式来的：把今天还没签的账号依次跑完。 */
+        const val ACTION_RUN_ALL = "com.heybox.checkin.RUN_ALL"
         const val EXTRA_FORCE = "force"
         private const val SERVICE_ID = 10
         private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60_000L
@@ -988,6 +1054,13 @@ class CheckInService : Service() {
                 .putExtra(Scheduler.EXTRA_SLOT, ref.slot)
             if (force) intent.putExtra(EXTRA_FORCE, true)
             context.startForegroundService(intent)
+        }
+
+        /** 从磁贴或「立即执行」快捷方式发起：把今天还没签的账号依次跑完。 */
+        fun startAll(context: Context) {
+            context.startForegroundService(
+                Intent(context, CheckInService::class.java).setAction(ACTION_RUN_ALL),
+            )
         }
 
         /** 跑当前选中的账号；界面上的「立即执行一次」走这里。 */

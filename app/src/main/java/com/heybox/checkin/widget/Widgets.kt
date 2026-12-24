@@ -13,6 +13,7 @@ import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.ui.MainActivity
 import com.heybox.checkin.work.CheckInService
+import com.heybox.checkin.work.RequestCodes
 import com.heybox.checkin.work.Scheduler
 
 /**
@@ -106,7 +107,7 @@ object Widgets {
             .setAction(CheckInService.ACTION_RETRY)
             .putExtra(CheckInService.EXTRA_FORCE, true)
             .putExtra(Scheduler.EXTRA_ACCOUNT, ref.id)
-        return PendingIntent.getForegroundService(context, 2 + ref.lockCode, intent, flags())
+        return PendingIntent.getForegroundService(context, RequestCodes.widgetRun(ref), intent, flags())
     }
 
     private fun flags(): Int = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

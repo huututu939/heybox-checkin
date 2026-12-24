@@ -48,11 +48,28 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 桌面长按图标的三个快捷方式：立即执行 / 运行状态 / 签到记录。
+                 这条 meta-data 必须挂在 activity 上：挂在 application 下系统读不到，
+                 长按图标会只弹出「应用信息」。 -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
         <service
             android:name=".work.CheckInService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <!-- 快捷设置磁贴：下拉通知栏里直接看到今天的进度，点一下就签 -->
+        <service
+            android:name=".work.CheckInTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_checkin"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <service
             android:name=".work.WatchdogJobService"
             android:exported="false"
