@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -859,8 +860,6 @@ internal fun HomeScreen(
         if (showAudit) add(HomePage.RewardAudit)
         if (showReport) add(HomePage.MonthlyReport)
     }
-    val page: HomePage = pageStack.firstOrNull() ?: HomePage.Main
-    val parentPage: HomePage = pageStack.getOrNull(1) ?: HomePage.Main
     // 跟各页自己的 onBack 做同一件事：把这一页的开关关掉
     val dismissPage: (HomePage) -> Unit = { p ->
         when (p) {
@@ -1335,8 +1334,8 @@ internal fun HomeScreen(
         }
     }
     HomePageHost(
-        page = page,
-        parent = { parentPage },
+        // 栈顶在前，主页永远在最后：下层页面留在组合里，返回时状态还在
+        stack = pageStack + HomePage.Main,
         onDismiss = { p -> dismissPage(p) },
         modifier = Modifier.fillMaxSize(),
     ) { p -> renderPage(p) }
@@ -1402,11 +1401,14 @@ internal fun HomeScreen(
  * 程序化推入 / 返回走 Page 弹簧：新页从右滑入、下层视差后退；退回时当前页跟着手指方向滑走。
  * 二级页还能从屏幕左边缘按住往右拖：页面跟手、松手按速度或拖过三分之一决定完成还是弹回。
  * 用自己的一条进度驱动，不走 AnimatedContent——那样没法把手势接进同一条曲线。
+ *
+ * **下层页面一直留在组合里**（只是被盖住）：返回时它的滚动位置、进场进度都还在，
+ * 不会再出现「进二级页再回来，整页动画重播一遍」。
  */
 @Composable
 private fun HomePageHost(
-    page: HomePage,
-    parent: () -> HomePage,
+    /** 页面栈，栈顶在前，最底下永远是主页。 */
+    stack: List<HomePage>,
     onDismiss: (HomePage) -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable (HomePage) -> Unit,
@@ -1416,31 +1418,32 @@ private fun HomePageHost(
         LocalConfiguration.current.screenWidthDp.dp.toPx()
     }.coerceAtLeast(1f)
     val scope = rememberCoroutineScope()
+    val top = stack.first()
     var from by remember { mutableStateOf<HomePage?>(null) }
-    var to by remember { mutableStateOf(page) }
+    var to by remember { mutableStateOf(top) }
     var direction by remember { mutableIntStateOf(0) }
     val progress = remember { Animatable(1f) }
     var dragActive by remember { mutableStateOf(false) }
     val dragProgress = remember { mutableFloatStateOf(0f) }
-    val currentParent by rememberUpdatedState(parent)
+    val currentStack by rememberUpdatedState(stack)
     val currentDismiss by rememberUpdatedState(onDismiss)
     val dialogOpen = LocalDialogOverlay.current?.hasDialogs == true
 
     // 程序化跳转：旧页滑出 / 新页滑入
-    LaunchedEffect(page) {
-        if (page == to) return@LaunchedEffect
+    LaunchedEffect(top) {
+        if (top == to) return@LaunchedEffect
         dragActive = false
         dragProgress.floatValue = 0f
         if (scale <= 0f) {
             from = null
-            to = page
+            to = top
             progress.snapTo(1f)
             return@LaunchedEffect
         }
         val old = to
         from = old
-        to = page
-        direction = if (page.order() > old.order()) 1 else -1
+        to = top
+        direction = if (top.order() > old.order()) 1 else -1
         progress.snapTo(0f)
         progress.animateTo(1f, MotionToken.Page.spec(scale))
         from = null
@@ -1476,7 +1479,8 @@ private fun HomePageHost(
                         dyTotal += dy
                         if (!isDragging && abs(total) > slop && abs(total) > abs(dyTotal)) {
                             val start = to
-                            val par = currentParent()
+                            // 底下那一页：栈里紧挨着当前页的那层
+                            val par = currentStack.getOrNull(1) ?: return@awaitEachGesture
                             if (start == HomePage.Main || par == start) return@awaitEachGesture
                             isDragging = true
                             from = start
@@ -1511,8 +1515,9 @@ private fun HomePageHost(
                             initialVelocity = velocity,
                         )
                         if (complete) {
-                            from = null
+                            // 先把栈弹掉、再结束转场：两件事在同一帧生效，中间不会闪一下
                             if (start != null) currentDismiss(start)
+                            from = null
                         } else {
                             to = start ?: to
                             from = null
@@ -1522,50 +1527,84 @@ private fun HomePageHost(
                 }
             },
     ) {
-        val f = from
-        if (f != null) {
-            if (direction < 0) {
-                // 退回：下面是父页（从 -30% 揭出来），上面是当前页往右滑走
-                PageLayer(to, Modifier.graphicsLayer {
-                    val p = if (dragActive) dragProgress.floatValue else progress.value
-                    translationX = -0.3f * size.width * (1f - p.coerceIn(0f, 1.1f))
-                }, content)
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        // 透明度层必须包住黑色背景：写在 background 之后就管不到它了
-                        .graphicsLayer {
-                            val p = if (dragActive) dragProgress.floatValue else progress.value
-                            alpha = (0.14f * (1f - p)).coerceIn(0f, 0.14f)
-                        }
-                        .background(Color.Black),
-                )
-                PageLayer(f, Modifier.graphicsLayer {
-                    val p = if (dragActive) dragProgress.floatValue else progress.value
-                    translationX = size.width * p
-                }, content)
-            } else {
-                // 推进：旧页往左退 30%，新页从右滑进来
-                PageLayer(f, Modifier.graphicsLayer {
-                    val p = progress.value
-                    translationX = -0.3f * size.width * p.coerceIn(0f, 1.1f)
-                }, content)
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = (0.14f * progress.value).coerceIn(0f, 0.14f)
-                        }
-                        .background(Color.Black),
-                )
-                PageLayer(to, Modifier.graphicsLayer {
-                    translationX = size.width * (1f - progress.value)
-                }, content)
+        // 这一帧要画哪几层（从底到上）：
+        //  - 底下那些页一直留在组合里，只是被盖住：返回时状态还在
+        //  - 转场时多一层：正在退场的那页
+        val toIndex = stack.indexOf(to)
+        val retained = if (toIndex >= 0) stack.drop(toIndex + 1) else stack
+        val moving: HomePage? = when {
+            from == null -> null
+            // 推进：新页从右滑入；退回：当前页往右滑走
+            direction > 0 -> to
+            else -> from
+        }
+        // 紧挨着移动页的那层：推进时是旧页（做视差后退），退回时是被揭开的目标页
+        val staticPage: HomePage? = when {
+            moving == null -> null
+            moving == to -> retained.firstOrNull()
+            else -> to
+        }
+        val under = retained.filter { it != staticPage }
+
+        // 所有页面都走同一个调用点：调用点一变，Compose 会把这一层的组合整个重建，
+        // 页签里的进场进度和滚动位置就全丢了（返回时整页动画重播一遍就是这么来的）。
+        val layers = buildList {
+            under.reversed().forEach { add(Layer(it, LayerRole.Under)) }
+            staticPage?.let { add(Layer(it, LayerRole.Static)) }
+            add(Layer(moving ?: to, LayerRole.Top))
+        }
+        val anim = LayerAnim(
+            active = from != null,
+            direction = direction,
+            dragActive = dragActive,
+            dragProgress = dragProgress,
+            progress = progress,
+        )
+        layers.forEach { layer ->
+            key(layer.page.identity()) {
+                PageLayer(layer.page, layer.role, anim, content)
             }
-        } else {
-            PageLayer(to, Modifier.fillMaxSize(), content)
         }
     }
+}
+
+/** 一层页面：它在转场里扮演什么角色。 */
+private enum class LayerRole {
+    /** 压在最底下：被盖住，但一直留在组合里（返回时状态还在）。 */
+    Under,
+
+    /** 下面那页：退回时从 -30% 揭出来，推进时往后退 30%。 */
+    Static,
+
+    /** 最上面那页：推进时从右边滑进来，退回时往右边滑走。 */
+    Top,
+}
+
+/** 一层页面：页面 + 角色。 */
+private data class Layer(val page: HomePage, val role: LayerRole)
+
+/** 转场现场：给每一层算位置用。 */
+private class LayerAnim(
+    /** 有没有在转场（不在转场就都不动）。 */
+    val active: Boolean,
+    /** 1 = 推进（往里进），-1 = 退回（往外退）。 */
+    val direction: Int,
+    /** 手指正按着往回拖。 */
+    val dragActive: Boolean,
+    /** 拖拽进度（0 → 1）。 */
+    val dragProgress: androidx.compose.runtime.MutableFloatState,
+    /** 转场进度（0 → 1）。 */
+    val progress: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
+) {
+    /** 当前该走到哪：拖拽跟手时用手指的位置，否则用转场进度。 */
+    fun current(): Float = if (dragActive) dragProgress.floatValue else progress.value
+}
+
+/** 页面的稳定身份：转场时做 key，保证同一页的组合不会被拆掉重建。 */
+private fun HomePage.identity(): String = when (this) {
+    is HomePage.Detail -> "Detail:${entry.ref.id}"
+    is HomePage.Login -> "Login:${platform.name}"
+    else -> this::class.simpleName ?: "Page"
 }
 
 /**
@@ -1589,11 +1628,59 @@ private fun rubberProgress(raw: Float): Float {
 @Composable
 private fun PageLayer(
     page: HomePage,
-    modifier: Modifier,
+    role: LayerRole,
+    anim: LayerAnim,
     content: @Composable (HomePage) -> Unit,
 ) {
     val bg = Ink.canvas
-    Box(modifier.fillMaxSize().background(bg)) { content(page) }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                // 最上面那页整层滑动（含底色），推进时它从右边盖进来
+                if (role == LayerRole.Top && anim.active) {
+                    val p = anim.current()
+                    translationX = if (anim.direction > 0) {
+                        size.width * (1f - p)
+                    } else {
+                        size.width * p
+                    }
+                }
+            }
+            .background(bg),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    // 下面那页只退 30%（视差），底色不跟着动
+                    if (role == LayerRole.Static && anim.active) {
+                        val p = anim.current()
+                        translationX = if (anim.direction > 0) {
+                            -0.3f * size.width * p.coerceIn(0f, 1.1f)
+                        } else {
+                            -0.3f * size.width * (1f - p.coerceIn(0f, 1.1f))
+                        }
+                    }
+                },
+        ) {
+            content(page)
+        }
+        // 遮罩：盖住下面那页，不跟着它动
+        if (role == LayerRole.Static && anim.active) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    // 透明度层必须包住黑色背景：写在 background 之后就管不到它了
+                    .graphicsLayer {
+                        val p = anim.current()
+                        val dim = if (anim.direction > 0) 0.14f * p else 0.14f * (1f - p)
+                        alpha = dim.coerceIn(0f, 0.14f)
+                    }
+                    .background(Color.Black),
+            )
+        }
+    }
 }
 
 /**
