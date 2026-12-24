@@ -374,22 +374,29 @@ object LoginApi {
         throw IllegalArgumentException("手机号格式不正确，海外号码请包含 + 和国家区号")
     }
 
+    /**
+     * 发短信验证码。
+     *
+     * **必须看 status**：小黑盒风控时会回 `show_captcha`（短信根本没发出去），
+     * 不校验就会把「没发出去」当成「已发送」——用户一直等验证码，还以为是手机号/网络的问题。
+     */
     fun sendCode(
         client: HeyboxClient,
         phone: String,
         captchaTicket: String = "",
         captchaRandstr: String = "",
-    ): String {
+    ) {
         val extra = if (captchaTicket.isEmpty()) emptyMap() else mapOf(
             "captcha_type" to "confirm",
             "ticket" to captchaTicket,
             "randstr" to captchaRandstr,
         )
-        return client.native(
+        val raw = client.native(
             "/account/get_login_code/",
             extra,
             mapOf("phone_num" to HeyboxCrypto.encryptPhone(normalizePhone(phone))),
         )
+        client.unwrap("/account/get_login_code/", raw)
     }
 
     fun verifyCode(

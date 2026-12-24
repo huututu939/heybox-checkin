@@ -4,6 +4,7 @@ import android.content.Context
 import com.heybox.checkin.core.HeyboxClient
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.core.LoggingTransport
+import com.heybox.checkin.core.HeyboxApiException
 import com.heybox.checkin.core.LoginApi
 import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.device.DeviceTokenProvider
@@ -12,8 +13,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
+ * 发码被拒时给用户看的说法。
+ *
+ * 抽成纯函数是为了能单测：登录页的提示文案是这个功能唯一的「成功标准」，
+ * 写错了用户只会看到一句莫名其妙的话。
+ */
+internal fun sendCodeHint(error: HeyboxApiException): String = when {
+    error.captchaRequired -> "小黑盒要求先做人机验证，这次短信没发出来。" +
+        "先用官方小黑盒 App 登录一次这个手机号，再回来点获取验证码；或过几分钟再试。"
+
+    error.rateLimited -> "发码太频繁，请过一分钟再试"
+    else -> error.message ?: "接口未成功"
+}
+
+/**
  * 短信验证码登录。备用机不插卡，所以流程是：这台机发码 → 主手机收码 → 回来填。
- * 全程只需要验证码，不处理人机验证；真被要求了就把上游那句提示直接抛给界面。
+ * 全程只需要验证码，不处理人机验证；上游要人机验证时，换成用户能照做的提示再抛给界面。
  */
 class LoginFlow(private val context: Context, private val store: SessionStore) {
 
@@ -52,7 +67,14 @@ class LoginFlow(private val context: Context, private val store: SessionStore) {
             deviceId = official?.deviceId ?: java.util.UUID.randomUUID().toString(),
             widthDp = SessionStore.screenWidthDp(context),
         )
-        LoginApi.sendCode(HeyboxClient(config, LoggingTransport(context)), phone)
+        try {
+            LoginApi.sendCode(HeyboxClient(config, LoggingTransport(context)), phone)
+        } catch (e: HeyboxApiException) {
+            // 上游说「要人机验证」时短信其实没发出去；给一句用户能照做的提示，
+            // 别只把「接口未成功」丢过去让人猜。
+            AppLog.warn(context, "login", "发码被拒 status=${e.status} 上游=${e.upstreamMessage}")
+            throw IllegalStateException(sendCodeHint(e))
+        }
         pending = config
         pendingPhone = phone
         AppLog.info(context, "login", "验证码已发送 尾号=${phone.takeLast(4)}")

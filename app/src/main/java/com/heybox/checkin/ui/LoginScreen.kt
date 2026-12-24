@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +62,9 @@ import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.ui.theme.Ink
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+/** 小黑盒官网：官方 App 下载从这儿进（设备指纹 SDK 也走同一个首页）。 */
+private const val HEYBOX_OFFICIAL_URL = "https://www.xiaoheihe.cn/"
 
 /**
  * 登录页：先说明「这台机器只发码、你回主手机取码」，再按 01 / 02 两步走。
@@ -92,6 +96,15 @@ fun LoginScreen(
     var message by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var codeSent by rememberSaveable { mutableStateOf(previewCode) }
+    // 重发冷却：发过一次码就 60 秒内不许再点，失败也给 15 秒——
+    // 连着点只会把上游风控越点越紧，用户反而更拿不到验证码。
+    var cooldown by remember { mutableIntStateOf(0) }
+    LaunchedEffect(cooldown > 0) {
+        while (cooldown > 0) {
+            delay(1_000L)
+            cooldown -= 1
+        }
+    }
     val scroll = rememberScrollState()
     val codeRequester = remember { BringIntoViewRequester() }
     var codeFocused by remember { mutableStateOf(false) }
@@ -182,8 +195,8 @@ fun LoginScreen(
         )
         Spacer(Modifier.height(14.dp))
         AccentButton(
-            text = "获取验证码",
-            enabled = !busy && phone.length >= 6,
+            text = if (cooldown > 0) "重新获取（${cooldown}s）" else "获取验证码",
+            enabled = !busy && phone.length >= 6 && cooldown == 0,
             onClick = {
                 busy = true
                 message = "正在获取设备令牌并请求短信…"
@@ -192,8 +205,13 @@ fun LoginScreen(
                         .onSuccess {
                             message = it
                             codeSent = true
+                            cooldown = 60
                         }
-                        .onFailure { message = "发送失败：${describe(it)}" }
+                        .onFailure {
+                            message = "发送失败：${describe(it)}"
+                            // 失败也缓一下：连着点只会把上游风控点得更紧
+                            cooldown = 15
+                        }
                     busy = false
                 }
             },
@@ -246,6 +264,20 @@ fun LoginScreen(
             ) {
                 Text(
                     "大概率是包太旧了，去下载页看看 →",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.accent,
+                )
+            }
+        }
+        // 小黑盒要人机验证时，盒签自己过不了这一关；给一条能走到官方 App 的路。
+        if (message.contains("人机验证")) {
+            Spacer(Modifier.height(6.dp))
+            TextButton(
+                onClick = { openUrl(context, HEYBOX_OFFICIAL_URL) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            ) {
+                Text(
+                    "装官方小黑盒 App 登录一次，再回来取码 →",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.accent,
                 )
