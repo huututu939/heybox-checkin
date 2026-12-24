@@ -1,12 +1,16 @@
 package com.heybox.checkin.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -30,14 +34,10 @@ internal fun FilterChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tag: String? = null,
+    /** 前面的图形：记录页的账号胶囊用它标平台，不然同名账号分不出来。 */
+    leading: (@Composable () -> Unit)? = null,
 ) {
-    Text(
-        label,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (selected) Ink.ink else Ink.muted,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
-        maxLines = 1,
+    Row(
         modifier = modifier
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clip(RoundedCornerShape(99.dp))
@@ -45,5 +45,19 @@ internal fun FilterChip(
             // 用 selectable 而不是 clickable：屏幕阅读器要能念出「已选中」
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
             .padding(horizontal = 14.dp, vertical = 7.dp),
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leading != null) {
+            leading()
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) Ink.ink else Ink.muted,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
 }

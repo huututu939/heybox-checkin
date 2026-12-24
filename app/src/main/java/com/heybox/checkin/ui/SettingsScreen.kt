@@ -34,8 +34,10 @@ import androidx.compose.runtime.remember
 
 
 /**
- * 设置页：自动、值守、通知、显示、账号、数据、帮助七组。
- * 常用开关留在首页；导出导入、账号管理、常见问题收进各自二级页。
+ * 设置页：自动、通知、显示、工具、更多五组。
+ *
+ * 分组是按「多久用一次」排的，不是按功能模块：每天要看的开关在前，
+ * 排查问题的工具在「工具」，低频的四个入口收成一张 2×2 网格。
  * 行组件与对话框在 [SettingsWidgets.kt]，这里只负责组织和业务文案。
  */
 @Composable
@@ -166,36 +168,6 @@ internal fun SettingsTab(
             }
         }
 
-        GroupLabel("值守")
-        Card {
-            val keepAlive = keepAliveSnapshot(context, store)
-            ChevronRow(
-                text = "保活向导",
-                glyph = RowGlyph.Check,
-                note = "通知、电池、自启动，按机型检查",
-                status = if (keepAlive.pendingCount == 0) "已就绪" else "还差 ${keepAlive.pendingCount} 项",
-                onClick = onKeepAlive,
-            )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow(
-                text = "奖励对账",
-                glyph = RowGlyph.Check,
-                note = "签到奖励有没有到账",
-                onClick = onRewardAudit,
-            )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("运行状态", RowGlyph.Info, note = "下一次、今天和近 7 天", onClick = onStatus)
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("运行自检", RowGlyph.Check, onClick = { selfCheckOpen = true })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow(
-                text = "快捷设置磁贴",
-                glyph = RowGlyph.Check,
-                note = "下拉通知栏两次 → 编辑 → 盒签",
-                onClick = { tileGuideOpen = true },
-            )
-        }
-
         GroupLabel("通知")
         Card {
             ToggleRow(
@@ -215,7 +187,6 @@ internal fun SettingsTab(
             val enabledPush = remember(pushRevision) { store.enabledPushCount() }
             ChevronRow(
                 text = "推送渠道",
-                note = "推到群机器人",
                 status = if (enabledPush > 0) "已开启 $enabledPush 个" else "未开启",
                 onClick = { pushOpen = true },
             )
@@ -240,31 +211,45 @@ internal fun SettingsTab(
             ToggleRow(title = "最近任务隐藏", note = null, checked = hideRecent, onChange = onToggleHideRecent)
         }
 
-        GroupLabel("账号与平台")
+        GroupLabel("工具")
         Card {
+            val keepAlive = keepAliveSnapshot(context, store)
+            // 这一组以前叫「值守」，但里面装的是五个不同性质的工具入口，
+            // 「值守」两个字盖不住。名字改成「工具」，图形也各归各：
+            // 以前五个入口有四个用同一个对勾，用户只能靠读文字分辨。
             ChevronRow(
-                text = "账号与登录",
-                glyph = RowGlyph.Account,
-                note = if (accounts.size > 1) "已登录 ${accounts.size} 个" else null,
-                onClick = onManageAccounts,
+                text = "保活向导",
+                glyph = RowGlyph.Shield,
+                status = if (keepAlive.pendingCount == 0) "已就绪" else "还差 ${keepAlive.pendingCount} 项",
+                onClick = onKeepAlive,
             )
-        }
-
-        GroupLabel("数据")
-        Card {
-            ChevronRow(
-                text = "数据与备份",
-                glyph = RowGlyph.Export,
-                onClick = onData,
-            )
-        }
-
-        GroupLabel("帮助")
-        Card {
-            ChevronRow("常见问题", RowGlyph.Info, onClick = onFaq)
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("关于盒签", RowGlyph.Info, onClick = onAbout)
+            ChevronRow("奖励对账", RowGlyph.Scale, onClick = onRewardAudit)
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow("运行状态", RowGlyph.Pulse, onClick = onStatus)
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow("运行自检", RowGlyph.Search, onClick = { selfCheckOpen = true })
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow("快捷设置磁贴", RowGlyph.Tiles, onClick = { tileGuideOpen = true })
         }
+
+        GroupLabel("更多")
+        EntryGrid(
+            items = listOf(
+                EntryItem("accounts", "账号与登录", RowGlyph.Account),
+                EntryItem("data", "数据与备份", RowGlyph.Box),
+                EntryItem("faq", "常见问题", RowGlyph.Question),
+                EntryItem("about", "关于盒签", RowGlyph.Info),
+            ),
+        ) { item ->
+            when (item.id) {
+                "accounts" -> onManageAccounts()
+                "data" -> onData()
+                "faq" -> onFaq()
+                "about" -> onAbout()
+            }
+        }
+
 
         error?.let {
             Spacer(Modifier.height(12.dp))

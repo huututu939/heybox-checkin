@@ -78,7 +78,7 @@ private val SECTIONS = listOf(
         items = listOf(
             Faq(
                 "签到成功，但奖励没到账",
-                "先看「设置 → 值守 → 奖励对账」：小黑盒的 H 币流水、B 站的今日经验、天翼云盘的总容量和什么值得买的积分余额都会自动核对；连续两天没到账会提醒。\n\n" +
+                "先看「设置 → 工具 → 奖励对账」：小黑盒的 H 币流水、B 站的今日经验、天翼云盘的总容量和什么值得买的积分余额都会自动核对；连续两天没到账会提醒。\n\n" +
                     "平台结算有时比签到状态晚几分钟到几十分钟，盒签会先按接口返回的奖励补上，并在之后重新核对。其余平台没有可读的余额或流水，只能在对应平台的官方 App 里确认。",
             ),
             Faq(
@@ -95,7 +95,7 @@ private val SECTIONS = listOf(
             ),
             Faq(
                 "某天完全没跑",
-                "偶尔一次多半是后台被杀。到「设置 → 值守 → 保活向导」按机型检查通知、电池优化、精确闹钟和自启动；也可以点「运行状态」看下次执行和近 7 天记录。\n\n" +
+                "偶尔一次多半是后台被杀。到「设置 → 工具 → 保活向导」按机型检查通知、电池优化、精确闹钟和自启动；也可以点「运行状态」看下次执行和近 7 天记录。\n\n" +
                     "如果整晚没有任何记录，盒签会在执行时段结束约两小时后发一条「未执行提醒」。另外在最近任务里把盒签卡片锁定，能少被系统清一次。记录页里没有那天，就是真的没执行。",
             ),
             Faq(
@@ -238,7 +238,7 @@ private val SECTIONS = listOf(
                 "磁贴和长按图标能干什么",
                 "下拉通知栏的快捷设置里可以放一个「盒签」磁贴：平时显示今天签到几个、总共几个，点一下就把今天还没签的账号签掉，不用打开 App。\n\n" +
                     "长按桌面上的盒签图标会弹出三个入口：立即执行、运行状态、签到记录。\n\n" +
-                    "加磁贴的步骤在「设置 → 值守 → 快捷设置磁贴」里；部分机型还需要在系统里允许盒签后台活动，否则磁贴点不动。",
+                    "部分机型还需要在系统里允许盒签后台活动，否则磁贴点不动。",
             ),
             Faq(
                 "怎么加账号",
@@ -340,28 +340,32 @@ internal fun FaqScreen(
                         }
                     },
             )
-            section.items.forEach { item ->
-                FaqCard(
-                    faq = item,
-                    expanded = item.question in expanded,
-                    onToggle = {
-                        expanded = if (item.question in expanded) {
-                            expanded - item.question
-                        } else {
-                            expanded + item.question
-                        }
-                    },
-                )
-                Spacer(Modifier.height(8.dp))
-            }
+            FaqSectionCard(
+                section = section,
+                expanded = expanded,
+                onToggle = { question ->
+                    expanded = if (question in expanded) expanded - question else expanded + question
+                },
+            )
         }
 
         Spacer(Modifier.height(30.dp))
     }
 }
 
+/**
+ * 一组问题装一张卡。
+ *
+ * 以前每条问题各占一张独立白卡：二十一题就是二十一块，滑半天到不了底，
+ * 展开一条整页还要重排。现在一组一张卡、条目之间一条细线，
+ * 每条前面那颗不表达任何状态的圆点也去掉了。
+ */
 @Composable
-private fun FaqCard(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
+private fun FaqSectionCard(
+    section: FaqSection,
+    expanded: Set<String>,
+    onToggle: (String) -> Unit,
+) {
     val shape = RoundedCornerShape(20.dp)
     val borderColor = Ink.line
     val borderWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 1.dp.toPx() }
@@ -374,17 +378,30 @@ private fun FaqCard(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
             .drawBehind {
                 drawRoundRect(color = borderColor, style = Stroke(width = borderWidth))
             }
+            .padding(horizontal = 16.dp),
+    ) {
+        section.items.forEachIndexed { index, faq ->
+            if (index > 0) {
+                androidx.compose.material3.HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            }
+            FaqRow(
+                faq = faq,
+                expanded = faq.question in expanded,
+                onToggle = { onToggle(faq.question) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun FaqRow(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
             .clickable(onClick = onToggle, role = Role.Button)
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(5.dp)
-                    .clip(CircleShape)
-                    .background(if (expanded) Ink.accent else Ink.muted.copy(alpha = 0.45f)),
-            )
-            Spacer(Modifier.size(9.dp))
             Text(
                 faq.question,
                 style = MaterialTheme.typography.bodyMedium,
@@ -411,7 +428,6 @@ private fun FaqCard(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
                 color = Ink.muted,
                 fontSize = 12.5.sp,
                 lineHeight = 20.sp,
-                modifier = Modifier.padding(start = 14.dp),
             )
         }
     }

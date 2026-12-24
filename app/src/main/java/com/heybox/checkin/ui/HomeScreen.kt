@@ -1079,25 +1079,9 @@ internal fun HomeScreen(
                 plan = plan,
                 accounts = accounts,
                 states = states,
-                permissions = permissions,
                 resumeTick = resumeTick,
                 previewHistory = previewHistory,
                 onBack = { showStatus = false },
-                onFix = { target ->
-                    when (target) {
-                        "notify" -> openAppSettings(context)
-                        "battery" -> requestIgnoreBattery(context)
-                        "alarm" -> requestExactAlarm(context)
-                    }
-                },
-                onKeepAlive = {
-                    showStatus = false
-                    showKeepAlive = true
-                },
-                onRewardAudit = {
-                    showStatus = false
-                    showAudit = true
-                },
                 onOpenAccount = { ref ->
                     showStatus = false
                     detailRef = ref
@@ -1212,6 +1196,7 @@ internal fun HomeScreen(
                             previewHistory = previewHistory,
                             onOpenAccount = { detailRef = it },
                             onOpenReport = { showReport = true },
+                            onOpenAudit = { showAudit = true },
                         )
 
                         HomeTab.Settings -> SettingsTab(

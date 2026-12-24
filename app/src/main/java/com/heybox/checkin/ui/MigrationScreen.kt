@@ -487,14 +487,14 @@ private fun MigrationHomeContent(
 
         GroupLabel("旧手机")
         Card {
-            ChevronRow("局域网直传", RowGlyph.Account, note = "两台手机连同一个 Wi-Fi，扫码直传", onClick = onSendLan)
+            ChevronRow("局域网直传", RowGlyph.Migration, note = "两台手机连同一个 Wi-Fi，扫码直传", onClick = onSendLan)
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("导出迁移包", RowGlyph.Export, note = "保存加密文件，用数据线或网盘中转", onClick = onExportFile)
         }
 
         GroupLabel("新手机")
         Card {
-            ChevronRow("扫码接收", RowGlyph.Check, note = "扫描旧手机的迁移码", onClick = onScan)
+            ChevronRow("扫码接收", RowGlyph.Scanner, note = "扫描旧手机的迁移码", onClick = onScan)
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("选择迁移包文件", RowGlyph.Import, note = "导入 .hbkm 文件", onClick = onPickFile)
         }

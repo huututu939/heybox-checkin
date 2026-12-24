@@ -160,6 +160,8 @@ internal fun ChevronRow(
     glyph: RowGlyph? = null,
     note: String? = null,
     status: String? = null,
+    /** 右对齐的小标签：CSV / JSON 这类格式，用它代替一句解释。 */
+    tag: String? = null,
     onClick: () -> Unit,
 ) {
     val muted = Ink.muted
@@ -191,6 +193,15 @@ internal fun ChevronRow(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (tag != null) {
+                Text(
+                    tag,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 10.5.sp,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
             if (status != null) {
                 Text(status, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
                 Spacer(Modifier.width(8.dp))
@@ -277,12 +288,50 @@ private fun StepButton(text: String, enabled: Boolean, onClick: () -> Unit) {
 
 internal enum class PermGlyph { Bell, Battery, Alarm, Power }
 
-internal enum class RowGlyph { Info, Export, Import, Table, Check, Exit, Account }
+/**
+ * 入口行的图形。
+ *
+ * 规矩有三条：
+ * 1. **对勾不在这儿**——它只表示「已完成 / 已就绪」，是状态不是入口；
+ * 2. **图标只说动作或对象**，跨页同一个动作必须是同一个图形；
+ * 3. 状态用颜色表达，不靠换一个图标。
+ */
+internal enum class RowGlyph {
+    Info,
+    Export,
+    Import,
+    Table,
+    Exit,
+    Account,
+    /** 保活向导：盾。 */
+    Shield,
+    /** 奖励对账：天平。 */
+    Scale,
+    /** 运行状态：脉冲。 */
+    Pulse,
+    /** 运行自检：放大镜。 */
+    Search,
+    /** 快捷设置磁贴：2×2 方块。 */
+    Tiles,
+    /** 常见问题：问号。 */
+    Question,
+    /** 数据与备份：箱子。 */
+    Box,
+    /** 换机迁移：手机 + 箭头。 */
+    Migration,
+    /** 扫码接收：取景框。 */
+    Scanner,
+    /** 文档：月报。 */
+    Document,
+}
+
+/** 低频入口网格里的一项。 */
+internal data class EntryItem(val id: String, val text: String, val glyph: RowGlyph)
 
 @Composable
-private fun RowIcon(glyph: RowGlyph) {
+internal fun RowIcon(glyph: RowGlyph, iconSize: androidx.compose.ui.unit.Dp = 18.dp) {
     val color = Ink.muted
-    Canvas(Modifier.size(18.dp)) {
+    Canvas(Modifier.size(iconSize)) {
         val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
         val w = size.width
         val h = size.height
@@ -320,11 +369,6 @@ private fun RowIcon(glyph: RowGlyph) {
                 drawLine(color, Offset(w * 0.18f, h * 0.58f), Offset(w * 0.82f, h * 0.58f), 1.5.dp.toPx(), StrokeCap.Round)
             }
 
-            RowGlyph.Check -> {
-                drawLine(color, Offset(w * 0.22f, h * 0.52f), Offset(w * 0.42f, h * 0.7f), 1.8.dp.toPx(), StrokeCap.Round)
-                drawLine(color, Offset(w * 0.42f, h * 0.7f), Offset(w * 0.78f, h * 0.3f), 1.8.dp.toPx(), StrokeCap.Round)
-            }
-
             RowGlyph.Exit -> {
                 // 门 + 向外的箭头，和「自启动」的电源符号区分开
                 drawRoundRect(
@@ -352,7 +396,220 @@ private fun RowIcon(glyph: RowGlyph) {
                     style = stroke,
                 )
             }
+
+            RowGlyph.Shield -> {
+                // 盾：护住后台不被系统清掉
+                val path = Path().apply {
+                    moveTo(w * 0.5f, h * 0.13f)
+                    lineTo(w * 0.79f, h * 0.23f)
+                    lineTo(w * 0.79f, h * 0.47f)
+                    cubicTo(w * 0.79f, h * 0.63f, w * 0.67f, h * 0.78f, w * 0.5f, h * 0.84f)
+                    cubicTo(w * 0.33f, h * 0.78f, w * 0.21f, h * 0.63f, w * 0.21f, h * 0.47f)
+                    lineTo(w * 0.21f, h * 0.23f)
+                    close()
+                }
+                drawPath(path, color, style = stroke)
+            }
+
+            RowGlyph.Scale -> {
+                // 天平：两个秤盘比一比，奖励到底到没到
+                drawLine(color, Offset(w * 0.5f, h * 0.17f), Offset(w * 0.5f, h * 0.79f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.21f, h * 0.29f), Offset(w * 0.79f, h * 0.29f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawPath(
+                    Path().apply {
+                        moveTo(w * 0.21f, h * 0.29f)
+                        lineTo(w * 0.08f, h * 0.54f)
+                        lineTo(w * 0.33f, h * 0.54f)
+                        close()
+                    },
+                    color,
+                    style = stroke,
+                )
+                drawPath(
+                    Path().apply {
+                        moveTo(w * 0.79f, h * 0.29f)
+                        lineTo(w * 0.67f, h * 0.54f)
+                        lineTo(w * 0.92f, h * 0.54f)
+                        close()
+                    },
+                    color,
+                    style = stroke,
+                )
+                drawLine(color, Offset(w * 0.38f, h * 0.79f), Offset(w * 0.62f, h * 0.79f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+
+            RowGlyph.Pulse -> {
+                // 脉冲：跑没跑、跑得怎么样
+                val path = Path().apply {
+                    moveTo(w * 0.08f, h * 0.5f)
+                    lineTo(w * 0.25f, h * 0.5f)
+                    lineTo(w * 0.38f, h * 0.17f)
+                    lineTo(w * 0.54f, h * 0.83f)
+                    lineTo(w * 0.67f, h * 0.5f)
+                    lineTo(w * 0.92f, h * 0.5f)
+                }
+                drawPath(path, color, style = stroke)
+            }
+
+            RowGlyph.Search -> {
+                // 放大镜 + 勾：自己查一遍
+                drawCircle(color, radius = w * 0.27f, center = Offset(w * 0.45f, h * 0.45f), style = stroke)
+                drawLine(color, Offset(w * 0.66f, h * 0.66f), Offset(w * 0.85f, h * 0.85f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawPath(
+                    Path().apply {
+                        moveTo(w * 0.36f, h * 0.46f)
+                        lineTo(w * 0.43f, h * 0.53f)
+                        lineTo(w * 0.55f, h * 0.39f)
+                    },
+                    color,
+                    style = stroke,
+                )
+            }
+
+            RowGlyph.Tiles -> {
+                // 2×2 方块：快捷设置里的磁贴
+                val r = CornerRadius(w * 0.08f)
+                listOf(
+                    Offset(w * 0.17f, h * 0.17f),
+                    Offset(w * 0.56f, h * 0.17f),
+                    Offset(w * 0.17f, h * 0.56f),
+                    Offset(w * 0.56f, h * 0.56f),
+                ).forEach { topLeft ->
+                    drawRoundRect(
+                        color = color,
+                        topLeft = topLeft,
+                        size = Size(w * 0.27f, h * 0.27f),
+                        cornerRadius = r,
+                        style = stroke,
+                    )
+                }
+            }
+
+            RowGlyph.Question -> {
+                // 问号：常见问题
+                drawCircle(color, radius = w * 0.35f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                drawArc(
+                    color = color,
+                    startAngle = 195f,
+                    sweepAngle = 245f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.40f, h * 0.30f),
+                    size = Size(w * 0.20f, h * 0.20f),
+                    style = stroke,
+                )
+                drawLine(color, Offset(w * 0.5f, h * 0.49f), Offset(w * 0.5f, h * 0.56f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawCircle(color, radius = w * 0.025f, center = Offset(w * 0.5f, h * 0.65f))
+            }
+
+            RowGlyph.Box -> {
+                // 箱子：数据与备份
+                val path = Path().apply {
+                    moveTo(w * 0.13f, h * 0.35f)
+                    lineTo(w * 0.29f, h * 0.17f)
+                    lineTo(w * 0.71f, h * 0.17f)
+                    lineTo(w * 0.87f, h * 0.35f)
+                    lineTo(w * 0.87f, h * 0.83f)
+                    lineTo(w * 0.13f, h * 0.83f)
+                    close()
+                }
+                drawPath(path, color, style = stroke)
+                drawLine(color, Offset(w * 0.13f, h * 0.35f), Offset(w * 0.87f, h * 0.35f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+
+            RowGlyph.Migration -> {
+                // 手机 + 箭头：这台传到那台
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.13f, h * 0.29f),
+                    size = Size(w * 0.42f, h * 0.42f),
+                    cornerRadius = CornerRadius(w * 0.07f),
+                    style = stroke,
+                )
+                drawLine(color, Offset(w * 0.34f, h * 0.5f), Offset(w * 0.87f, h * 0.5f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.75f, h * 0.38f), Offset(w * 0.87f, h * 0.5f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.75f, h * 0.62f), Offset(w * 0.87f, h * 0.5f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+
+            RowGlyph.Scanner -> {
+                // 取景框：扫码接收
+                drawLine(color, Offset(w * 0.17f, h * 0.3f), Offset(w * 0.17f, h * 0.17f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.17f, h * 0.17f), Offset(w * 0.3f, h * 0.17f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.7f, h * 0.17f), Offset(w * 0.83f, h * 0.17f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.83f, h * 0.17f), Offset(w * 0.83f, h * 0.3f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.83f, h * 0.7f), Offset(w * 0.83f, h * 0.83f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.83f, h * 0.83f), Offset(w * 0.7f, h * 0.83f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.3f, h * 0.83f), Offset(w * 0.17f, h * 0.83f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.17f, h * 0.83f), Offset(w * 0.17f, h * 0.7f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.17f, h * 0.5f), Offset(w * 0.83f, h * 0.5f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+
+            RowGlyph.Document -> {
+                // 文档：月报
+                val path = Path().apply {
+                    moveTo(w * 0.25f, h * 0.125f)
+                    lineTo(w * 0.583f, h * 0.125f)
+                    lineTo(w * 0.75f, h * 0.292f)
+                    lineTo(w * 0.75f, h * 0.875f)
+                    lineTo(w * 0.25f, h * 0.875f)
+                    close()
+                }
+                drawPath(path, color, style = stroke)
+                drawLine(color, Offset(w * 0.583f, h * 0.125f), Offset(w * 0.583f, h * 0.292f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.583f, h * 0.292f), Offset(w * 0.75f, h * 0.292f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.375f, h * 0.5f), Offset(w * 0.625f, h * 0.5f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.375f, h * 0.667f), Offset(w * 0.583f, h * 0.667f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
         }
+    }
+}
+
+/**
+ * 低频入口的 2×2 网格。
+ *
+ * 四个入口各占一整行、再各配一张单行卡，页面就碎了；
+ * 收成一张网格，高度省掉一半，入口之间的关系也一眼看得出是同一类。
+ */
+@Composable
+internal fun EntryGrid(items: List<EntryItem>, onClick: (EntryItem) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        items.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                pair.forEach { item ->
+                    EntryTile(
+                        item = item,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onClick(item) },
+                    )
+                }
+                if (pair.size < 2) Spacer(Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntryTile(
+    item: EntryItem,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick, role = Role.Button)
+            .glass(18.dp)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RowIcon(item.glyph, iconSize = 16.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            item.text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Ink.ink,
+            fontSize = 13.sp,
+            maxLines = 1,
+        )
     }
 }
 

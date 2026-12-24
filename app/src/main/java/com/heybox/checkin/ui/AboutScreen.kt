@@ -150,13 +150,8 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
                 color = Ink.ink,
             )
             Spacer(Modifier.height(4.dp))
-            Text(
-                "协议层直调各平台官方接口，不跑 Docker、不做无障碍点击；没有中转服务器，也不采集数据。" +
-                    "小黑盒登录时会加载官方设备指纹组件；开启群推送后，签到结果只发到你填的群机器人地址。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-            )
-            Spacer(Modifier.height(6.dp))
+            // 这里原来还有一段技术说明（协议层直调、不跑 Docker、设备指纹…），
+            // 是给维护者看的，不是版本信息。版本卡只留版本号与更新检查。
             UpdateRow(resumeTick)
         }
 
@@ -174,6 +169,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
 
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "免责声明") {
+            Disclaimer("盒签直连各平台官方接口，没有中转服务器，也不采集数据。")
             Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买官方均无任何关联或授权。")
             Disclaimer("仅供个人学习，请勿用于代签、售卖等商业行为。")
             Disclaimer("因使用本工具产生的账号风险或数据异常，由使用者自行承担。")

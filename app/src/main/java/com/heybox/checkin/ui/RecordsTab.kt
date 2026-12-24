@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,9 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,10 +42,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.MonthDay
+import com.heybox.checkin.data.MonthlyReport
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
+import com.heybox.checkin.data.buildMonthlyReport
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberSmall
+import com.heybox.checkin.ui.theme.NumberStyle
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +70,8 @@ internal fun RecordsTab(
     previewHistory: Map<Platform, List<RunRecord>>? = null,
     onOpenAccount: (com.heybox.checkin.data.AccountRef) -> Unit,
     onOpenReport: () -> Unit = {},
+    /** 「奖励未到账」那一行点进去直接开对账页。 */
+    onOpenAudit: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember { mutableStateOf<com.heybox.checkin.data.AccountRef?>(null) }
@@ -94,6 +101,16 @@ internal fun RecordsTab(
     }
     val selectedEntry = selected?.let { ref -> accounts.firstOrNull { it.ref == ref } }
 
+    // 本月汇总：完成率、热力、未到账天数，都从同一份历史算出来。
+    // 以前这些只在月报页里，而月报入口只是记录页右上角一个 12sp 的小字。
+    val report = remember(histories, accounts, dayStamp, refreshTick) {
+        val base = java.time.LocalDateTime.ofInstant(
+            java.time.Instant.ofEpochMilli(now),
+            LocalZone,
+        )
+        buildMonthlyReport(accounts, histories, base.year, base.monthValue, now)
+    }
+
     // 选中某个账号时的月历与走势：先算好，列表项里只管画。
     // （remember 只能在 @Composable 的作用域里调，列表项内部不行。）
     val selectedHistory = selectedEntry?.let { histories[it.ref].orEmpty() } ?: emptyList()
@@ -112,39 +129,34 @@ internal fun RecordsTab(
         state = scroll,
     ) {
         item(key = "title") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
-            ) {
-                Column {
+            Column {
+                Text(
+                    "记录",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Ink.ink,
+                    fontSize = 22.sp,
+                )
+                // 选中某个账号时在标题下留个名字：筛选条会横向滚走，选中态可能不在屏幕上
+                selectedEntry?.let { entry ->
+                    Spacer(Modifier.height(3.dp))
                     Text(
-                        "记录",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Ink.ink,
-                        fontSize = 22.sp,
-                    )
-                    // 选中某个账号时在标题下留个名字：筛选条会横向滚走，选中态可能不在屏幕上
-                    selectedEntry?.let { entry ->
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            "${entry.platform.label} · ${entry.label}",
-                            style = NumberTiny,
-                            color = Ink.muted,
-                            fontSize = 11.sp,
-                        )
-                    }
-                }
-                TextButton(onClick = onOpenReport) {
-                    Text(
-                        "月报 ›",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.accent,
-                        fontSize = 12.sp,
+                        "${entry.platform.label} · ${entry.label}",
+                        style = NumberTiny,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
                     )
                 }
             }
             Spacer(Modifier.height(14.dp))
+        }
+
+        item(key = "month") {
+            MonthSummaryCard(
+                report = report,
+                onOpenAudit = onOpenAudit,
+                onOpenReport = onOpenReport,
+            )
+            Spacer(Modifier.height(6.dp))
         }
 
         item(key = "chips") {
@@ -161,10 +173,15 @@ internal fun RecordsTab(
                     onClick = { selected = null },
                 )
                 accounts.forEach { entry ->
+                    // 只写账号名的话，两个同名账号分不出谁是谁：
+                    // 前面挂平台图标，同平台再撞名就加个序号。
+                    val sameLabel = accounts.count { it.label == entry.label }
+                    val order = accounts.indexOfFirst { it.label == entry.label && it.ref == entry.ref } + 1
                     FilterChip(
-                        label = entry.label,
+                        label = if (sameLabel > 1) "${entry.label} · $order" else entry.label,
                         selected = selected == entry.ref,
                         onClick = { selected = entry.ref },
+                        leading = { PlatformMark(entry.platform) },
                     )
                 }
             }
@@ -288,6 +305,194 @@ internal fun RecordsTab(
                 secondary = null,
             )
         }
+    }
+}
+
+/**
+ * 首屏的「本月」汇总卡：完成率 + 本月热力 + 两个出口。
+ *
+ * 以前这些结论只在月报页里，而月报入口是记录页右上角一个 12sp 的小字链接，
+ * 想看「这个月怎么样」得先找到那个小字。现在首屏直接给结论，
+ * 月报入口也摆在这张卡里，不另开一条细线。
+ */
+@Composable
+private fun MonthSummaryCard(
+    report: MonthlyReport,
+    onOpenAudit: () -> Unit,
+    onOpenReport: () -> Unit,
+) {
+    Card {
+        Row(verticalAlignment = Alignment.Top) {
+            Column(modifier = Modifier.width(92.dp)) {
+                Text(
+                    if (report.isEmpty) "—" else "${report.rate}%",
+                    style = NumberStyle,
+                    color = Ink.ink,
+                    fontSize = 30.sp,
+                )
+                Text(
+                    "本月完成率",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "签到 ${report.completed} 次",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.sp,
+                )
+                Text(
+                    "失败 ${report.failed} 次",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.sp,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                MiniMonthHeat(report)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "${report.month} 月 · 已完成的日子",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.sp,
+                )
+            }
+        }
+        if (report.unpaid > 0) {
+            HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(role = Role.Button, onClick = onOpenAudit),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(Ink.error),
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    "奖励未到账 ${report.unpaid} 天",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Ink.ink,
+                    fontSize = 14.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                Text("›", color = Ink.muted, fontSize = 16.sp)
+            }
+        }
+        HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onOpenReport),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RowIcon(RowGlyph.Document, iconSize = 18.dp)
+            Spacer(Modifier.width(11.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "${report.month} 月月报",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Ink.ink,
+                    fontSize = 14.sp,
+                )
+                Text(
+                    "平台分布与分享长图",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.sp,
+                )
+            }
+            Text("›", color = Ink.muted, fontSize = 16.sp)
+        }
+    }
+}
+
+/** 本月的热力格子：只画状态，不写数字——概览要的是一眼看全，不是逐格读。 */
+@Composable
+private fun MiniMonthHeat(report: MonthlyReport) {
+    if (report.days.isEmpty()) {
+        Text(
+            "这个月还没有记录",
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink.muted,
+            fontSize = 11.sp,
+        )
+        return
+    }
+    val offset = mondayIndex(report.year, report.month, 1)
+    val cells = List<MonthDay?>(offset) { null } + report.days
+    Column {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf("一", "二", "三", "四", "五", "六", "日").forEach {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Ink.muted,
+                    fontSize = 9.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        cells.chunked(7).forEach { week ->
+            Row(modifier = Modifier.fillMaxWidth()) {
+                week.forEach { day ->
+                    if (day == null) {
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        MiniHeatDay(day, Modifier.weight(1f))
+                    }
+                }
+                repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniHeatDay(day: MonthDay, modifier: Modifier = Modifier) {
+    val fill = when {
+        day.failed > 0 -> Ink.error.copy(alpha = 0.18f)
+        day.done + day.skipped > 0 && day.missed == 0 -> Ink.success.copy(alpha = 0.24f)
+        day.done + day.skipped > 0 -> Ink.accent.copy(alpha = 0.18f)
+        else -> Color.Transparent
+    }
+    Box(
+        modifier = modifier
+            .padding(1.5.dp)
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(5.dp))
+            .background(fill),
+    )
+}
+
+/** 筛选胶囊前面的平台标记：同名账号靠它分辨。 */
+@Composable
+private fun PlatformMark(platform: Platform) {
+    val tint = platform.tint()
+    Box(
+        modifier = Modifier
+            .size(16.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(tint.copy(alpha = 0.18f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            platform.label.take(1),
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 

@@ -49,26 +49,21 @@ import kotlinx.coroutines.withContext
 /**
  * 运行状态页：把「今晚会不会跑、今天跑没跑、出问题怎么修」放在一页里。
  *
- * 这里只做**本地状态**汇总，不在这里跑登录态探测；需要完整诊断时点
- * 「运行完整自检」，复用设置页的 [SelfCheckDialog]。
+ * 这一页只回答状态。要动手修（权限、保活、对账、自检）去设置页的「工具」组，
+ * 别在这里再放一份——同一个入口出现两次，用户会以为它们不一样。
  */
 @Composable
 internal fun RunStatusScreen(
     plan: AutoPlan,
     accounts: List<AccountEntry>,
     states: Map<AccountRef, AccountCardState>,
-    permissions: Permissions,
     resumeTick: Int,
     previewHistory: Map<com.heybox.checkin.data.Platform, List<RunRecord>>? = null,
     onBack: () -> Unit,
-    onFix: (String) -> Unit,
-    onKeepAlive: () -> Unit,
-    onRewardAudit: () -> Unit,
     onOpenAccount: (AccountRef) -> Unit,
 ) {
     val context = LocalContext.current
     val store = remember { SessionStore(context) }
-    var selfCheckOpen by remember { mutableStateOf(false) }
     val now = System.currentTimeMillis()
     val running by RunState.running.collectAsStateWithLifecycle()
     val runningRef by RunState.account.collectAsStateWithLifecycle()
@@ -111,13 +106,6 @@ internal fun RunStatusScreen(
         }
         Spacer(Modifier.height(10.dp))
         Text("运行状态", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "下一次什么时候跑、今天跑没跑，一页看清。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
-        )
 
         GroupLabel("下一次执行", first = true)
         Card {
@@ -231,50 +219,6 @@ internal fun RunStatusScreen(
             }
         }
 
-        GroupLabel("值守")
-        Card {
-            PermissionRow("通知权限", permissions.notify, PermGlyph.Bell, onClick = { onFix("notify") })
-            PermissionRow("忽略电池优化", permissions.battery, PermGlyph.Battery, onClick = { onFix("battery") })
-            PermissionRow("精确闹钟", permissions.exactAlarm, PermGlyph.Alarm, onClick = { onFix("alarm") })
-            val keepAlive = remember(resumeTick) { keepAliveSnapshot(context, store) }
-            ChevronRow(
-                text = "保活向导",
-                glyph = RowGlyph.Check,
-                note = "自启动、后台限制与最近任务",
-                status = if (keepAlive.pendingCount == 0) "已就绪" else "还差 ${keepAlive.pendingCount} 项",
-                onClick = onKeepAlive,
-            )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow(
-                text = "奖励对账",
-                glyph = RowGlyph.Check,
-                note = "签到奖励有没有到账",
-                onClick = onRewardAudit,
-            )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("值守看门狗", style = MaterialTheme.typography.bodyMedium, color = Ink.ink, modifier = Modifier.weight(1f))
-                Text(
-                    if (watchdogOk) "已注册" else "未注册",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (watchdogOk) Ink.success else Ink.error,
-                    fontSize = 12.sp,
-                )
-            }
-            Spacer(Modifier.height(5.dp))
-            Text(
-                if (watchdogLast > 0) "上次检查 ${formatTime(watchdogLast)}" else "还没有看门狗检查记录",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
-            )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 6.dp))
-            ChevronRow("运行完整自检", RowGlyph.Check, onClick = { selfCheckOpen = true })
-        }
-
         latestFailure?.let { (entry, record) ->
             GroupLabel("最近一次失败")
             Card {
@@ -299,10 +243,32 @@ internal fun RunStatusScreen(
             }
         }
 
-        Spacer(Modifier.height(30.dp))
-    }
+        // 看门狗压成一行：它是后台兜底的状态，不是入口。
+        // 以前这里还有一整组「值守」——三行权限、保活向导、奖励对账、自检，
+        // 设置页里逐条都有，重复占掉近半屏。
+        Spacer(Modifier.height(16.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("看门狗", style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Text(
+                if (watchdogOk) "已注册" else "未注册",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (watchdogOk) Ink.success else Ink.error,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+            if (watchdogLast > 0) {
+                Text(
+                    "· 上次检查 ${formatTime(watchdogLast)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.sp,
+                )
+            }
+        }
 
-    if (selfCheckOpen) {
-        SelfCheckDialog(context) { selfCheckOpen = false }
+        Spacer(Modifier.height(30.dp))
     }
 }

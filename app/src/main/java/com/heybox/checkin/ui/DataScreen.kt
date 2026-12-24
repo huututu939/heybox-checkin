@@ -124,32 +124,29 @@ internal fun DataScreen(
 
         Spacer(Modifier.height(10.dp))
         Text("数据与备份", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "换机时用迁移包带走账号与历史，或单独导出备份与配置。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
-        )
-
-        Spacer(Modifier.height(18.dp))
+        GroupLabel("换机", first = true)
         Card {
             ChevronRow(
                 text = "换机迁移",
-                glyph = RowGlyph.Account,
+                glyph = RowGlyph.Migration,
                 note = "含登录态，口令加密",
                 onClick = onOpenTransfer,
             )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("导出签到记录", RowGlyph.Table, onClick = {
+        }
+
+        GroupLabel("签到记录")
+        Card {
+            // 图标只说动作：导出统一向上、导入统一向下；
+            // 格式用右上角的小标签说，不用再写一句「导出的是什么」。
+            ChevronRow("导出签到记录", RowGlyph.Export, tag = "CSV", onClick = {
                 shareHistoryCsvByAccount(context, exportAccounts(context), accountTail)
             })
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("导出备份", RowGlyph.Export, onClick = {
+            ChevronRow("导出备份", RowGlyph.Export, tag = "JSON", onClick = {
                 shareHistoryJsonByAccount(context, exportAccounts(context), accountTail)
             })
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            ChevronRow("导入备份", RowGlyph.Import, onClick = {
+            ChevronRow("导入备份", RowGlyph.Import, tag = "JSON", onClick = {
                 // 文件选择器在系统侧：「最近任务隐藏」开启时离开瞬间任务可能被结束，
                 // 选完回来回调就丢了——和其他外部跳转一样先置位
                 MainActivity.skipHideOnLeave = true
@@ -157,7 +154,7 @@ internal fun DataScreen(
             })
         }
 
-        Spacer(Modifier.height(18.dp))
+        GroupLabel("偏好设置")
         Card {
             ChevronRow("导出配置", RowGlyph.Export, onClick = {
                 exportText = SettingsExport.encode(SettingsExport.read(context, store))
@@ -165,15 +162,6 @@ internal fun DataScreen(
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("导入配置", RowGlyph.Import, onClick = { importOpen = true })
         }
-
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "配置不含账号、密钥与推送地址。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(start = 2.dp, top = 6.dp),
-        )
 
         Spacer(Modifier.height(30.dp))
     }
