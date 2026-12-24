@@ -24,6 +24,21 @@ internal object MihoyoDevice {
                 prefs.edit().putString("device_id", it).apply()
             }
     }
+
+    /** 迁移导出用：只读，不顺手生成。 */
+    fun stored(context: Context): String? =
+        context.getSharedPreferences("mihoyo_device", Context.MODE_PRIVATE)
+            .getString("device_id", null)
+            ?.takeIf { it.isNotBlank() }
+
+    /** 迁移导入：沿用旧机的设备 id，和带过来的登录态保持一致。 */
+    fun restore(context: Context, id: String) {
+        if (id.isBlank()) return
+        context.getSharedPreferences("mihoyo_device", Context.MODE_PRIVATE)
+            .edit()
+            .putString("device_id", id.take(128))
+            .apply()
+    }
 }
 
 /** 一个绑定角色：游戏、UID、区服。 */

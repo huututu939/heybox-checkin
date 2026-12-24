@@ -888,31 +888,6 @@ internal fun MihoyoStokenDialog(
     }
 }
 
-/** 把链接画成二维码位图。 */
-private fun encodeQr(text: String): Bitmap? = runCatching {
-    val hints = mapOf<com.google.zxing.EncodeHintType, Any>(
-        com.google.zxing.EncodeHintType.CHARACTER_SET to "UTF-8",
-    )
-    val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
-        text,
-        com.google.zxing.BarcodeFormat.QR_CODE,
-        560,
-        560,
-        hints,
-    )
-    val size = matrix.width
-    val pixels = IntArray(size * size)
-    for (y in 0 until size) {
-        val offset = y * size
-        for (x in 0 until size) {
-            pixels[offset + x] = if (matrix.get(x, y)) 0xFF15181A.toInt() else 0xFFFFFFFF.toInt()
-        }
-    }
-    Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
-        setPixels(pixels, 0, size, 0, 0, size, size)
-    }
-}.getOrNull()
-
 /* ------------------------------------------------------------------ 网页 */
 
 /**

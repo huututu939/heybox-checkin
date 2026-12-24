@@ -129,6 +129,23 @@ class MainActivitySmokeTest {
     }
 
     @Test
+    fun 换机迁移能看到入口与局域网直传() {
+        launch("preview_home" to true, "preview_migration" to "home")
+
+        compose.onNodeWithText("换机迁移").assertExists()
+        compose.onNodeWithText("局域网直传").assertExists()
+        compose.onNodeWithText("导出迁移包").assertExists()
+    }
+
+    @Test
+    fun 换机迁移预览能看到账号与导入按钮() {
+        launch("preview_home" to true, "preview_migration" to "preview")
+
+        compose.onNodeWithText("导入迁移包").assertExists()
+        compose.onNodeWithText("导入到本机").assertExists()
+    }
+
+    @Test
     fun 什么值得买登录页有标题和粘贴入口() {
         launch("preview_home" to true, "preview_platform" to "smzdm")
 

@@ -15,6 +15,10 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- 应用内更新：下载完直接调系统安装器 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 换机迁移：只用于扫描旧手机的迁移二维码；没有相机的设备也能装 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- Android 11+ 包可见性：导出记录时要查询谁能接收 CSV / 文本，否则永远看不到目标 -->
     <queries>
         <intent>

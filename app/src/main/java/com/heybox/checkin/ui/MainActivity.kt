@@ -823,6 +823,12 @@ private fun App(
         val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
         previewsAllowed && activity?.intent?.getBooleanExtra("preview_report", false) == true
     }
+    // 设计走查用：直接打开换机迁移页；preview_migration 可指定 home/send/passphrase/scan/preview/result
+    val previewMigration = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        if (previewsAllowed) activity?.intent?.getStringExtra("preview_migration") else null
+    }
     // 设计走查用：造几个不同平台的假账号，只看界面不写任何会话
     val previewAccounts = remember {
         val activity = context as? ComponentActivity
@@ -990,6 +996,7 @@ private fun App(
                     previewKeepAliveRom = previewKeepAliveRom,
                     previewAudit = previewAudit,
                     previewReport = previewReport,
+                    previewMigration = previewMigration,
                     openAuditRequest = openAuditRequestState,
                     onOpenAuditConsumed = { openAuditRequestState = false },
                     openReportRequest = openReportRequestState,

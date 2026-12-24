@@ -126,6 +126,7 @@ private sealed interface HomePage {
     data object KeepAlive : HomePage
     data object RewardAudit : HomePage
     data object MonthlyReport : HomePage
+    data object Transfer : HomePage
     data object Picker : HomePage
     data class Login(val platform: Platform) : HomePage
 }
@@ -136,7 +137,7 @@ private fun HomePage.order(): Int = when (this) {
     HomePage.Inbox, is HomePage.Detail, HomePage.Accounts,
     HomePage.About, HomePage.Faq, HomePage.Data, HomePage.Status, HomePage.KeepAlive,
     HomePage.RewardAudit, HomePage.MonthlyReport -> 1
-    HomePage.Picker -> 2
+    HomePage.Picker, HomePage.Transfer -> 2
     is HomePage.Login -> 3
 }
 
@@ -175,6 +176,8 @@ internal fun HomeScreen(
     previewAudit: Boolean = false,
     /** 走查用：直接打开月报页。 */
     previewReport: Boolean = false,
+    /** 走查用：直接打开换机迁移页；可指定 home/send/passphrase/scan/preview/result。 */
+    previewMigration: String? = null,
     /** 从通知进来时打开奖励对账页一次。 */
     openAuditRequest: Boolean = false,
     onOpenAuditConsumed: () -> Unit = {},
@@ -204,6 +207,7 @@ internal fun HomeScreen(
     var showKeepAlive by remember { mutableStateOf(previewKeepAlive) }
     var showAudit by remember { mutableStateOf(previewAudit) }
     var showReport by remember { mutableStateOf(previewReport) }
+    var showTransfer by remember { mutableStateOf(previewMigration != null) }
     var showAccounts by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var loginPlatform by remember { mutableStateOf<Platform?>(null) }
@@ -483,6 +487,35 @@ internal fun HomeScreen(
         return earliestNext(context, list)
     }
 
+    /** 配置导入 / 换机迁移落库之后，刷新界面状态并重排闹钟。 */
+    fun applyImportedSettingsUi(cfg: com.heybox.checkin.data.SharedSettings) {
+        // 导入可能关了汇总、也改了一批账号；让汇总按新配置重新判断
+        if (store.pushDigest() || store.pushInbox().isNotEmpty()) {
+            CheckInService.startDigest(context)
+        }
+        hideRecent = store.hideFromRecents()
+        successNotify = cfg.successNotify
+        nightQuiet = cfg.nightQuiet
+        windowBias = cfg.windowBias
+        enabledShares = store.enabledShares()
+        onAppearanceChange(cfg.appearance)
+        // scheduleAll 会重排所有账号，只能调一次；关掉定时则要真的把闹钟撤掉，
+        // 否则导入后闹钟仍在，和设置页开关的行为对不上
+        val next = if (cfg.scheduled) {
+            scheduleAll()
+        } else {
+            Scheduler.cancelAll(context)
+            (0L to com.heybox.checkin.data.NextKind.NONE)
+        }
+        plan = plan.copy(
+            scheduled = cfg.scheduled,
+            startHour = cfg.startHour,
+            endHour = cfg.endHour,
+            nextAt = next.first,
+            nextKind = next.second,
+        )
+    }
+
     LaunchedEffect(Unit) {
         if (previewHistory == null && !store.permissionHelpSeen() && permissions.readyCount < 3) {
             showPermissionHelp = true
@@ -574,6 +607,7 @@ internal fun HomeScreen(
         showAccounts = false
         showFaq = false
         showData = false
+        showTransfer = false
         showAbout = false
         detailRef = null
         showStatus = true
@@ -588,6 +622,7 @@ internal fun HomeScreen(
         showAccounts = false
         showFaq = false
         showData = false
+        showTransfer = false
         showAbout = false
         showStatus = false
         detailRef = null
@@ -603,6 +638,7 @@ internal fun HomeScreen(
         showAccounts = false
         showFaq = false
         showData = false
+        showTransfer = false
         showAbout = false
         showStatus = false
         detailRef = null
@@ -681,7 +717,7 @@ internal fun HomeScreen(
     // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
     val secondaryVisible = inboxOpen || showPicker || loginPlatform != null ||
         detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus || showKeepAlive ||
-        showAudit || showReport
+        showAudit || showReport || showTransfer
 
     // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
     BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
@@ -762,6 +798,7 @@ internal fun HomeScreen(
         showAccounts -> HomePage.Accounts
         showAbout -> HomePage.About
         showFaq -> HomePage.Faq
+        showTransfer -> HomePage.Transfer
         showData -> HomePage.Data
         showStatus -> HomePage.Status
         showKeepAlive -> HomePage.KeepAlive
@@ -976,39 +1013,32 @@ internal fun HomeScreen(
             HomePage.Faq -> {
             FaqScreen(onBack = { showFaq = false })
             }
+            HomePage.Transfer -> {
+            MigrationScreen(
+                preview = previewMigration,
+                onBack = { showTransfer = false },
+                onImported = { cfg ->
+                    applyImportedSettingsUi(cfg)
+                    onAccountsChanged()
+                },
+                onDone = {
+                    showTransfer = false
+                    showData = false
+                    tab = HomeTab.Today
+                    onAccountsChanged()
+                },
+            )
+            }
             HomePage.Data -> {
             DataScreen(
                 store = store,
                 onBack = { showData = false },
                 onImport = { cfg ->
                     SettingsExport.save(context, store, cfg)
-                    // 导入可能关了汇总、也改了一批账号；让汇总按新配置重新判断
-                    if (store.pushDigest() || store.pushInbox().isNotEmpty()) {
-                        CheckInService.startDigest(context)
-                    }
-                    hideRecent = store.hideFromRecents()
-                    successNotify = cfg.successNotify
-                    nightQuiet = cfg.nightQuiet
-                    windowBias = cfg.windowBias
-                    enabledShares = store.enabledShares()
-                    onAppearanceChange(cfg.appearance)
-                    // scheduleAll 会重排所有账号，只能调一次；关掉定时则要真的把闹钟撤掉，
-                    // 否则导入后闹钟仍在，和设置页开关的行为对不上
-                    val next = if (cfg.scheduled) {
-                        scheduleAll()
-                    } else {
-                        Scheduler.cancelAll(context)
-                        (0L to com.heybox.checkin.data.NextKind.NONE)
-                    }
-                    plan = plan.copy(
-                        scheduled = cfg.scheduled,
-                        startHour = cfg.startHour,
-                        endHour = cfg.endHour,
-                        nextAt = next.first,
-                        nextKind = next.second,
-                    )
+                    applyImportedSettingsUi(cfg)
                 },
                 onHistoryChanged = { onAccountsChanged() },
+                onOpenTransfer = { showTransfer = true },
             )
             }
             HomePage.Status -> {

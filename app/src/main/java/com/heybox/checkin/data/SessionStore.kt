@@ -86,6 +86,23 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         )
     }
 
+    /**
+     * 迁移导出用：只读本机存的登录凭据，不被官方 App 身份覆盖。
+     *
+     * [load] 会优先用官方 App 的 device_id / token，那些绑定旧设备，不能带走；
+     * 这里只取盒签自己登录时存下来的那一份。
+     */
+    internal fun storedSession(): SessionInfo? {
+        val heyboxId = decrypt(prefs.getString(key(KEY_HEYBOX_ID), null)) ?: return null
+        val pkey = decrypt(prefs.getString(key(KEY_PKEY), null)) ?: return null
+        return SessionInfo(
+            heyboxId = heyboxId,
+            pkey = pkey,
+            deviceId = decrypt(prefs.getString(key(KEY_DEVICE_ID), null)) ?: "",
+            tokenId = decrypt(prefs.getString(key(KEY_TOKEN), null)) ?: "",
+        )
+    }
+
     fun clear() {
         prefs.edit().clear().apply()
         historyPrefs.edit().clear().apply()

@@ -53,6 +53,7 @@ internal fun DataScreen(
     onBack: () -> Unit,
     onImport: (com.heybox.checkin.data.SharedSettings) -> Unit,
     onHistoryChanged: () -> Unit,
+    onOpenTransfer: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -125,7 +126,7 @@ internal fun DataScreen(
         Text("数据与备份", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
         Spacer(Modifier.height(3.dp))
         Text(
-            "换机时用备份带走历史与设置。",
+            "换机时用迁移包带走账号与历史，或单独导出备份与配置。",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
             fontSize = 11.5.sp,
@@ -133,6 +134,13 @@ internal fun DataScreen(
 
         Spacer(Modifier.height(18.dp))
         Card {
+            ChevronRow(
+                text = "换机迁移",
+                glyph = RowGlyph.Account,
+                note = "含登录态，口令加密",
+                onClick = onOpenTransfer,
+            )
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("导出签到记录", RowGlyph.Table, onClick = {
                 shareHistoryCsvByAccount(context, exportAccounts(context), accountTail)
             })

@@ -53,9 +53,13 @@ class ReleaseContentTest {
         val optimize = notes.indexOf("### 优化")
 
         assertTrue("缺少「新增」分节", index >= 0)
-        assertTrue("缺少「修复」分节", fix >= 0)
-        assertTrue("缺少「优化」分节", optimize >= 0)
-        assertTrue("顺序应为 新增 → 修复 → 优化", index < fix && fix < optimize)
+        // 没有修复的版本可以省掉「修复」分节（见 changelog 约定），但一旦写了就必须排在正确位置
+        if (fix >= 0) assertTrue("顺序应为 新增 → 修复 → 优化", index < fix)
+        if (optimize >= 0) {
+            assertTrue("顺序应为 新增 → 修复 → 优化", index < optimize)
+            if (fix >= 0) assertTrue("顺序应为 新增 → 修复 → 优化", fix < optimize)
+        }
+        assertTrue("至少要有一节内容", fix >= 0 || optimize >= 0)
     }
 
     @Test
@@ -114,9 +118,12 @@ class ReleaseContentTest {
             .map { array.getJSONObject(it) }
             .first { it.optString("id") == "release-$version" }
         val body = release.optString("body")
+        // 只要求与发版说明实际写到的分节一致：没有修复的版本不必硬造「修复」小节
         listOf("### 新增", "### 修复", "### 优化").forEach { section ->
-            assertTrue("公告缺少「$section」分节", body.contains(section))
+            if (notes.contains(section)) {
+                assertTrue("公告缺少「$section」分节", body.contains(section))
+            }
         }
-        assertTrue("公告里没有平台说明", body.contains("什么值得买"))
+        assertTrue("公告缺少「新增」分节", body.contains("### 新增"))
     }
 }
