@@ -142,4 +142,23 @@ class SessionHealthTest {
         assertNull(SessionHealth.daysLeft(null, now))
         assertEquals(3, SessionHealth.daysLeft(now + 3 * day + 1000L, now))
     }
+
+    @Test
+    fun `探测换到的新凭据不管结论是什么都要交出去写回`() {
+        val fresh = mapOf(
+            "access_token" to "tok-2",
+            "refresh_token" to "rt-2",
+            "access_token_expires_in" to "1800000000000",
+        )
+        assertEquals(fresh, SessionHealth.refreshedOf(SessionProbeResult.Ok(fresh)))
+        assertEquals(fresh, SessionHealth.refreshedOf(SessionProbeResult.Expired("过期", fresh)))
+        assertEquals(
+            fresh,
+            SessionHealth.refreshedOf(
+                SessionProbeResult.Unavailable(FailureKind.NETWORK, "断网", fresh),
+            ),
+        )
+        assertNull(SessionHealth.refreshedOf(SessionProbeResult.Ok()))
+        assertNull(SessionHealth.refreshedOf(SessionProbeResult.Unsupported))
+    }
 }

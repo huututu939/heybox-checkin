@@ -138,17 +138,33 @@ internal class PlatformStore(context: Context) {
         displayName: String? = null,
         expiresAt: Long? = null,
     ) {
-        val json = JSONObject().apply {
-            cookies.forEach { (name, value) -> put(name, value) }
-        }.toString()
         val editor = prefs.edit()
-            .putString(key(ref, KEY_COOKIE), encryptOrThrow(json))
+            .putString(key(ref, KEY_COOKIE), encryptOrThrow(encodeCookies(cookies)))
             .putBoolean(key(ref, KEY_EXPIRED), false)
         expiresAt?.let { editor.putLong(key(ref, KEY_EXPIRES_AT), it) }
         displayName?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
             ?.let { editor.putString(key(ref, KEY_DISPLAY_NAME), it) }
         editor.apply()
     }
+
+    /**
+     * 只把刷新后的凭据写回，不动「已过期」标记、昵称和到期时间。
+     *
+     * 登录态探测自己也可能把凭据换一轮：杉果刷新会让旧 refresh_token 立刻作废，
+     * 网易云的 MUSIC_U、B 站的 bili_ticket 也会被轮换。自检只是「问一句还在不在」，
+     * 不该顺手改账号状态，但新凭据必须留下——丢掉它，下一趟手里就是一张已经作废的
+     * 旧令牌，刷新被拒后账号会被判成登录过期。
+     */
+    fun updateCookies(ref: AccountRef, cookies: Map<String, String>) {
+        prefs.edit()
+            .putString(key(ref, KEY_COOKIE), encryptOrThrow(encodeCookies(cookies)))
+            .apply()
+    }
+
+    private fun encodeCookies(cookies: Map<String, String>): String =
+        JSONObject().apply {
+            cookies.forEach { (name, value) -> put(name, value) }
+        }.toString()
 
     /** 清掉记着的到期时间：重新登录后那份已经不准了。 */
     fun clearExpiresAt(ref: AccountRef) {

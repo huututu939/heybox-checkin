@@ -523,5 +523,8 @@ class SonkwoClientTest {
         assertTrue(result is SessionProbeResult.Ok)
         assertEquals("tok-2", bearer(fake.requests.first { it.url.contains("clockInfo") }))
         assertTrue(fake.requests.none { it.url.contains("clockInfo") && bearer(it) == "stale" })
+        // 刷新后旧 refresh_token 立刻作废：新令牌必须随结果带回去写回，丢掉它就等于掉登录
+        val fresh = (result as SessionProbeResult.Ok).refreshedCookies
+        assertEquals("rt-2", fresh?.get("refresh_token"))
     }
 }

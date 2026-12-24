@@ -53,8 +53,8 @@ internal object SessionHealth {
     /** 一轮体检最多花多久：账号多、网差时不能一直占着后台。 */
     const val PROBE_BUDGET_MS = 60_000L
 
-    /** 体检结果里带不带新的凭据：服务端轮换了 Cookie 时要写回，不能让体检把会话弄旧。 */
-    private fun refreshedOf(result: SessionProbeResult): Map<String, String>? = when (result) {
+    /** 探测结果里带不带新凭据：服务端轮换了 Cookie 就要写回，不能让探测把会话弄旧。 */
+    internal fun refreshedOf(result: SessionProbeResult): Map<String, String>? = when (result) {
         is SessionProbeResult.Ok -> result.refreshedCookies
         is SessionProbeResult.Expired -> result.refreshedCookies
         is SessionProbeResult.Unavailable -> result.refreshedCookies
@@ -147,7 +147,26 @@ internal object SessionHealth {
         }
         val cookies = PlatformStore(context).cookies(entry.ref)
             ?: return SessionProbeResult.Unsupported
-        return Platforms.probeSession(context, entry.platform, cookies)
+        val result = Platforms.probeSession(context, entry.platform, cookies)
+        rememberRefreshed(context, entry, result)
+        return result
+    }
+
+    /**
+     * 探测刷新了凭据就写回。
+     *
+     * 所有探测路径（每日体检、自检、诊断包）都要走这里：自检以前只拿结论不写回，
+     * 杉果刷新出来的新 refresh_token 被丢掉，旧的那张已经作废，下一趟就被判登录过期。
+     * 只换 Cookie，不动账号状态。
+     */
+    internal fun rememberRefreshed(
+        context: Context,
+        entry: AccountEntry,
+        result: SessionProbeResult,
+    ) {
+        refreshedOf(result)?.let { fresh ->
+            runCatching { PlatformStore(context).updateCookies(entry.ref, fresh) }
+        }
     }
 
     /**
@@ -178,10 +197,7 @@ internal object SessionHealth {
         today: Int,
     ) {
         val store = SessionStore(context)
-        // 服务端轮换了 Cookie 就写回：网易云的 MUSIC_U、什么值得买的 sess 都会被换
-        refreshedOf(result)?.let { fresh ->
-            runCatching { PlatformStore(context).saveCookies(entry.ref, fresh) }
-        }
+        // 刷新后的凭据已经由 probeAccount 写回（网易云的 MUSIC_U、杉果的 refresh_token 都会被换）
         when (result) {
             is SessionProbeResult.Expired -> {
                 // 今天已经签到成功过，就别因为一次探测把它标成过期：
