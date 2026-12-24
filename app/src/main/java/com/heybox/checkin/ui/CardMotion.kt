@@ -8,6 +8,9 @@ package com.heybox.checkin.ui
  * 这里只用一条 0→1 的进度，[cardFrameAt] 把进度映射成姿态——
  * 想调手感只改 [CompleteKeys] 这一张表。
  *
+ * 这是整页唯一手绘的庆祝仪式（光点、压扁、归档竖线都按它对齐）；
+ * 其它进场/转场一律走 [MotionToken] 的弹簧，不再手写落位表。
+ *
  * 关键帧和原型 `today-motion.html` 的 `@keyframes cardComplete` 一一对应。
  */
 internal data class CardFrame(
@@ -35,40 +38,8 @@ internal val CompleteKeys: List<Pair<Float, CardFrame>> = listOf(
 /** 整条时间线的时长（毫秒，还没按系统动画倍率缩放）。 */
 internal const val CompleteMs = 620
 
-/**
- * 一个元素「落进画面」时的那条时间线。
- *
- * 跟 [CompleteKeys] 同一套写法：一条进度 + 一张关键帧表。
- *
- * 进场不能只是「淡入 + 上移十几像素」——那是微调，6 寸屏上等于没做。
- * 这里是真的从下方落下来、落地压一下、再弹回去：
- * 位置和尺寸都变了，眼睛才看得见。
- */
-internal val DropKeys: List<Pair<Float, CardFrame>> = listOf(
-    // 从下方 24dp 进来，带一点缩小
-    0.00f to CardFrame(lift = 24f, scaleX = 0.96f, scaleY = 0.96f),
-    // 落地
-    0.42f to CardFrame(lift = 0f, scaleX = 1f, scaleY = 1f),
-    // 落地压扁
-    0.62f to CardFrame(lift = 0f, scaleX = 1.012f, scaleY = 0.976f),
-    // 弹回
-    0.82f to CardFrame(lift = 0f, scaleX = 0.998f, scaleY = 1.004f),
-    // 定住
-    1.00f to CardFrame(lift = 0f, scaleX = 1f, scaleY = 1f),
-)
-
-/** 落位整条时间线的时长（毫秒，还没按系统动画倍率缩放）。 */
-internal const val DropMs = 240
-
 /** 进度 → 卡片姿态，段内线性插值。 */
 internal fun cardFrameAt(progress: Float): CardFrame = frameAt(CompleteKeys, progress)
-
-/** 进度 → 落位姿态，段内线性插值。 */
-internal fun dropFrameAt(progress: Float, distance: Float = 24f): CardFrame {
-    val frame = frameAt(DropKeys, progress)
-    // 起点位移按距离缩放：卡片从 24dp 落下来，按钮只需要 10dp
-    return if (distance == 24f) frame else frame.copy(lift = frame.lift * (distance / 24f))
-}
 
 /** 进度 → 姿态，段内线性插值。 */
 private fun frameAt(keys: List<Pair<Float, CardFrame>>, progress: Float): CardFrame {

@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -265,11 +267,13 @@ private fun Viewfinder(modifier: Modifier = Modifier) {
 
 @Composable
 private fun ScanButton(text: String, primary: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
+            .pressScale(source, pressedScale = 0.94f)
             .clip(RoundedCornerShape(999.dp))
             .background(if (primary) Color(0xFFF2F4F5) else Color.White.copy(alpha = 0.12f))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {

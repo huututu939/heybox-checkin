@@ -1,18 +1,19 @@
 package com.heybox.checkin.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.delay
 
 /**
  * 弹窗改成同窗口 overlay。
@@ -74,20 +75,26 @@ internal fun DialogOverlayHost(
     host: DialogOverlayHost,
     modifier: Modifier = Modifier,
 ) {
+    val scale = rememberMotionScale()
     Box(modifier.fillMaxSize()) {
         for (slot in host.snapshot()) {
             key(slot) {
-                // 退场动画播完再真正移除
+                // 进场从不可见弹到可见；退场等弹簧真的收完再移除槽位，别「啪」地消失
+                val state = remember {
+                    MutableTransitionState(false).apply { targetState = true }
+                }
                 LaunchedEffect(slot.exiting) {
-                    if (slot.exiting) {
-                        delay(Motion.PageMs.toLong())
+                    if (slot.exiting) state.targetState = false
+                }
+                LaunchedEffect(state.isIdle, state.currentState, state.targetState) {
+                    if (state.isIdle && !state.currentState && !state.targetState) {
                         host.removeNow(slot)
                     }
                 }
                 AnimatedVisibility(
-                    visible = !slot.exiting,
-                    enter = Motion.dialogEnter(),
-                    exit = Motion.dialogExit(),
+                    visibleState = state,
+                    enter = Motion.dialogEnter(scale),
+                    exit = Motion.dialogExit(scale),
                 ) {
                     val content = slot.content
                     if (content != null) {

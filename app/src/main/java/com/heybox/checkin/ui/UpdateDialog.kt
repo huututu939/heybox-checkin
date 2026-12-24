@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -203,11 +205,14 @@ internal fun UpdateDialog(
             }
             if (info.changes.size > shown.size) {
                 Spacer(Modifier.height(2.dp))
+                val changesSource = remember { MutableInteractionSource() }
                 Text(
                     "全部 ${info.changes.size} 条改动 →",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.accent,
-                    modifier = Modifier.clickable { openUrl(context, info.url) },
+                    modifier = Modifier
+                        .pressScale(changesSource, pressedScale = 0.94f)
+                        .clickable(interactionSource = changesSource) { openUrl(context, info.url) },
                 )
             }
         } else {
@@ -276,14 +281,17 @@ internal fun UpdateDialog(
 
         Spacer(Modifier.height(10.dp))
         Row {
+            val downloadSource = remember { MutableInteractionSource() }
             Text(
                 "浏览器下载",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.accent,
-                modifier = Modifier.clickable {
-                    openUrl(context, info.url)
-                    onDismiss()
-                },
+                modifier = Modifier
+                    .pressScale(downloadSource, pressedScale = 0.94f)
+                    .clickable(interactionSource = downloadSource) {
+                        openUrl(context, info.url)
+                        onDismiss()
+                    },
             )
             if (onSkip != null) {
                 Text(
@@ -291,14 +299,17 @@ internal fun UpdateDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.line,
                 )
+                val skipSource = remember { MutableInteractionSource() }
                 Text(
                     "跳过这个版本",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.muted,
-                    modifier = Modifier.clickable {
-                        onSkip()
-                        onDismiss()
-                    },
+                    modifier = Modifier
+                        .pressScale(skipSource, pressedScale = 0.94f)
+                        .clickable(interactionSource = skipSource) {
+                            onSkip()
+                            onDismiss()
+                        },
                 )
             }
         }

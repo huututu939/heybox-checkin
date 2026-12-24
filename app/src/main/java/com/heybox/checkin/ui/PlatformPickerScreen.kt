@@ -1,5 +1,9 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.runtime.remember
+
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,13 +75,15 @@ internal fun PlatformPickerScreen(
         Platform.entries.forEach { platform ->
             val count = used[platform] ?: 0
             val full = count >= MAX_ACCOUNTS_PER_PLATFORM
+            val source = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 64.dp)
+                    .pressScale(source, pressedScale = 0.97f, enabled = !full)
                     .clip(RoundedCornerShape(20.dp))
                     .background(if (full) Ink.raised.copy(alpha = 0.35f) else Ink.raised.copy(alpha = 0.55f))
-                    .clickable(enabled = !full) { onPick(platform) }
+                    .clickable(interactionSource = source, enabled = !full) { onPick(platform) }
                     .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

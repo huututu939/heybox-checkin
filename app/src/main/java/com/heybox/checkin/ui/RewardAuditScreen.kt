@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -168,11 +170,13 @@ private fun AuditAccountRow(
     item: com.heybox.checkin.data.AuditAccount,
     onOpenAccount: (AccountRef) -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(source, pressedScale = 0.975f)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(role = Role.Button) { onOpenAccount(item.ref) }
+            .clickable(interactionSource = source, role = Role.Button) { onOpenAccount(item.ref) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

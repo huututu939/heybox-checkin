@@ -1,6 +1,9 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -10,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,13 +42,27 @@ internal fun FilterChip(
     /** 前面的图形：记录页的账号胶囊用它标平台，不然同名账号分不出来。 */
     leading: (@Composable () -> Unit)? = null,
 ) {
+    val scale = rememberMotionScale()
+    val source = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        if (selected) Ink.raised else Color.Transparent,
+        MotionToken.Control.spec(scale),
+        label = "chipBackground",
+    )
     Row(
         modifier = modifier
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .pressScale(source, pressedScale = 0.94f)
             .clip(RoundedCornerShape(99.dp))
-            .background(if (selected) Ink.raised else Color.Transparent)
+            .background(bg)
             // 用 selectable 而不是 clickable：屏幕阅读器要能念出「已选中」
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .selectable(
+                selected = selected,
+                interactionSource = source,
+                indication = LocalIndication.current,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -183,6 +185,7 @@ internal fun LogScreen(onBack: () -> Unit) {
             // 颜色要在外面取：drawBehind 的 lambda 不是 composable 作用域
             val lineColor = Ink.line
             val surface = Ink.surface
+            val scale = rememberMotionScale()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -221,6 +224,11 @@ internal fun LogScreen(onBack: () -> Unit) {
                             fontFamily = FontFamily.Monospace,
                             fontSize = 10.5.sp,
                             lineHeight = 16.sp,
+                            // 新追加的行弹进来，其余行跟着让位
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionToken.Control.spec(scale),
+                                placementSpec = MotionToken.Bounce.spec(scale),
+                            ),
                         )
                     }
                 }
@@ -253,15 +261,17 @@ private fun Boxed(text: String) {
 
 @Composable
 private fun LogAction(text: String, muted: Boolean = false, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
         color = if (muted) Ink.muted else Ink.accent,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
+            .pressScale(source, pressedScale = 0.94f)
             .clip(RoundedCornerShape(10.dp))
             .background(Ink.raised.copy(alpha = 0.5f))
-            .clickable(onClick = onClick, role = Role.Button)
+            .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     )
 }

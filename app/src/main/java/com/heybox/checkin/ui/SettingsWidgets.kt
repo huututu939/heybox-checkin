@@ -1,9 +1,12 @@
 package com.heybox.checkin.ui
 
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -130,11 +133,17 @@ internal fun PermissionRow(
     glyph: PermGlyph,
     onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(source, pressedScale = 0.975f)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = ok != true, onClick = onClick)
+            .clickable(
+                interactionSource = source,
+                enabled = ok != true,
+                onClick = onClick,
+            )
             .padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -168,11 +177,13 @@ internal fun ChevronRow(
     onClick: () -> Unit,
 ) {
     val muted = Ink.muted
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(source, pressedScale = 0.975f)
             // 这是一行可点的入口：屏幕阅读器要念得出「按钮」
-            .clickable(onClick = onClick, role = Role.Button)
+            .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
             .padding(vertical = 13.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -227,12 +238,27 @@ internal fun ChevronRow(
 
 @Composable
 internal fun SegmentedOption(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val scale = rememberMotionScale()
+    val source = remember { MutableInteractionSource() }
+    val bg by animateColorAsState(
+        if (selected) Ink.surface else Color.Transparent,
+        MotionToken.Control.spec(scale),
+        label = "segmentedOption",
+    )
     Box(
         modifier = modifier
             .height(34.dp)
+            .pressScale(source, pressedScale = 0.96f)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Ink.surface else Color.Transparent)
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton),
+            .background(bg)
+            // 用 selectable 而不是 clickable：屏幕阅读器要能念出「已选中」
+            .selectable(
+                selected = selected,
+                interactionSource = source,
+                indication = LocalIndication.current,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -271,12 +297,19 @@ internal fun HourStepper(
 
 @Composable
 private fun StepButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(30.dp)
+            .pressScale(source, pressedScale = 0.90f, enabled = enabled)
             .clip(RoundedCornerShape(9.dp))
             .background(if (enabled) Ink.surface else Ink.raised)
-            .clickable(enabled = enabled, onClick = onClick, role = Role.Button),
+            .clickable(
+                interactionSource = source,
+                enabled = enabled,
+                onClick = onClick,
+                role = Role.Button,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -596,10 +629,12 @@ private fun EntryTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = modifier
+            .pressScale(source, pressedScale = 0.97f)
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick, role = Role.Button)
+            .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
             .glass(18.dp)
             .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

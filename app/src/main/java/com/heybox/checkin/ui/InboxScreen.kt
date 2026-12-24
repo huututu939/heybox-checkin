@@ -1,9 +1,15 @@
 package com.heybox.checkin.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -169,12 +175,19 @@ private fun HeaderIcon(
     draw: DrawScope.(Color) -> Unit,
 ) {
     val tint = if (enabled) color else color.copy(alpha = 0.35f)
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(38.dp)
+            .pressScale(source, pressedScale = 0.90f, enabled = enabled)
             .clip(RoundedCornerShape(11.dp))
             .background(Ink.raised.copy(alpha = 0.45f))
-            .clickable(enabled = enabled, onClickLabel = label, onClick = onClick)
+            .clickable(
+                interactionSource = source,
+                enabled = enabled,
+                onClickLabel = label,
+                onClick = onClick,
+            )
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
@@ -227,11 +240,15 @@ private fun InboxCard(
     onToggle: () -> Unit,
     onOpenLink: (String) -> Unit,
 ) {
+    val scale = rememberMotionScale()
+    val source = remember { MutableInteractionSource() }
+    val linkSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(source, pressedScale = 0.98f)
             .glass(20.dp, raised = false)
-            .clickable(onClick = onToggle)
+            .clickable(interactionSource = source, onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -260,30 +277,40 @@ private fun InboxCard(
             )
         }
 
-        if (expanded) {
-            if (message.body.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                InboxBody(message.body)
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = MotionToken.Control.spec(scale)) +
+                fadeIn(animationSpec = MotionToken.Control.spec(scale)),
+            exit = shrinkVertically(animationSpec = MotionToken.Control.spec(scale)) +
+                fadeOut(animationSpec = MotionToken.Control.spec(scale)),
+        ) {
+            Column {
+                if (message.body.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    InboxBody(message.body)
+                }
+                message.image?.let { image ->
+                    Spacer(Modifier.height(10.dp))
+                    InboxRemoteImage(image)
+                }
+                message.link?.let { link ->
+                    Spacer(Modifier.height(7.dp))
+                    Text(
+                        "查看详情",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.accent,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier
+                            .padding(start = 14.dp)
+                            .pressScale(linkSource, pressedScale = 0.94f)
+                            .clip(RoundedCornerShape(7.dp))
+                            .clickable(interactionSource = linkSource) { onOpenLink(link) }
+                            .padding(vertical = 4.dp),
+                    )
+                }
             }
-            message.image?.let { image ->
-                Spacer(Modifier.height(10.dp))
-                InboxRemoteImage(image)
-            }
-            message.link?.let { link ->
-                Spacer(Modifier.height(7.dp))
-                Text(
-                    "查看详情",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier
-                        .padding(start = 14.dp)
-                        .clip(RoundedCornerShape(7.dp))
-                        .clickable { onOpenLink(link) }
-                        .padding(vertical = 4.dp),
-                )
-            }
-        } else {
+        }
+        if (!expanded) {
             val preview = inboxPreview(message)
             if (preview.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))

@@ -280,6 +280,8 @@ internal fun DialogActions(
     danger: Boolean = false,
     primaryEnabled: Boolean = true,
 ) {
+    val primarySource = remember { MutableInteractionSource() }
+    val secondarySource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -290,6 +292,8 @@ internal fun DialogActions(
         if (secondary != null) {
             TextButton(
                 onClick = onSecondary,
+                modifier = Modifier.pressScale(secondarySource, pressedScale = 0.95f),
+                interactionSource = secondarySource,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Text(secondary, style = MaterialTheme.typography.labelLarge, color = Ink.muted)
@@ -298,6 +302,9 @@ internal fun DialogActions(
         Spacer(Modifier.height(0.dp))
         Button(
             onClick = onPrimary,
+            modifier = Modifier
+                .pressScale(primarySource, pressedScale = 0.95f)
+                .height(42.dp),
             enabled = primaryEnabled,
             shape = RoundedCornerShape(13.dp),
             colors = ButtonDefaults.buttonColors(
@@ -307,7 +314,7 @@ internal fun DialogActions(
                 disabledContentColor = Ink.muted,
             ),
             contentPadding = PaddingValues(horizontal = 20.dp),
-            modifier = Modifier.height(42.dp),
+            interactionSource = primarySource,
         ) {
             Text(primary, style = MaterialTheme.typography.labelLarge)
         }

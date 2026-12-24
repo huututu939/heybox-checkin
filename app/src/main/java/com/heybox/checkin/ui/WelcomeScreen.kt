@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -158,16 +160,20 @@ internal fun footerText(): String = "v${BuildConfig.VERSION_NAME}"
 
 @Composable
 private fun ConsentRow(agreed: Boolean, onToggle: () -> Unit) {
+    val scale = rememberMotionScale()
+    val source = remember { MutableInteractionSource() }
     val boxColor by animateColorAsState(
         targetValue = if (agreed) Ink.ink else Color.Transparent,
+        animationSpec = MotionToken.Control.spec(scale),
         label = "consentBox",
     )
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(source, pressedScale = 0.98f)
             .clip(RoundedCornerShape(14.dp))
             .background(Ink.raised)
-            .clickable(onClick = onToggle)
+            .clickable(interactionSource = source, onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,
     ) {

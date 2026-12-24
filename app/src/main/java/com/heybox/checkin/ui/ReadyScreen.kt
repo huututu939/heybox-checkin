@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -188,13 +190,15 @@ internal fun ReadyScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("盒签", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+            val skipSource = remember { MutableInteractionSource() }
             Text(
                 "跳过",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.accent,
                 modifier = Modifier
+                    .pressScale(skipSource, pressedScale = 0.92f)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { onDone(autoSign) }
+                    .clickable(interactionSource = skipSource) { onDone(autoSign) }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
         }
@@ -371,12 +375,14 @@ private fun ReadyRow(
 ) {
     // 就绪后不再挂入口：状态已经说明一切，再留一个箭头只会让人以为还要点
     val effectiveAction = if (ok && !clickableWhenOk) null else onAction
+    val rowSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(rowSource, pressedScale = 0.975f, enabled = effectiveAction != null)
             .then(
                 if (effectiveAction != null) {
-                    Modifier.clickable(onClick = effectiveAction, role = Role.Button)
+                    Modifier.clickable(interactionSource = rowSource, onClick = effectiveAction, role = Role.Button)
                 } else {
                     Modifier
                 },

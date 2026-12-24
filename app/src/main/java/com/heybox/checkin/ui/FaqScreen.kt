@@ -1,8 +1,15 @@
 package com.heybox.checkin.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -395,10 +402,18 @@ private fun FaqSectionCard(
 
 @Composable
 private fun FaqRow(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
+    val scale = rememberMotionScale()
+    val source = remember { MutableInteractionSource() }
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = MotionToken.Control.spec(scale),
+        label = "faqChevron",
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle, role = Role.Button)
+            .pressScale(source, pressedScale = 0.975f)
+            .clickable(interactionSource = source, onClick = onToggle, role = Role.Button)
             .padding(vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -417,18 +432,26 @@ private fun FaqRow(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium,
                 color = Ink.muted,
                 fontSize = 16.sp,
-                modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 90f else 0f },
+                modifier = Modifier.graphicsLayer { rotationZ = rotation },
             )
         }
-        if (expanded) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                faq.answer,
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 12.5.sp,
-                lineHeight = 20.sp,
-            )
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(animationSpec = MotionToken.Control.spec(scale)) +
+                fadeIn(animationSpec = MotionToken.Control.spec(scale)),
+            exit = shrinkVertically(animationSpec = MotionToken.Control.spec(scale)) +
+                fadeOut(animationSpec = MotionToken.Control.spec(scale)),
+        ) {
+            Column {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    faq.answer,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 12.5.sp,
+                    lineHeight = 20.sp,
+                )
+            }
         }
     }
 }

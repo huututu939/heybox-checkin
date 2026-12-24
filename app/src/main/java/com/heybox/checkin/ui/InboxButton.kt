@@ -4,12 +4,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,17 +36,19 @@ import com.heybox.checkin.ui.theme.liquidGlass
 @Composable
 internal fun InboxButton(unread: Int, onClick: () -> Unit) {
     val label = if (unread > 0) "收件箱，$unread 条未读" else "收件箱"
+    val source = remember { MutableInteractionSource() }
     Box {
         Box(
             modifier = Modifier
                 .size(42.dp)
+                .pressScale(source, pressedScale = 0.90f)
                 .liquidGlass(
                     spec = LiquidGlassSpecs.Regular,
                     shape = RoundedCornerShape(15.dp),
                     radius = 15.dp,
                 )
                 .semantics { contentDescription = label }
-                .clickable(role = Role.Button, onClick = onClick),
+                .clickable(interactionSource = source, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             EnvelopeGlyph(modifier = Modifier.size(20.dp), color = Ink.ink)

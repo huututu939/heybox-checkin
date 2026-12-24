@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -136,12 +138,14 @@ fun LoginScreen(
             .padding(horizontal = 22.dp, vertical = 24.dp),
     ) {
         if (onCancel != null) {
+            val backSource = remember { MutableInteractionSource() }
             Text(
                 "← 返回",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Ink.muted,
                 modifier = Modifier
-                    .clickable { onCancel() }
+                    .pressScale(backSource, pressedScale = 0.94f)
+                    .clickable(interactionSource = backSource) { onCancel() }
                     .padding(vertical = 4.dp),
             )
             Spacer(Modifier.height(18.dp))

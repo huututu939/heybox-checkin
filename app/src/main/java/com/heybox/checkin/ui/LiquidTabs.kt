@@ -2,7 +2,6 @@ package com.heybox.checkin.ui
 
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -79,7 +78,9 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.math.roundToInt
 import kotlin.math.tanh
 import kotlinx.coroutines.CoroutineScope
@@ -107,13 +108,15 @@ internal class DampedTabDrag(
     initialIndex: Int,
     private val tabWidthPx: () -> Float,
     private val onSettled: (Int) -> Unit,
+    private val scale: Float = 1f,
 ) {
-    private val valueSpec = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
-    private val velocitySpec = spring(dampingRatio = 0.5f, stiffness = 300f, visibilityThreshold = 5f)
-    private val pressSpec = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f)
-    private val scaleXSpec = spring(dampingRatio = 0.6f, stiffness = 250f, visibilityThreshold = 0.001f)
-    private val scaleYSpec = spring(dampingRatio = 0.7f, stiffness = 250f, visibilityThreshold = 0.001f)
-    private val shiftSpec = spring(dampingRatio = 1f, stiffness = 300f, visibilityThreshold = 0.5f)
+    // 特例弹簧：拖拽跟手要「硬且不回弹」（token 里没有对应的一档），同样吃系统动画倍率
+    private val valueSpec = Motion.springSpec<Float>(0.20f, 1f, scale)
+    private val velocitySpec = Motion.springSpec<Float>(0.36f, 0.5f, scale)
+    private val pressSpec = Motion.springSpec<Float>(0.20f, 1f, scale)
+    private val scaleXSpec = Motion.springSpec<Float>(0.40f, 0.60f, scale)
+    private val scaleYSpec = Motion.springSpec<Float>(0.40f, 0.70f, scale)
+    private val shiftSpec = Motion.springSpec<Float>(0.36f, 1f, scale)
 
     val value = Animatable(initialIndex.toFloat(), 0.001f)
     val velocity = Animatable(0f, 5f)
@@ -275,6 +278,7 @@ internal fun LiquidBottomBar(
 
     val currentTab by rememberUpdatedState(tab)
     val onTabNow by rememberUpdatedState(onTab)
+    val motionScale = rememberMotionScale()
 
     val drag = remember(tabs.size) {
         DampedTabDrag(
@@ -286,15 +290,29 @@ internal fun LiquidBottomBar(
                 val settled = tabs.getOrNull(index) ?: return@DampedTabDrag
                 if (settled != currentTab) onTabNow(settled)
             },
+            scale = motionScale,
         )
     }
 
-    // 点页签、代码切页时，选中块滑到新位置
+    // 选中块滑向新页签时用 Control 弹簧（带一点轻过冲），跟页面转场同一套手感
     LaunchedEffect(tab) {
         drag.value.animateTo(
             targetValue = tabs.indexOf(tab).coerceAtLeast(0).toFloat(),
-            animationSpec = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = 0.001f),
+            animationSpec = MotionToken.Control.spec(motionScale),
         )
+    }
+
+    // 切到新页签：玻璃珠和里面的图标一起弹一下
+    val selectionPop = remember { Animatable(0f) }
+    var lastSelectedTab by remember { mutableStateOf(tab) }
+    LaunchedEffect(tab) {
+        if (tab != lastSelectedTab) {
+            lastSelectedTab = tab
+            if (motionScale > 0f) {
+                selectionPop.snapTo(0f)
+                selectionPop.animateTo(1f, MotionToken.Bounce.spec(motionScale))
+            }
+        }
     }
 
     // 页签图标单独录一层：选中玻璃珠要把「页面内容」和「页签图标」合起来折射，
@@ -468,8 +486,9 @@ internal fun LiquidBottomBar(
                             // 缩放放在最外面这一层：drawBackdrop 内部的 layerBlock 会把玻璃裁在自己的
                             // 原始高度里，按下放大时上沿会出现一条直边
                             val v = drag.velocity.value / 10f
-                            scaleX = drag.scaleX.value / (1f - (v * 0.75f).coerceIn(-0.12f, 0.12f))
-                            scaleY = drag.scaleY.value * (1f - (v * 0.25f).coerceIn(-0.10f, 0.10f))
+                            val pop = 1f + 0.07f * sin((PI * selectionPop.value.coerceIn(0f, 1f)).toFloat())
+                            scaleX = drag.scaleX.value / (1f - (v * 0.75f).coerceIn(-0.12f, 0.12f)) * pop
+                            scaleY = drag.scaleY.value * (1f - (v * 0.25f).coerceIn(-0.10f, 0.10f)) * pop
                             // 静止必须在栏里居中：珠子跟栏同高，往上抬就会顶出栏外、看着偏心。
                             // 「浮起」只做按下的 1.5dp，配合放大与阴影，读作被按起来
                             translationY = -(1.5f * press).dp.toPx()

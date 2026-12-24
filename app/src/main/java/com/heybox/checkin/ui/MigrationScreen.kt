@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -1111,12 +1113,14 @@ private fun MigrationButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .height(48.dp)
+            .pressScale(source, pressedScale = 0.96f)
             .clip(RoundedCornerShape(16.dp))
             .background(if (primary) Ink.ink else Ink.raised)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(interactionSource = source, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(

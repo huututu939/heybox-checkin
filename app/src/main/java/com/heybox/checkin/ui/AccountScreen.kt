@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -84,11 +86,13 @@ internal fun AccountScreen(
         }
 
         if (accounts.size < MAX_ACCOUNTS_TOTAL) {
+            val addSource = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pressScale(addSource, pressedScale = 0.98f)
                     .glass(20.dp, raised = false)
-                    .clickable(onClick = onAdd, role = Role.Button)
+                    .clickable(interactionSource = addSource, onClick = onAdd, role = Role.Button)
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -186,6 +190,7 @@ private fun AccountRow(
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (account.expired || !account.hasCredentials) {
+                val reloginSource = remember { MutableInteractionSource() }
                 Text(
                     "重新登录",
                     style = MaterialTheme.typography.bodySmall,
@@ -193,20 +198,23 @@ private fun AccountRow(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
+                        .pressScale(reloginSource, pressedScale = 0.92f)
                         .clip(RoundedCornerShape(9.dp))
                         .background(Ink.accent)
-                        .clickable(onClick = onRelogin, role = Role.Button)
+                        .clickable(interactionSource = reloginSource, onClick = onRelogin, role = Role.Button)
                         .padding(horizontal = 11.dp, vertical = 5.dp),
                 )
             }
+            val logoutSource = remember { MutableInteractionSource() }
             Text(
                 "退出",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.error,
                 fontSize = 12.sp,
                 modifier = Modifier
+                    .pressScale(logoutSource, pressedScale = 0.92f)
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onLogout, role = Role.Button)
+                    .clickable(interactionSource = logoutSource, onClick = onLogout, role = Role.Button)
                     .padding(horizontal = 4.dp, vertical = 4.dp),
             )
         }

@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
@@ -516,6 +518,7 @@ private fun SklandWebLoginPane(
                 fontSize = 11.sp,
             )
             Spacer(Modifier.weight(1f))
+            val readSource = remember { MutableInteractionSource() }
             Text(
                 "我已登录",
                 style = MaterialTheme.typography.bodyMedium,
@@ -523,9 +526,10 @@ private fun SklandWebLoginPane(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
                 modifier = Modifier
+                    .pressScale(readSource, pressedScale = 0.94f)
                     .clip(RoundedCornerShape(999.dp))
                     .background(Ink.ink)
-                    .clickable { readNow() }
+                    .clickable(interactionSource = readSource) { readNow() }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }
@@ -831,6 +835,7 @@ private fun QrLoginPane(
         }
         if (state is QrState.Blocked && onUsePhone != null) {
             Spacer(Modifier.height(12.dp))
+            val phoneSource = remember { MutableInteractionSource() }
             Text(
                 "改用手机号登录 →",
                 style = MaterialTheme.typography.bodyMedium,
@@ -838,9 +843,10 @@ private fun QrLoginPane(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
                 modifier = Modifier
+                    .pressScale(phoneSource, pressedScale = 0.94f)
                     .clip(RoundedCornerShape(999.dp))
                     .background(Ink.accent.copy(alpha = 0.12f))
-                    .clickable { onUsePhone() }
+                    .clickable(interactionSource = phoneSource) { onUsePhone() }
                     .padding(horizontal = 14.dp, vertical = 9.dp),
             )
         }
@@ -1027,18 +1033,21 @@ private fun WebLoginPane(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val pasteSource = remember { MutableInteractionSource() }
             Text(
                 "粘贴 Cookie",
                 style = NumberTiny,
                 color = Ink.muted,
                 fontSize = 11.sp,
                 modifier = Modifier
+                    .pressScale(pasteSource, pressedScale = 0.92f)
                     .clip(RoundedCornerShape(999.dp))
                     .background(Ink.surface.copy(alpha = 0.9f))
-                    .clickable { pasteOpen = true }
+                    .clickable(interactionSource = pasteSource) { pasteOpen = true }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
             Spacer(Modifier.weight(1f))
+            val checkSource = remember { MutableInteractionSource() }
             Text(
                 "我已登录",
                 style = MaterialTheme.typography.bodyMedium,
@@ -1046,9 +1055,10 @@ private fun WebLoginPane(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
                 modifier = Modifier
+                    .pressScale(checkSource, pressedScale = 0.94f)
                     .clip(RoundedCornerShape(999.dp))
                     .background(Ink.ink)
-                    .clickable { checkNow() }
+                    .clickable(interactionSource = checkSource) { checkNow() }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }
@@ -1531,6 +1541,7 @@ private fun KuroWebLoginPane(
                 fontSize = 11.sp,
             )
             Spacer(Modifier.weight(1f))
+            val readSource = remember { MutableInteractionSource() }
             Text(
                 "我已登录",
                 style = MaterialTheme.typography.bodyMedium,
@@ -1538,9 +1549,10 @@ private fun KuroWebLoginPane(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
                 modifier = Modifier
+                    .pressScale(readSource, pressedScale = 0.94f)
                     .clip(RoundedCornerShape(999.dp))
                     .background(Ink.ink)
-                    .clickable { readNow() }
+                    .clickable(interactionSource = readSource) { readNow() }
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             )
         }
@@ -1692,6 +1704,7 @@ private fun KuroPhoneForm(
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(10.dp))
+                val codeSource = remember { MutableInteractionSource() }
                 Text(
                     when {
                         sending -> "发送中…"
@@ -1703,8 +1716,12 @@ private fun KuroPhoneForm(
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 13.sp,
                     modifier = Modifier
+                        .pressScale(codeSource, pressedScale = 0.92f, enabled = !sending && countdown == 0)
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable(enabled = !sending && countdown == 0) { sendCode() }
+                        .clickable(
+                            interactionSource = codeSource,
+                            enabled = !sending && countdown == 0,
+                        ) { sendCode() }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
@@ -1719,6 +1736,7 @@ private fun KuroPhoneForm(
             }
 
             Spacer(Modifier.height(16.dp))
+            val loginSource = remember { MutableInteractionSource() }
             Text(
                 if (loggingIn) "正在登录…" else "登录",
                 style = MaterialTheme.typography.bodyMedium,
@@ -1727,9 +1745,10 @@ private fun KuroPhoneForm(
                 fontSize = 14.sp,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pressScale(loginSource, pressedScale = 0.97f, enabled = !loggingIn)
                     .clip(RoundedCornerShape(14.dp))
                     .background(if (loggingIn) Ink.muted else Ink.ink)
-                    .clickable(enabled = !loggingIn) { login() }
+                    .clickable(interactionSource = loginSource, enabled = !loggingIn) { login() }
                     .padding(vertical = 13.dp),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )

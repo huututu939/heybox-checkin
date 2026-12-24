@@ -863,6 +863,8 @@ private fun App(
         if (previewInbox) previewInboxMessages() else null
     }
 
+    // 全局越界回弹：所有竖向滚动容器拖到尽头都有橡皮筋，不用逐页改
+    ProvideBounceOverscroll {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -871,26 +873,31 @@ private fun App(
         if (previewGlass) {
             GlassLabScreen()
         } else if (previewWelcome || (!noticeAccepted && !previewHome && !previewLogin && !previewCode && !previewExpired && !previewReady && previewPlatform == null)) {
-            WelcomeScreen(
-                onAccept = {
-                    if (!previewWelcome) store.acceptNotice(NOTICE_VERSION)
-                    noticeAccepted = true
-                },
-            )
+            SpringEnter {
+                WelcomeScreen(
+                    onAccept = {
+                        if (!previewWelcome) store.acceptNotice(NOTICE_VERSION)
+                        noticeAccepted = true
+                    },
+                )
+            }
         } else if (previewLogin || adding || addPlatform != null) {
             // 加账号的顺序：先选平台，再进那个平台的登录方式
             if (previewLogin) {
                 val loginSlot = addSlot
                 val loginStore = remember(loginSlot) { SessionStore(context, loginSlot) }
-                LoginScreen(
-                    context = context,
-                    store = loginStore,
-                    adding = false,
-                    onCancel = null,
-                    onLoggedIn = { },
-                    previewCode = previewCode,
-                )
+                SpringEnter {
+                    LoginScreen(
+                        context = context,
+                        store = loginStore,
+                        adding = false,
+                        onCancel = null,
+                        onLoggedIn = { },
+                        previewCode = previewCode,
+                    )
+                }
             } else if (addPlatform == null) {
+                SpringEnter {
                 PlatformPickerScreen(
                     used = accounts.groupingBy { it.platform }.eachCount(),
                     onBack = {
@@ -905,10 +912,12 @@ private fun App(
                         addPlatform = platform
                     },
                 )
+                }
             } else if (addPlatform == Platform.HEYBOX) {
                 val loginSlot = addSlot
                 // store 必须随槽位稳定重建：LoginFlow 里的 store 会决定凭据写到哪个账号
                 val loginStore = remember(loginSlot) { SessionStore(context, loginSlot) }
+                SpringEnter {
                 LoginScreen(
                     context = context,
                     store = loginStore,
@@ -947,8 +956,10 @@ private fun App(
                     },
                     previewCode = previewCode,
                 )
+                }
             } else {
                 val platform = addPlatform ?: Platform.BILIBILI
+                SpringEnter {
                 PlatformLoginScreen(
                     platform = platform,
                     onBack = { addPlatform = null },
@@ -966,9 +977,11 @@ private fun App(
                         accounts = AccountRegistry.all(context)
                     },
                 )
+                }
             }
         } else if (readyActive) {
             // 第一个账号刚登录：把权限、自启动和一次真实签到走完再进首页
+            SpringEnter {
             ReadyScreen(
                 context = context,
                 store = store,
@@ -994,8 +1007,9 @@ private fun App(
                     accounts = AccountRegistry.all(context)
                 },
             )
+            }
         } else {
-            FadeInUp {
+            SpringEnter {
                 HomeScreen(
                     context = context,
                     store = store,
@@ -1091,5 +1105,6 @@ private fun App(
                 )
             }
         }
+    }
     }
 }

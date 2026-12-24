@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -233,11 +235,13 @@ private fun KeepAliveGuideRow(
     onClick: () -> Unit,
 ) {
     val ok = item.status == KeepAliveStatus.READY
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(source, pressedScale = 0.975f, enabled = !ok)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = !ok, onClick = onClick)
+            .clickable(interactionSource = source, enabled = !ok, onClick = onClick)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -261,13 +265,15 @@ private fun KeepAliveManualRow(
     onOpenSettings: (() -> Unit)?,
     onToggle: (Boolean) -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .pressScale(source, pressedScale = 0.975f, enabled = onOpenSettings != null)
             .clip(RoundedCornerShape(10.dp))
             .then(
                 if (onOpenSettings != null) {
-                    Modifier.clickable(onClick = onOpenSettings)
+                    Modifier.clickable(interactionSource = source, onClick = onOpenSettings)
                 } else {
                     Modifier
                 },

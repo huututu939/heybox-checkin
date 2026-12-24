@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -168,6 +170,7 @@ internal fun AccountDetailScreen(
                 busy -> null
                 else -> onRun
             }
+            val actionSource = remember { MutableInteractionSource() }
             Text(
                 when {
                     running -> "执行中"
@@ -185,6 +188,7 @@ internal fun AccountDetailScreen(
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
                 modifier = Modifier
+                    .pressScale(actionSource, pressedScale = 0.94f, enabled = action != null)
                     .clip(RoundedCornerShape(999.dp))
                     .background(
                         when {
@@ -194,7 +198,13 @@ internal fun AccountDetailScreen(
                             else -> Ink.ink
                         },
                     )
-                    .then(if (action == null) Modifier else Modifier.clickable(onClick = action, role = Role.Button))
+                    .then(
+                        if (action == null) {
+                            Modifier
+                        } else {
+                            Modifier.clickable(interactionSource = actionSource, onClick = action, role = Role.Button)
+                        },
+                    )
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             )
         }
@@ -383,11 +393,13 @@ internal fun AccountDetailScreen(
                     )
                 },
             )
+            val deleteSource = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(52.dp)
-                    .clickable { askDelete = true },
+                    .pressScale(deleteSource, pressedScale = 0.975f)
+                    .clickable(interactionSource = deleteSource) { askDelete = true },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("删除账号", style = MaterialTheme.typography.bodyMedium, color = Ink.error, fontSize = 14.sp)
@@ -525,12 +537,14 @@ private fun SummaryCard(
             ((it - System.currentTimeMillis()) / 86_400_000L).toInt()
         }
         if (daysLeft != null && daysLeft <= 3) {
+            val reloginSource = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pressScale(reloginSource, pressedScale = 0.975f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Ink.raised)
-                    .clickable(onClick = onRelogin, role = Role.Button)
+                    .clickable(interactionSource = reloginSource, onClick = onRelogin, role = Role.Button)
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1265,6 +1279,7 @@ private fun MihoyoBbsRow(
             },
         )
         // 风控验证时重新扫码没用，别把这个入口摆在提示下面误导人
+        val rescanSource = remember { MutableInteractionSource() }
         if (enabled && !captcha) {
             Text(
                 "重新扫码",
@@ -1272,9 +1287,10 @@ private fun MihoyoBbsRow(
                 color = Ink.accent,
                 fontSize = 12.sp,
                 modifier = Modifier
+                    .pressScale(rescanSource, pressedScale = 0.92f)
                     .clip(RoundedCornerShape(999.dp))
                     .background(Ink.accent.copy(alpha = 0.12f))
-                    .clickable { onRescan() }
+                    .clickable(interactionSource = rescanSource) { onRescan() }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
@@ -1425,14 +1441,16 @@ private fun MaxForumsStepper(value: Int, onChange: (Int) -> Unit) {
             .padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val decSource = remember { MutableInteractionSource() }
         Text(
             "−",
             style = MaterialTheme.typography.bodyMedium,
             color = if (index == 0) Ink.muted else Ink.ink,
             fontSize = 15.sp,
             modifier = Modifier
+                .pressScale(decSource, pressedScale = 0.88f, enabled = index > 0)
                 .clip(CircleShape)
-                .clickable(enabled = index > 0) { onChange(steps[index - 1]) }
+                .clickable(interactionSource = decSource, enabled = index > 0) { onChange(steps[index - 1]) }
                 .padding(horizontal = 9.dp, vertical = 3.dp),
         )
         Text(
@@ -1443,14 +1461,16 @@ private fun MaxForumsStepper(value: Int, onChange: (Int) -> Unit) {
             modifier = Modifier.width(28.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
+        val incSource = remember { MutableInteractionSource() }
         Text(
             "＋",
             style = MaterialTheme.typography.bodyMedium,
             color = if (index == steps.lastIndex) Ink.muted else Ink.ink,
             fontSize = 15.sp,
             modifier = Modifier
+                .pressScale(incSource, pressedScale = 0.88f, enabled = index < steps.lastIndex)
                 .clip(CircleShape)
-                .clickable(enabled = index < steps.lastIndex) { onChange(steps[index + 1]) }
+                .clickable(interactionSource = incSource, enabled = index < steps.lastIndex) { onChange(steps[index + 1]) }
                 .padding(horizontal = 9.dp, vertical = 3.dp),
         )
     }

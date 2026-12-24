@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -149,12 +151,15 @@ internal fun MonthlyReportScreen(
             )
             if (report.unpaid > 0) {
                 Spacer(Modifier.height(5.dp))
+                val auditSource = remember { MutableInteractionSource() }
                 Text(
                     "奖励未到账 ${report.unpaid} 天 · 查看对账",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.accent,
                     fontSize = 11.5.sp,
-                    modifier = Modifier.clickable(role = Role.Button, onClick = onOpenAudit),
+                    modifier = Modifier
+                        .pressScale(auditSource, pressedScale = 0.94f)
+                        .clickable(interactionSource = auditSource, role = Role.Button, onClick = onOpenAudit),
                 )
             }
             if (report.bestStreak != null) {
@@ -346,12 +351,20 @@ private fun ActionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .height(48.dp)
+            .pressScale(source, pressedScale = 0.96f, enabled = enabled)
             .clip(RoundedCornerShape(16.dp))
             .background(if (primary) Ink.ink else Ink.raised)
-            .then(if (enabled) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+            .then(
+                if (enabled) {
+                    Modifier.clickable(interactionSource = source, role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(

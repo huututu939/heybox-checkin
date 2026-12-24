@@ -17,7 +17,7 @@ android {
         applicationId = "com.heybox.checkin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 72
+        versionCode = 73
         versionName = "2.9.0"
         // 预览数据只给 debug、benchmark 与 baseline profile 的免混淆构建；
         // release 单独强制关闭（见 buildTypes.release）。

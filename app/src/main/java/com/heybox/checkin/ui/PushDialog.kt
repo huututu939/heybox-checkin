@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -134,10 +136,12 @@ private fun ChannelList(
         }
         val status = remember(kind, revision) { statusOf(store, kind) }
         val receipt = remember(kind, revision) { receiptOf(store, kind) }
+        val source = remember { MutableInteractionSource() }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable { onPick(kind) }
+                .pressScale(source, pressedScale = 0.975f)
+                .clickable(interactionSource = source) { onPick(kind) }
                 .padding(vertical = 13.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -327,12 +331,15 @@ private fun ChannelForm(
         )
         if (savedSecret != null && !clearSecret && secretInput.isBlank()) {
             Spacer(Modifier.height(6.dp))
+            val clearSource = remember { MutableInteractionSource() }
             Text(
                 "清掉密钥",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
                 fontSize = 11.sp,
-                modifier = Modifier.clickable { clearSecret = true; secretInput = "" },
+                modifier = Modifier
+                    .pressScale(clearSource, pressedScale = 0.94f)
+                    .clickable(interactionSource = clearSource) { clearSecret = true; secretInput = "" },
             )
         }
     }
@@ -366,22 +373,28 @@ private fun ChannelForm(
         modifier = Modifier.padding(top = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
+        val testSource = remember { MutableInteractionSource() }
         Text(
             if (busy) "发送中…" else "发送测试",
             style = MaterialTheme.typography.bodySmall,
             color = if (busy) Ink.muted else Ink.accent,
-            modifier = Modifier.clickable(enabled = !busy, onClick = ::test),
+            modifier = Modifier
+                .pressScale(testSource, pressedScale = 0.94f, enabled = !busy)
+                .clickable(interactionSource = testSource, enabled = !busy, onClick = ::test),
         )
         if (enabled) {
+            val offSource = remember { MutableInteractionSource() }
             Text(
                 "关闭推送",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
-                modifier = Modifier.clickable(enabled = !busy) {
-                    store.setPushEnabled(kind, false)
-                    enabled = false
-                    onChanged()
-                },
+                modifier = Modifier
+                    .pressScale(offSource, pressedScale = 0.94f, enabled = !busy)
+                    .clickable(interactionSource = offSource, enabled = !busy) {
+                        store.setPushEnabled(kind, false)
+                        enabled = false
+                        onChanged()
+                    },
             )
         }
     }

@@ -1,5 +1,7 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -179,11 +181,13 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         AboutCard(title = "遇到问题") {
             // 全部入口压成「一行 + 一排按钮 + 一行邮箱」：
             // 以前每个入口各占一行、中间还夹三句说明，整张卡占了半屏。
+            val faqSource = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pressScale(faqSource, pressedScale = 0.975f)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable { showFaq = true }
+                    .clickable(interactionSource = faqSource) { showFaq = true }
                     .padding(vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -232,25 +236,29 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val mailSource = remember { MutableInteractionSource() }
                 Text(
                     "写封反馈 →",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.accent,
                     fontSize = 12.5.sp,
                     modifier = Modifier
+                        .pressScale(mailSource, pressedScale = 0.94f)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable { writeFeedbackEmail(context) }
+                        .clickable(interactionSource = mailSource) { writeFeedbackEmail(context) }
                         .padding(vertical = 6.dp),
                 )
                 Spacer(Modifier.width(10.dp))
+                val copySource = remember { MutableInteractionSource() }
                 Text(
                     FEEDBACK_EMAIL,
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.muted,
                     fontSize = 10.5.sp,
                     modifier = Modifier
+                        .pressScale(copySource, pressedScale = 0.94f)
                         .clip(RoundedCornerShape(6.dp))
-                        .clickable {
+                        .clickable(interactionSource = copySource) {
                             copyToClipboard(context, FEEDBACK_EMAIL)
                             Toast.makeText(context, "邮箱地址已复制", Toast.LENGTH_SHORT).show()
                         }
@@ -398,10 +406,12 @@ private fun RepoDivider() {
 @Composable
 private fun ReferenceRepo(name: String, url: String, link: String) {
     val context = LocalContext.current
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { openUrl(context, link) }
+            .pressScale(source, pressedScale = 0.975f)
+            .clickable(interactionSource = source) { openUrl(context, link) }
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -473,13 +483,15 @@ private fun SupportCard() {
 @Composable
 private fun StarPill(text: String, primary: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(999.dp)
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .height(34.dp)
+            .pressScale(source, pressedScale = 0.94f)
             .clip(shape)
             .background(if (primary) Ink.ink else Color.Transparent)
             .then(if (primary) Modifier else Modifier.border(1.dp, Ink.line, shape))
-            .clickable(onClick = onClick, role = Role.Button)
+            .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -636,6 +648,7 @@ private fun ToolButton(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val source = remember { MutableInteractionSource() }
     Text(
         text,
         style = MaterialTheme.typography.bodySmall,
@@ -644,9 +657,10 @@ private fun ToolButton(
         maxLines = 1,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         modifier = modifier
+            .pressScale(source, pressedScale = 0.94f, enabled = enabled)
             .clip(RoundedCornerShape(11.dp))
             .background(Ink.raised.copy(alpha = 0.55f))
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(interactionSource = source, enabled = enabled, onClick = onClick)
             .padding(vertical = 9.dp, horizontal = 4.dp),
     )
 }

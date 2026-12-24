@@ -1,12 +1,11 @@
 package com.heybox.checkin.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +59,34 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
+ * 今天页的进场编排时间线（毫秒，未按系统动画倍率缩放）。
+ *
+ * 三层：标题与进度卡先落 → 数字滚上去 → 按钮/分段条/要处理卡跟着落 →
+ * 待签到卡一张张错开落下。账号一多时每张只错开 44ms、最多 7 档，
+ * 后面的卡一起落，免得最后一排要等太久。
+ */
+internal object TodayMotion {
+    /** 整段进场播多久：超过它才组合出来的项不再补播。 */
+    const val WindowMs = 1600
+
+    const val TitleStartMs = 0
+    const val ProgressStartMs = 70
+    const val NumberStartMs = 140
+    const val ButtonStartMs = 190
+    const val SegStartMs = 240
+    const val GroupWarnStartMs = 280
+    const val WarnCardStartMs = 300
+    const val GroupPendingStartMs = 330
+    const val CardStartMs = 340
+    const val CardStepMs = 44
+    const val MaxCardSteps = 7
+    const val DoneSummaryStartMs = 480
+
+    /** 卡片进场从下方落多少 dp。 */
+    const val CardDistanceDp = 22f
+}
+
+/**
  * 统一签到看板：今天页的主体。
  *
  * 账号少的时候（≤3 个）保持原来的平铺：上面是总进度，下面每个账号一张等重的卡。
@@ -90,15 +117,19 @@ internal fun DashboardTab(
     onRelogin: (AccountRef) -> Unit,
     onResume: (AccountRef) -> Unit,
     onInbox: () -> Unit,
+    /** 这次进入是不是首次进场：只有第一次播完整错峰落位，之后切回只淡入。 */
+    playEntrance: Boolean = true,
+    /** 进场已经开播：告诉父级，之后切回不再重播。 */
+    onEntrancePlayed: () -> Unit = {},
     /** 长按拖完一次顺序：传回完整的新顺序。 */
     onReorder: (List<AccountRef>) -> Unit,
 ) {
     val scroll = rememberLazyListState()
     val scale = rememberMotionScale()
-    // 进场编排：一条进度线，标题 / 进度 / 账号卡各取自己的一段。
-    // 这条进度由父级持有，账号卡只按自己的次序取一段——所以滑下去再滑回来
-    // 不会重放动画（那时进度已经走完了）。
-    val stage = rememberEnterStage(scale)
+    // 进场闸门：每个元素自己的弹簧、自己的延迟；首次进入才开，系统关了动画自动关。
+    val gate = rememberEnterGate(TodayMotion.WindowMs, enabled = playEntrance)
+    LaunchedEffect(Unit) { if (playEntrance) onEntrancePlayed() }
+    val bounce = rememberBounceOverscroll()
 
     // 拖完先本地生效，不等存储回读——回读要一次 IO，中间会闪回旧顺序
     var order by remember { mutableStateOf(accounts.map { it.ref }) }
@@ -150,11 +181,13 @@ internal fun DashboardTab(
     }
     // 用 LazyColumn：以前是 Column + verticalScroll，屏外的账号卡也全部组合一遍，
     // 账号一多就白花时间。列表长的时候只有看得见的那些会被组合。
+    ProvideEnterGate(gate) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(start = 20.dp, end = 20.dp, top = 6.dp),
         state = scroll,
+        overscrollEffect = bounce,
     ) {
         item(key = "header") {
             Row(
@@ -162,13 +195,10 @@ internal fun DashboardTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top,
             ) {
+                val titleEnter = rememberEnter(key = "title", startMs = TodayMotion.TitleStartMs)
+                val inboxEnter = rememberEnter(key = "inbox", startMs = TodayMotion.TitleStartMs)
                 Column(
-                    modifier = Modifier.graphicsLayer {
-                        // 标题层：最先落下来，跟进度卡一起
-                        val p = stageAt(stage.value, 0f, 0, 0f, EnterTimeline.TitleMs.toFloat())
-                        alpha = p
-                        translationY = (1f - p) * -10.dp.toPx()
-                    },
+                    modifier = Modifier.enterReveal(titleEnter, distance = 12.dp, fromScale = 0.99f),
                 ) {
                     Text(
                         "今天",
@@ -184,7 +214,9 @@ internal fun DashboardTab(
                         fontSize = 11.sp,
                     )
                 }
-                InboxButton(unread = inboxUnread, onClick = onInbox)
+                Box(Modifier.enterReveal(inboxEnter, distance = 12.dp, fromScale = 0.90f)) {
+                    InboxButton(unread = inboxUnread, onClick = onInbox)
+                }
             }
             Spacer(Modifier.height(14.dp))
         }
@@ -215,7 +247,6 @@ internal fun DashboardTab(
                     segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
                     running = running,
                     runningLabel = runningEntry?.let { "${it.platform.label} · ${it.label}" },
-                    stage = stage,
                 )
                 Spacer(Modifier.height(14.dp))
             }
@@ -231,7 +262,11 @@ internal fun DashboardTab(
             ) { index, entry ->
                 AccountItem(
                     entry = entry,
-                    modifier = Modifier.animateItem(),
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = MotionToken.Control.spec(scale),
+                        placementSpec = MotionToken.Bounce.spec(scale),
+                        fadeOutSpec = MotionToken.Control.spec(scale),
+                    ),
                     enterIndex = index,
                     groupIndex = index,
                     first = index == 0,
@@ -240,7 +275,6 @@ internal fun DashboardTab(
                     scroll = scroll,
                     states = states,
                     running = running,
-                    stage = stage,
                     drag = drag,
                     order = order,
                     gapPx = gapPx,
@@ -272,6 +306,11 @@ internal fun DashboardTab(
                 ) { index, entry ->
                     AccountItem(
                         entry = entry,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = MotionToken.Control.spec(scale),
+                            placementSpec = MotionToken.Bounce.spec(scale),
+                            fadeOutSpec = MotionToken.Control.spec(scale),
+                        ),
                         enterIndex = index,
                     groupIndex = index,
                         first = index == 0,
@@ -280,7 +319,6 @@ internal fun DashboardTab(
                         scroll = scroll,
                         states = states,
                         running = running,
-                        stage = stage,
                         drag = drag,
                         order = order,
                         gapPx = gapPx,
@@ -308,6 +346,11 @@ internal fun DashboardTab(
                 ) { index, entry ->
                     AccountItem(
                         entry = entry,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = MotionToken.Control.spec(scale),
+                            placementSpec = MotionToken.Bounce.spec(scale),
+                            fadeOutSpec = MotionToken.Control.spec(scale),
+                        ),
                         // 编排次序接着「要处理」那组：要紧的先落
                         enterIndex = problem.size + index,
                         groupIndex = index,
@@ -317,7 +360,6 @@ internal fun DashboardTab(
                         scroll = scroll,
                         states = states,
                         running = running,
-                        stage = stage,
                         drag = drag,
                         order = order,
                         gapPx = gapPx,
@@ -352,7 +394,11 @@ internal fun DashboardTab(
                     ) { index, entry ->
                         AccountItem(
                             entry = entry,
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionToken.Control.spec(scale),
+                                placementSpec = MotionToken.Bounce.spec(scale),
+                                fadeOutSpec = MotionToken.Control.spec(scale),
+                            ),
                             enterIndex = 0,
                             groupIndex = index,
                             first = index == 0,
@@ -361,7 +407,6 @@ internal fun DashboardTab(
                             scroll = scroll,
                             states = states,
                             running = running,
-                            stage = stage,
                             drag = drag,
                             order = order,
                             gapPx = gapPx,
@@ -397,7 +442,11 @@ internal fun DashboardTab(
                     ) { index, entry ->
                         AccountItem(
                             entry = entry,
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = MotionToken.Control.spec(scale),
+                                placementSpec = MotionToken.Bounce.spec(scale),
+                                fadeOutSpec = MotionToken.Control.spec(scale),
+                            ),
                             enterIndex = 0,
                             groupIndex = index,
                             first = index == 0,
@@ -406,7 +455,6 @@ internal fun DashboardTab(
                             scroll = scroll,
                             states = states,
                             running = running,
-                            stage = stage,
                             drag = drag,
                             order = order,
                             gapPx = gapPx,
@@ -436,6 +484,7 @@ internal fun DashboardTab(
         // 这样内容才能滑到栏底下去——那正是玻璃该有的样子。
         item(key = "tail") { Spacer(Modifier.height(TAB_BOTTOM)) }
     }
+    }
 }
 
 /** 刚签完的卡在原地留多久（毫秒），够收窄动画播完再收进摘要。 */
@@ -460,7 +509,6 @@ private fun AccountItem(
     scroll: LazyListState,
     states: Map<AccountRef, AccountCardState>,
     running: Boolean,
-    stage: Animatable<Float, AnimationVector1D>,
     drag: DragState?,
     order: List<AccountRef>,
     gapPx: Float,
@@ -573,7 +621,6 @@ private fun AccountItem(
             onClick = { onOpenAccount(entry.ref) },
             onRelogin = { onRelogin(entry.ref) },
             onResume = { onResume(entry.ref) },
-            stage = stage,
             enterIndex = enterIndex,
             onJustDone = { onJustDone(entry.ref) },
         )
@@ -631,18 +678,20 @@ private fun BoardSummaryRow(
     onToggle: () -> Unit,
 ) {
     val scale = rememberMotionScale()
+    val pressSource = remember { MutableInteractionSource() }
     // 数字变了弹一下：刚签完一个，一眼看见「多了一个」
-    val pop = remember { Animatable(1f) }
-    LaunchedEffect(count) {
-        if (count > 0 && scale > 0f) {
-            pop.snapTo(1.18f)
-            pop.animateTo(1f, tween(Motion.scaledMs(260, scale), easing = Motion.EaseOut))
-        }
-    }
+    val popScale = rememberPopScale(count, amplitude = 0.18f)
+    // 折叠箭头：弹簧转 90°，不再直接跳变
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = MotionToken.Control.spec(scale),
+        label = "summaryChevron",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onToggle, role = Role.Button)
+            .pressScale(pressSource, pressedScale = 0.975f)
+            .clickable(interactionSource = pressSource, onClick = onToggle, role = Role.Button)
             .padding(start = 2.dp, end = 2.dp, top = 13.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -673,8 +722,8 @@ private fun BoardSummaryRow(
             color = Ink.ink,
             fontSize = 13.sp,
             modifier = Modifier.graphicsLayer {
-                scaleX = pop.value
-                scaleY = pop.value
+                scaleX = popScale.value
+                scaleY = popScale.value
             },
         )
         Text(" 个", style = MaterialTheme.typography.bodyMedium, color = Ink.muted, fontSize = 13.sp)
@@ -683,7 +732,7 @@ private fun BoardSummaryRow(
             "›",
             color = Ink.muted,
             fontSize = 16.sp,
-            modifier = Modifier.graphicsLayer { rotationZ = if (expanded) 90f else 0f },
+            modifier = Modifier.graphicsLayer { rotationZ = rotation },
         )
     }
 }
@@ -705,6 +754,7 @@ internal fun todayActionLabel(running: Boolean, pendingCount: Int, runnable: Int
 /** 一个账号都还没有时的样子：只给一个入口，不堆说明。 */
 @Composable
 private fun EmptyBoard(onAddPlatform: () -> Unit) {
+    val addSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -726,9 +776,10 @@ private fun EmptyBoard(onAddPlatform: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
             fontSize = 13.sp,
             modifier = Modifier
+                .pressScale(addSource, pressedScale = 0.94f)
                 .clip(RoundedCornerShape(999.dp))
                 .background(Ink.ink)
-                .clickable(onClick = onAddPlatform, role = Role.Button)
+                .clickable(interactionSource = addSource, onClick = onAddPlatform, role = Role.Button)
                 .padding(horizontal = 18.dp, vertical = 10.dp),
         )
     }
@@ -737,17 +788,19 @@ private fun EmptyBoard(onAddPlatform: () -> Unit) {
 /** 列表末尾的「添加平台」：虚线框，和账号卡明显不同。 */
 @Composable
 private fun AddPlatformRow(onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
+            .pressScale(source, pressedScale = 0.97f)
             .clip(RoundedCornerShape(20.dp))
             .border(
                 1.dp,
                 Ink.muted.copy(alpha = 0.45f),
                 RoundedCornerShape(20.dp),
             )
-            .clickable(onClick = onClick, role = Role.Button),
+            .clickable(interactionSource = source, onClick = onClick, role = Role.Button),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -75,11 +75,12 @@ internal fun SettingsTab(
     // 弹窗里改了任一渠道后 +1：设置页那行的「已开启 N 个」要跟着重算
     var pushRevision by remember { mutableStateOf(0) }
     var tileGuideOpen by remember { mutableStateOf(false) }
+    val bounce = rememberBounceOverscroll()
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(scroll)
+            .verticalScroll(scroll, overscrollEffect = bounce)
             .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 150.dp),
     ) {
         Text("设置", style = MaterialTheme.typography.headlineMedium, color = Ink.ink)

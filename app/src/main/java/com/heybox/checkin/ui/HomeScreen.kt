@@ -15,22 +15,44 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.heybox.checkin.ui.theme.Ink
+import kotlin.math.abs
+import kotlinx.coroutines.launch
 import com.heybox.checkin.core.platform.PlatformRecordSync
 import com.heybox.checkin.data.BackupRestore
 import com.heybox.checkin.data.AccountEntry
@@ -201,6 +223,8 @@ internal fun HomeScreen(
     onLogoutAccount: (AccountRef) -> Unit,
 ) {
     var tab by remember { mutableStateOf(previewTab ?: HomeTab.Today) }
+    // 每个页签第一次打开才播完整进场；之后切回只淡入（像 iOS 不重播）
+    var enteredTabs by remember { mutableStateOf(emptySet<HomeTab>()) }
     var detailRef by remember { mutableStateOf<AccountRef?>(null) }
     var showInbox by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -820,40 +844,50 @@ internal fun HomeScreen(
         }
     }
 
-    // 页面：一次只显示一个。切换用动画过渡，返回时才有滑出——
-    // 直接 return 的话页面会「啪」地换掉，看着生硬。
+    // 页面：按优先级列出还立着的页，第一个是正在看的，第二个就是拖返时露出来的那层。
     val login = loginPlatform
-    val page: HomePage = when {
-        inboxOpen -> HomePage.Inbox
-        showPicker -> HomePage.Picker
-        login != null -> HomePage.Login(login)
-        detail != null -> HomePage.Detail(detail)
-        showAccounts -> HomePage.Accounts
-        showAbout -> HomePage.About
-        showFaq -> HomePage.Faq
-        showTransfer -> HomePage.Transfer
-        showData -> HomePage.Data
-        showStatus -> HomePage.Status
-        showKeepAlive -> HomePage.KeepAlive
-        showAudit -> HomePage.RewardAudit
-        showReport -> HomePage.MonthlyReport
-        else -> HomePage.Main
+    val pageStack: List<HomePage> = buildList {
+        if (inboxOpen) add(HomePage.Inbox)
+        if (showPicker) add(HomePage.Picker)
+        if (login != null) add(HomePage.Login(login))
+        if (detail != null) add(HomePage.Detail(detail))
+        if (showAccounts) add(HomePage.Accounts)
+        if (showAbout) add(HomePage.About)
+        if (showFaq) add(HomePage.Faq)
+        if (showTransfer) add(HomePage.Transfer)
+        if (showData) add(HomePage.Data)
+        if (showStatus) add(HomePage.Status)
+        if (showKeepAlive) add(HomePage.KeepAlive)
+        if (showAudit) add(HomePage.RewardAudit)
+        if (showReport) add(HomePage.MonthlyReport)
+    }
+    val page: HomePage = pageStack.firstOrNull() ?: HomePage.Main
+    val parentPage: HomePage = pageStack.getOrNull(1) ?: HomePage.Main
+    // 跟各页自己的 onBack 做同一件事：把这一页的开关关掉
+    val dismissPage: (HomePage) -> Unit = { p ->
+        when (p) {
+            HomePage.Inbox -> inboxOpen = false
+            HomePage.Picker -> showPicker = false
+            is HomePage.Login -> {
+                loginPlatform = null
+                reloginRef = null
+            }
+            is HomePage.Detail -> detailRef = null
+            HomePage.Accounts -> showAccounts = false
+            HomePage.About -> showAbout = false
+            HomePage.Faq -> showFaq = false
+            HomePage.Transfer -> showTransfer = false
+            HomePage.Data -> showData = false
+            HomePage.Status -> showStatus = false
+            HomePage.KeepAlive -> showKeepAlive = false
+            HomePage.RewardAudit -> showAudit = false
+            HomePage.MonthlyReport -> showReport = false
+            HomePage.Main -> Unit
+        }
     }
 
-    AnimatedContent(
-        targetState = page,
-        transitionSpec = {
-            // 往下一层是推进（新的从右进），回上一层是退出（旧的往右出）
-            val forward = targetState.order() > initialState.order()
-            if (forward) {
-                Motion.pushEnter() togetherWith Motion.pushExit()
-            } else {
-                Motion.popEnter() togetherWith Motion.popExit()
-            }
-        },
-        modifier = Modifier.fillMaxSize(),
-        label = "page",
-    ) { p ->
+    // 页面：一次只显示一个。自己管转场 —— 弹簧推入/退回，还能从屏幕左边缘跟手拖返。
+    val renderPage: @Composable (HomePage) -> Unit = { p ->
         when (p) {
             HomePage.Inbox -> {
             InboxScreen(
@@ -1125,12 +1159,12 @@ internal fun HomeScreen(
             HomePage.Main -> {
         Box(modifier = Modifier.fillMaxSize()) {
             PageContentLayer(pageBackdrop) {
+                val tabScale = rememberMotionScale()
                 AnimatedContent(
                     targetState = tab,
                     transitionSpec = {
-                        // 跟着页签顺序横移：点右边的新页从右进，点左边的从左进
-                        val forward = targetState.ordinal > initialState.ordinal
-                        Motion.tabEnter(forward) togetherWith Motion.tabExit(forward)
+                        // 页签切换：交叉淡入淡出，不再横滑；Q 弹交给底栏和内容自己的进场
+                        Motion.tabEnter(tabScale) togetherWith Motion.tabExit(tabScale)
                     },
                     label = "tab",
                 ) { current ->
@@ -1178,6 +1212,8 @@ internal fun HomeScreen(
                                 onAccountsChanged()
                             },
                             onInbox = { inboxOpen = true },
+                            playEntrance = HomeTab.Today !in enteredTabs,
+                            onEntrancePlayed = { enteredTabs = enteredTabs + HomeTab.Today },
                             onReorder = { refs ->
                                 // 走查时账号是假的：写进存储会打乱真实账号的顺序，
                                 // 回读也会把假账号冲成空列表。界面靠 DashboardTab 自己的本地顺序。
@@ -1196,6 +1232,8 @@ internal fun HomeScreen(
                             onOpenAccount = { detailRef = it },
                             onOpenReport = { showReport = true },
                             onOpenAudit = { showAudit = true },
+                            playEntrance = HomeTab.Record !in enteredTabs,
+                            onEntrancePlayed = { enteredTabs = enteredTabs + HomeTab.Record },
                         )
 
                         HomeTab.Settings -> SettingsTab(
@@ -1302,6 +1340,12 @@ internal fun HomeScreen(
             }
         }
     }
+    HomePageHost(
+        page = page,
+        parent = { parentPage },
+        onDismiss = { p -> dismissPage(p) },
+        modifier = Modifier.fillMaxSize(),
+    ) { p -> renderPage(p) }
     if (askHideRecent) {
         GlassDialog(onDismissRequest = { askHideRecent = false }) {
             DialogTitle("先在最近任务里锁定盒签")
@@ -1356,6 +1400,206 @@ internal fun HomeScreen(
             )
         }
     }
+}
+
+/**
+ * 首页页面栈的转场宿主。
+ *
+ * 程序化推入 / 返回走 Page 弹簧：新页从右滑入、下层视差后退；退回时当前页跟着手指方向滑走。
+ * 二级页还能从屏幕左边缘按住往右拖：页面跟手、松手按速度或拖过三分之一决定完成还是弹回。
+ * 用自己的一条进度驱动，不走 AnimatedContent——那样没法把手势接进同一条曲线。
+ */
+@Composable
+private fun HomePageHost(
+    page: HomePage,
+    parent: () -> HomePage,
+    onDismiss: (HomePage) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (HomePage) -> Unit,
+) {
+    val scale = rememberMotionScale()
+    val widthPx = with(LocalDensity.current) {
+        LocalConfiguration.current.screenWidthDp.dp.toPx()
+    }.coerceAtLeast(1f)
+    val scope = rememberCoroutineScope()
+    var from by remember { mutableStateOf<HomePage?>(null) }
+    var to by remember { mutableStateOf(page) }
+    var direction by remember { mutableIntStateOf(0) }
+    val progress = remember { Animatable(1f) }
+    var dragActive by remember { mutableStateOf(false) }
+    val dragProgress = remember { mutableFloatStateOf(0f) }
+    val currentParent by rememberUpdatedState(parent)
+    val currentDismiss by rememberUpdatedState(onDismiss)
+    val dialogOpen = LocalDialogOverlay.current?.hasDialogs == true
+
+    // 程序化跳转：旧页滑出 / 新页滑入
+    LaunchedEffect(page) {
+        if (page == to) return@LaunchedEffect
+        dragActive = false
+        dragProgress.floatValue = 0f
+        if (scale <= 0f) {
+            from = null
+            to = page
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        val old = to
+        from = old
+        to = page
+        direction = if (page.order() > old.order()) 1 else -1
+        progress.snapTo(0f)
+        progress.animateTo(1f, MotionToken.Page.spec(scale))
+        from = null
+    }
+
+    // 边缘右滑返回：手势挂在页面宿主上（不是盖一层透明热区），
+    // 这样左上角的「← 返回」按钮照样点得到；只有真的横向拖动时才接管。
+    // 手势导航的机型上，最边缘那一条由系统接管（系统返回 → 同样是弹簧动画），
+    // 稍微往里一点拖就是这里跟手。
+    val edgeZonePx = with(LocalDensity.current) { EdgeZone.toPx() }
+    Box(
+        modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .pointerInput(Unit) {
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (scale <= 0f || to == HomePage.Main || from != null || dialogOpen) return@awaitEachGesture
+                    if (down.position.x > edgeZonePx) return@awaitEachGesture
+                    var isDragging = false
+                    var total = 0f
+                    var dyTotal = 0f
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, Offset(0f, 0f))
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUpIgnoreConsumed() || !change.pressed) break
+                        val dx = change.positionChange().x
+                        val dy = change.positionChange().y
+                        total += dx
+                        dyTotal += dy
+                        if (!isDragging && abs(total) > slop && abs(total) > abs(dyTotal)) {
+                            val start = to
+                            val par = currentParent()
+                            if (start == HomePage.Main || par == start) return@awaitEachGesture
+                            isDragging = true
+                            from = start
+                            to = par
+                            direction = -1
+                            dragActive = true
+                            dragProgress.floatValue = 0f
+                        }
+                        if (isDragging) {
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, Offset(total, 0f))
+                            dragProgress.floatValue = rubberProgress(total / widthPx)
+                        }
+                    }
+                    if (!isDragging) return@awaitEachGesture
+                    val v = tracker.calculateVelocity().x / widthPx
+                    val cur = dragProgress.floatValue
+                    val complete = when {
+                        v > 0.8f -> true
+                        v < -0.8f -> false
+                        else -> cur >= 0.32f
+                    }
+                    val target = if (complete) 1f else 0f
+                    val velocity = if (complete) v.coerceIn(0f, 6f) else v.coerceIn(-6f, 0f)
+                    val start = from
+                    scope.launch {
+                        progress.snapTo(cur)
+                        dragActive = false
+                        progress.animateTo(
+                            targetValue = target,
+                            animationSpec = MotionToken.Page.spec(scale),
+                            initialVelocity = velocity,
+                        )
+                        if (complete) {
+                            from = null
+                            if (start != null) currentDismiss(start)
+                        } else {
+                            to = start ?: to
+                            from = null
+                            progress.snapTo(1f)
+                        }
+                    }
+                }
+            },
+    ) {
+        val f = from
+        if (f != null) {
+            if (direction < 0) {
+                // 退回：下面是父页（从 -30% 揭出来），上面是当前页往右滑走
+                PageLayer(to, Modifier.graphicsLayer {
+                    val p = if (dragActive) dragProgress.floatValue else progress.value
+                    translationX = -0.3f * size.width * (1f - p.coerceIn(0f, 1.1f))
+                }, content)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        // 透明度层必须包住黑色背景：写在 background 之后就管不到它了
+                        .graphicsLayer {
+                            val p = if (dragActive) dragProgress.floatValue else progress.value
+                            alpha = (0.14f * (1f - p)).coerceIn(0f, 0.14f)
+                        }
+                        .background(Color.Black),
+                )
+                PageLayer(f, Modifier.graphicsLayer {
+                    val p = if (dragActive) dragProgress.floatValue else progress.value
+                    translationX = size.width * p
+                }, content)
+            } else {
+                // 推进：旧页往左退 30%，新页从右滑进来
+                PageLayer(f, Modifier.graphicsLayer {
+                    val p = progress.value
+                    translationX = -0.3f * size.width * p.coerceIn(0f, 1.1f)
+                }, content)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = (0.14f * progress.value).coerceIn(0f, 0.14f)
+                        }
+                        .background(Color.Black),
+                )
+                PageLayer(to, Modifier.graphicsLayer {
+                    translationX = size.width * (1f - progress.value)
+                }, content)
+            }
+        } else {
+            PageLayer(to, Modifier.fillMaxSize(), content)
+        }
+    }
+}
+
+/**
+ * 边缘返回手势的起始范围：从屏幕左边这么宽以内按下才可能触发。
+ *
+ * 手势导航的机型上，最边缘约 24dp 由系统接管（系统返回 → 我们的弹簧动画）；
+ * 再往里这一段归我们，手指按住往右拖页面就跟着走。
+ */
+private val EdgeZone = 56.dp
+
+/**
+ * 拖动进度：0 = 当前页还在原位，1 = 完全退回父页。
+ * 拖过头有橡皮筋阻尼，但不会把页面拽到屏幕外。
+ */
+private fun rubberProgress(raw: Float): Float {
+    val lim = raw.coerceIn(0f, 1f)
+    val over = raw - lim
+    return if (over > 0f) lim + 0.12f * (1f - 1f / (over * 3f + 1f)) else lim
+}
+
+@Composable
+private fun PageLayer(
+    page: HomePage,
+    modifier: Modifier,
+    content: @Composable (HomePage) -> Unit,
+) {
+    val bg = Ink.canvas
+    Box(modifier.fillMaxSize().background(bg)) { content(page) }
 }
 
 /**
