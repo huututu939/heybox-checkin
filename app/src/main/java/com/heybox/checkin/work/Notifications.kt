@@ -38,18 +38,30 @@ object Notifications {
     /** 当晚该跑没跑单独一条通道：和时间段、后台清理有关，和单账号失败不是一回事。 */
     private const val MISSED_CHANNEL_ID = "checkin_missed"
 
+    /** 奖励对账单独一条通道：签到成功但奖励没到账，和「没签上」是两件事。 */
+    private const val REWARD_CHANNEL_ID = "checkin_reward"
+
+    /** 月报单独一条通道：一个月一次，不该混进每日签到结果。 */
+    private const val REPORT_CHANNEL_ID = "checkin_report"
+
     private const val SERVICE_ID = 10
     private const val RESULT_ID = 11
     private const val UPDATE_ALERT_ID = 12
     /** 登录态提醒的编号段：不能和结果通知撞，否则会覆盖当天的签到结果。 */
     private const val SESSION_ID = 13
+    /** 奖励对账提醒的编号段：每个账号独立，不能和结果/登录态通知撞。 */
+    private const val REWARD_ID = 15
     /** 未执行提醒固定一条，用独立段避开结果/登录态通知的编号。 */
     private const val MISSED_ID = 300
+    /** 月报固定一条，避开每日结果通知的编号段。 */
+    private const val REPORT_ID = 500
     private const val RETRY_REQUEST = 42
     private const val LOGIN_REQUEST = 43
     private const val UPDATE_REQUEST = 44
     private const val REPAIR_REQUEST = 45
     private const val STATUS_REQUEST = 60
+    private const val REWARD_REQUEST = 61
+    private const val REPORT_REQUEST = 62
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -85,6 +97,20 @@ object Notifications {
             manager.createNotificationChannel(
                 NotificationChannel(MISSED_CHANNEL_ID, "未执行提醒", NotificationManager.IMPORTANCE_DEFAULT).apply {
                     description = "执行时段结束后仍没有任何执行记录时提醒一次"
+                },
+            )
+        }
+        if (manager.getNotificationChannel(REWARD_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(REWARD_CHANNEL_ID, "奖励对账", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "签到成功但奖励连续未到账时提醒一次"
+                },
+            )
+        }
+        if (manager.getNotificationChannel(REPORT_CHANNEL_ID) == null) {
+            manager.createNotificationChannel(
+                NotificationChannel(REPORT_CHANNEL_ID, "月报", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    description = "每月生成上月签到月报时提醒一次"
                 },
             )
         }
@@ -244,7 +270,55 @@ object Notifications {
     )
 
     /**
-     * 当晚该跑没跑：一条汇总通知，列出没有执行记录的账号。
+     * 连续多天签到奖励未到账。
+     *
+     * 和「签到失败」分开：签到本身成功了，失败的是平台记账；
+     * 点开直接进奖励对账页，用户能看到是哪个平台、哪几天。
+     */
+    fun rewardUnpaid(
+        context: Context,
+        ref: AccountRef,
+        accountLabel: String,
+        streak: Int,
+    ) {
+        ensureChannel(context)
+        val title = "连续 $streak 天奖励未到账"
+        val text = "平台显示签到成功，但账本/余额里没有这笔奖励。点开查看奖励对账。"
+        val notification = NotificationCompat.Builder(context, REWARD_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_checkin)
+            .setContentTitle(if (accountLabel.isBlank()) title else "$title · $accountLabel")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(rewardAuditIntent(context))
+            .addAction(0, "查看对账", rewardAuditIntent(context))
+            .build()
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)
+                .notify(REWARD_ID + ref.lockCode, notification)
+        }
+    }
+
+    /** 每月月报已生成：点开直接看完整月报和分享长图。 */
+    fun monthlyReport(context: Context, monthLabel: String, detail: String) {
+        ensureChannel(context)
+        val notification = NotificationCompat.Builder(context, REPORT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_checkin)
+            .setContentTitle("盒签 · $monthLabel 月报")
+            .setContentText(detail)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(reportIntent(context))
+            .addAction(0, "查看月报", reportIntent(context))
+            .build()
+        runCatching {
+            context.getSystemService(NotificationManager::class.java).notify(REPORT_ID, notification)
+        }
+    }
+
+    /** 当晚该跑没跑：一条汇总通知，列出没有执行记录的账号。
      *
      * 点击进入运行状态页，用户能直接看到下次排程、权限与最近记录。
      */
@@ -290,6 +364,24 @@ object Notifications {
         STATUS_REQUEST,
         Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_OPEN_STATUS, true)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun rewardAuditIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        REWARD_REQUEST,
+        Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN_AUDIT, true)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun reportIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+        context,
+        REPORT_REQUEST,
+        Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_OPEN_REPORT, true)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )

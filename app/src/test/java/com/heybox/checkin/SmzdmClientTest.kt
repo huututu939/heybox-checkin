@@ -107,6 +107,7 @@ class SmzdmClientTest {
         assertEquals(1L, result.rewards["signed"])
         assertEquals(6L, result.rewards["days"])
         assertEquals(5L, result.rewards["points_add"])
+        assertEquals(100L, result.rewards["points"])
         assertEquals(1234L, result.rewards["gold"])
         assertEquals(1234L, result.balance)
         assertEquals("fresh-sess", result.refreshedCookies?.get("sess"))

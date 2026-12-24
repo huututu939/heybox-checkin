@@ -98,7 +98,11 @@ internal fun DataScreen(
                     "没有读到盒签备份。选「导出备份」生成的 JSON 文件。"
                 }
             } else if (plan.isEmpty) {
-                importMessage = "备份里没有可恢复的记录：账号可能还没登录，或本机已经是最新。"
+                importMessage = if (plan.skippedAccounts > 0) {
+                    "备份里有 ${plan.skippedAccounts} 个账号的历史，但本机还没登录这些账号。先在 App 里登录对应平台，再回来导入。"
+                } else {
+                    "备份里没有可恢复的记录：账号可能还没登录，或本机已经是最新。"
+                }
             } else {
                 pendingImport = plan
             }

@@ -213,6 +213,12 @@ class MainActivity : ComponentActivity() {
         /** 未执行提醒点进来：直接打开运行状态页。 */
         const val EXTRA_OPEN_STATUS = "open_status"
 
+        /** 奖励对账提醒点进来：直接打开奖励对账页。 */
+        const val EXTRA_OPEN_AUDIT = "open_audit"
+
+        /** 月报通知点进来：直接打开月报页。 */
+        const val EXTRA_OPEN_REPORT = "open_report"
+
         /**
          * 从 App 内点开外部链接时置位一次：浏览器启动同样会触发 onUserLeaveHint，
          * 不跳过的话任务会被一起移除，用户从浏览器按返回就落到桌面而不是 App。
@@ -599,6 +605,8 @@ private fun App(
     // 失败通知的「查看处理」与未执行提醒：同样用一次性请求交给首页消费
     var repairRequestState by remember { mutableStateOf<AccountRef?>(null) }
     var openStatusRequestState by remember { mutableStateOf(false) }
+    var openAuditRequestState by remember { mutableStateOf(false) }
+    var openReportRequestState by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
     var addSlot by remember { mutableIntStateOf(0) }
     var addPlatform by remember { mutableStateOf<Platform?>(previewPlatform) }
@@ -655,6 +663,15 @@ private fun App(
         (context as? ComponentActivity)?.intent
             ?.getBooleanExtra(MainActivity.EXTRA_OPEN_STATUS, false) == true
     }
+    // 奖励对账 / 月报通知：直接落到对应页面
+    val openAudit = remember(resumeTick) {
+        (context as? ComponentActivity)?.intent
+            ?.getBooleanExtra(MainActivity.EXTRA_OPEN_AUDIT, false) == true
+    }
+    val openReport = remember(resumeTick) {
+        (context as? ComponentActivity)?.intent
+            ?.getBooleanExtra(MainActivity.EXTRA_OPEN_REPORT, false) == true
+    }
     // 这两类通知都只做导航：把请求放进一次性状态，首页消费后置空。
     // 不能只传布尔值——同一个账号的后面一条通知会跟前面完全相等，effect 不会重启。
     LaunchedEffect(openRepair, resumeTick) {
@@ -667,6 +684,18 @@ private fun App(
         if (openStatus) {
             openStatusRequestState = true
             (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_OPEN_STATUS)
+        }
+    }
+    LaunchedEffect(openAudit, resumeTick) {
+        if (openAudit) {
+            openAuditRequestState = true
+            (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_OPEN_AUDIT)
+        }
+    }
+    LaunchedEffect(openReport, resumeTick) {
+        if (openReport) {
+            openReportRequestState = true
+            (context as? ComponentActivity)?.intent?.removeExtra(MainActivity.EXTRA_OPEN_REPORT)
         }
     }
     // 设计走查用：debug 包可通过 `am start --ez preview_login true` 直接看登录页，不写任何会话。
@@ -782,6 +811,17 @@ private fun App(
         val activity = context as? ComponentActivity
         val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
         if (previewsAllowed) activity?.intent?.getStringExtra("preview_keepalive_rom") else null
+    }
+    // 设计走查用：直接打开奖励对账 / 月报
+    val previewAudit = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_audit", false) == true
+    }
+    val previewReport = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_report", false) == true
     }
     // 设计走查用：造几个不同平台的假账号，只看界面不写任何会话
     val previewAccounts = remember {
@@ -948,6 +988,12 @@ private fun App(
                     previewStatus = previewStatus,
                     previewKeepAlive = previewKeepAlive,
                     previewKeepAliveRom = previewKeepAliveRom,
+                    previewAudit = previewAudit,
+                    previewReport = previewReport,
+                    openAuditRequest = openAuditRequestState,
+                    onOpenAuditConsumed = { openAuditRequestState = false },
+                    openReportRequest = openReportRequestState,
+                    onOpenReportConsumed = { openReportRequestState = false },
                     onAppearanceChange = onAppearanceChange,
                     onAccountsChanged = {
                         accounts = AccountRegistry.all(context)

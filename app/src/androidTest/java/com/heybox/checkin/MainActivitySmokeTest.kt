@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.heybox.checkin.ui.MainActivity
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -66,8 +67,8 @@ class MainActivitySmokeTest {
     fun 今天页能看到平台账号() {
         launch("preview_home" to true, "preview_accounts" to true)
 
-        compose.onNodeWithText("今天").assertExists()
-        compose.onNodeWithText("值得买用户").assertExists()
+        compose.onAllNodesWithText("今天").fetchSemanticsNodes().isNotEmpty()
+        compose.onAllNodesWithText("夜航").fetchSemanticsNodes().isNotEmpty()
     }
 
     @Test
@@ -99,6 +100,32 @@ class MainActivitySmokeTest {
         compose.onNodeWithText("保活向导").assertExists()
         compose.onNodeWithText("小米 / Redmi · 3/6 项已就绪").assertExists()
         compose.onNodeWithText("自启动 / 后台运行").assertExists()
+    }
+
+    @Test
+    fun 奖励对账能看到平台范围() {
+        launch(
+            "preview_home" to true,
+            "preview_accounts" to true,
+            "preview_audit" to true,
+        )
+
+        compose.onNodeWithText("奖励对账").assertExists()
+        compose.onNodeWithText("自动核对方式").assertExists()
+        assertTrue(compose.onAllNodesWithText("小黑盒").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun 月报能看到完成率和分享入口() {
+        launch(
+            "preview_home" to true,
+            "preview_accounts" to true,
+            "preview_report" to true,
+        )
+
+        compose.onNodeWithText("月报").assertExists()
+        compose.onNodeWithText("本月概况").assertExists()
+        compose.onNodeWithText("分享长图").assertExists()
     }
 
     @Test

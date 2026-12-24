@@ -896,6 +896,19 @@ private fun SummaryCard(
                 }
             }
         }
+        // 天翼云盘、什么值得买的余额快照对账：详情页也标一句，不只藏在记录日历里
+        if (record?.signUnpaid == true &&
+            entry.platform != Platform.HEYBOX &&
+            entry.platform != Platform.BILIBILI
+        ) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "签到奖励暂未入账 · 平台账本里还没有这笔",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.accent,
+                fontSize = 11.5.sp,
+            )
+        }
     }
 }
 

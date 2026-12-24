@@ -453,6 +453,18 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
     fun clearKeepAliveConfirmed(id: String) = prefs.edit().remove("keepalive_$id").apply()
 
+    /** 奖励对账提醒：每个账号同一天只响一次，手动重跑不重复打扰。 */
+    fun rewardAlertDay(ref: AccountRef): Int = prefs.getInt("reward_alert_${ref.id}", 0)
+
+    fun markRewardAlerted(ref: AccountRef, day: Int) =
+        prefs.edit().putInt("reward_alert_${ref.id}", day).apply()
+
+    /** 已经自动推送过哪个月（yyyyMM）：每月 1 号的首跑只推一次。 */
+    fun monthlyReportPushed(): Int = prefs.getInt(KEY_MONTHLY_REPORT_PUSHED, 0)
+
+    fun markMonthlyReportPushed(monthKey: Int) =
+        prefs.edit().putInt(KEY_MONTHLY_REPORT_PUSHED, monthKey).apply()
+
     /** 用户是否手动设置过自动签到；新装默认在就绪页替他打开，老用户保持原值。 */
     fun scheduledConfigured(): Boolean = prefs.contains(KEY_SCHEDULED)
 
@@ -965,6 +977,8 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_NIGHT_AUDIT_DONE_DAY = "night_audit_done_day"
         /** 汇总推送已经带过「今天还没执行」的归属日，本地不再重复提醒。 */
         private const val KEY_DIGEST_STUCK_DAY = "digest_stuck_day"
+        /** 自动月报推送过的月份（yyyyMM）。 */
+        private const val KEY_MONTHLY_REPORT_PUSHED = "monthly_report_pushed"
         private const val KEY_APPEARANCE = "appearance"
         private const val KEY_HIDE_RECENT = "hide_recent"
         private const val KEY_PAUSED = "paused"

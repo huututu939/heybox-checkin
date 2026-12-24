@@ -245,6 +245,8 @@ internal class SmzdmClient(private val http: PlatformHttp) {
         val data = json.optJSONObject("data") ?: JSONObject()
         val days = data.optLong("daily_num", 0L)
         val add = data.optLong("cpadd", data.optLong("add_point", 0L))
+        // cpoints 是签到后的积分余额；用来和上一个签到日对账，别和 points_add 的当日增量混用
+        val points = data.optLong("cpoints", -1L)
         val gold = data.optLong("cgold", data.optLong("gold", 0L))
         val silver = data.optLong("pre_re_silver", -1L)
         val cards = data.optLong("cards", -1L)
@@ -273,6 +275,7 @@ internal class SmzdmClient(private val http: PlatformHttp) {
                 put("signed", 1L)
                 if (days > 0L) put("days", days)
                 if (add > 0L) put("points_add", add)
+                if (points >= 0L) put("points", points)
                 if (data.has("cgold") || data.has("gold")) put("gold", gold)
                 if (silver >= 0L) put("silver", silver)
                 if (cards >= 0L) put("cards", cards)

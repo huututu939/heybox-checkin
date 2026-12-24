@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +64,7 @@ internal fun RecordsTab(
     refreshTick: Int = 0,
     previewHistory: Map<Platform, List<RunRecord>>? = null,
     onOpenAccount: (com.heybox.checkin.data.AccountRef) -> Unit,
+    onOpenReport: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember { mutableStateOf<com.heybox.checkin.data.AccountRef?>(null) }
@@ -132,6 +134,14 @@ internal fun RecordsTab(
                             fontSize = 11.sp,
                         )
                     }
+                }
+                TextButton(onClick = onOpenReport) {
+                    Text(
+                        "月报 ›",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.accent,
+                        fontSize = 12.sp,
+                    )
                 }
             }
             Spacer(Modifier.height(14.dp))

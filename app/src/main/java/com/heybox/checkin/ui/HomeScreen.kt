@@ -124,6 +124,8 @@ private sealed interface HomePage {
     data object Data : HomePage
     data object Status : HomePage
     data object KeepAlive : HomePage
+    data object RewardAudit : HomePage
+    data object MonthlyReport : HomePage
     data object Picker : HomePage
     data class Login(val platform: Platform) : HomePage
 }
@@ -132,7 +134,8 @@ private sealed interface HomePage {
 private fun HomePage.order(): Int = when (this) {
     HomePage.Main -> 0
     HomePage.Inbox, is HomePage.Detail, HomePage.Accounts,
-    HomePage.About, HomePage.Faq, HomePage.Data, HomePage.Status, HomePage.KeepAlive -> 1
+    HomePage.About, HomePage.Faq, HomePage.Data, HomePage.Status, HomePage.KeepAlive,
+    HomePage.RewardAudit, HomePage.MonthlyReport -> 1
     HomePage.Picker -> 2
     is HomePage.Login -> 3
 }
@@ -168,6 +171,16 @@ internal fun HomeScreen(
     previewKeepAlive: Boolean = false,
     /** 走查用：保活向导显示哪一类 ROM 文案（xiaomi/vivo/...）。 */
     previewKeepAliveRom: String? = null,
+    /** 走查用：直接打开奖励对账页。 */
+    previewAudit: Boolean = false,
+    /** 走查用：直接打开月报页。 */
+    previewReport: Boolean = false,
+    /** 从通知进来时打开奖励对账页一次。 */
+    openAuditRequest: Boolean = false,
+    onOpenAuditConsumed: () -> Unit = {},
+    /** 从月报通知进来时打开月报页一次。 */
+    openReportRequest: Boolean = false,
+    onOpenReportConsumed: () -> Unit = {},
     onAppearanceChange: (String) -> Unit,
     onAccountsChanged: () -> Unit,
     onAddPlatform: (Platform) -> Unit,
@@ -189,6 +202,8 @@ internal fun HomeScreen(
     var showData by remember { mutableStateOf(false) }
     var showStatus by remember { mutableStateOf(previewStatus) }
     var showKeepAlive by remember { mutableStateOf(previewKeepAlive) }
+    var showAudit by remember { mutableStateOf(previewAudit) }
+    var showReport by remember { mutableStateOf(previewReport) }
     var showAccounts by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
     var loginPlatform by remember { mutableStateOf<Platform?>(null) }
@@ -475,7 +490,8 @@ internal fun HomeScreen(
     }
 
     // 重装 / 清数据后，设备里的自动备份是唯一完整历史——按账号问一次要不要恢复。
-    LaunchedEffect(Unit) {
+    // accounts 变化也要重查：用户重新登录第一个账号后，备份里的这个账号才有 key 可认领。
+    LaunchedEffect(accounts) {
         if (previewHistory != null) return@LaunchedEffect
         val plan = withContext(Dispatchers.IO) { BackupRestore.pending(context) } ?: return@LaunchedEffect
         foundBackup = plan
@@ -563,6 +579,36 @@ internal fun HomeScreen(
         showStatus = true
     }
 
+    // 奖励对账提醒点进来：直接看对账页
+    LaunchedEffect(openAuditRequest) {
+        if (!openAuditRequest) return@LaunchedEffect
+        onOpenAuditConsumed()
+        inboxOpen = false
+        showPicker = false
+        showAccounts = false
+        showFaq = false
+        showData = false
+        showAbout = false
+        showStatus = false
+        detailRef = null
+        showAudit = true
+    }
+
+    // 月报通知点进来：直接看月报页
+    LaunchedEffect(openReportRequest) {
+        if (!openReportRequest) return@LaunchedEffect
+        onOpenReportConsumed()
+        inboxOpen = false
+        showPicker = false
+        showAccounts = false
+        showFaq = false
+        showData = false
+        showAbout = false
+        showStatus = false
+        detailRef = null
+        showReport = true
+    }
+
     val inboxUnread = inbox.count { it.id !in inboxReadIds }
     val markInboxRead: (String) -> Unit = { id ->
         if (id !in inboxReadIds) {
@@ -634,7 +680,8 @@ internal fun HomeScreen(
 
     // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
     val secondaryVisible = inboxOpen || showPicker || loginPlatform != null ||
-        detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus || showKeepAlive
+        detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus || showKeepAlive ||
+        showAudit || showReport
 
     // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
     BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
@@ -718,6 +765,8 @@ internal fun HomeScreen(
         showData -> HomePage.Data
         showStatus -> HomePage.Status
         showKeepAlive -> HomePage.KeepAlive
+        showAudit -> HomePage.RewardAudit
+        showReport -> HomePage.MonthlyReport
         else -> HomePage.Main
     }
 
@@ -982,6 +1031,10 @@ internal fun HomeScreen(
                     showStatus = false
                     showKeepAlive = true
                 },
+                onRewardAudit = {
+                    showStatus = false
+                    showAudit = true
+                },
                 onOpenAccount = { ref ->
                     showStatus = false
                     detailRef = ref
@@ -994,6 +1047,32 @@ internal fun HomeScreen(
                     preview = previewKeepAlive,
                     previewRom = previewKeepAliveRom,
                     onBack = { showKeepAlive = false },
+                )
+            }
+            HomePage.RewardAudit -> {
+                RewardAuditScreen(
+                    accounts = accounts,
+                    dayStamp = dayTick,
+                    refreshTick = dataTick,
+                    previewHistory = previewHistory,
+                    onBack = { showAudit = false },
+                    onOpenAccount = { ref ->
+                        showAudit = false
+                        detailRef = ref
+                    },
+                )
+            }
+            HomePage.MonthlyReport -> {
+                MonthlyReportScreen(
+                    accounts = accounts,
+                    dayStamp = dayTick,
+                    refreshTick = dataTick,
+                    previewHistory = previewHistory,
+                    onBack = { showReport = false },
+                    onOpenAudit = {
+                        showReport = false
+                        showAudit = true
+                    },
                 )
             }
             HomePage.Main -> {
@@ -1069,6 +1148,7 @@ internal fun HomeScreen(
                             refreshTick = dataTick,
                             previewHistory = previewHistory,
                             onOpenAccount = { detailRef = it },
+                            onOpenReport = { showReport = true },
                         )
 
                         HomeTab.Settings -> SettingsTab(
@@ -1141,6 +1221,7 @@ internal fun HomeScreen(
                             onData = { showData = true },
                             onStatus = { showStatus = true },
                             onKeepAlive = { showKeepAlive = true },
+                            onRewardAudit = { showAudit = true },
                             store = store,
                         )
                     }

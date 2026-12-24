@@ -62,6 +62,7 @@ internal fun SettingsTab(
     onData: () -> Unit,
     onStatus: () -> Unit,
     onKeepAlive: () -> Unit,
+    onRewardAudit: () -> Unit,
     store: SessionStore,
     /** 当前时间，用来判断「下次执行」是不是已经过期。 */
     now: Long = System.currentTimeMillis(),
@@ -173,6 +174,13 @@ internal fun SettingsTab(
                 note = "通知、电池、自启动，按机型检查",
                 status = if (keepAlive.pendingCount == 0) "已就绪" else "还差 ${keepAlive.pendingCount} 项",
                 onClick = onKeepAlive,
+            )
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow(
+                text = "奖励对账",
+                glyph = RowGlyph.Check,
+                note = "签到奖励有没有到账",
+                onClick = onRewardAudit,
             )
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             ChevronRow("运行状态", RowGlyph.Info, note = "下一次、今天和近 7 天", onClick = onStatus)

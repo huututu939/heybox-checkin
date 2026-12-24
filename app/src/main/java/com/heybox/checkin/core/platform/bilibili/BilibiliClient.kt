@@ -205,11 +205,14 @@ internal class BilibiliClient(private val http: PlatformHttp) {
     /**
      * 今天的经验流水；读不到就返回 null（**读不到不等于没做过**，这时一律照常做）。
      */
-    fun todayProgress(cookies: Map<String, String>): TodayProgress? = runCatching {
+    fun todayProgress(
+        cookies: Map<String, String>,
+        now: Long = System.currentTimeMillis(),
+    ): TodayProgress? = runCatching {
         val text = http.get(EXP_LOG, cookies, mapOf("User-Agent" to ua))
         val json = JSONObject(text)
         if (json.optInt("code") != 0) return null
-        val today = todayStamp()
+        val today = todayStamp(now)
         val list = json.optJSONObject("data")?.optJSONArray("list") ?: return null
         var exp = 0L
         var watched = false
@@ -227,7 +230,8 @@ internal class BilibiliClient(private val http: PlatformHttp) {
     }.getOrNull()
 
     /** 今天已经拿到的经验。 */
-    fun todayExp(cookies: Map<String, String>): Long = todayProgress(cookies)?.exp ?: 0L
+    fun todayExp(cookies: Map<String, String>, now: Long = System.currentTimeMillis()): Long =
+        todayProgress(cookies, now)?.exp ?: 0L
 
     /**
      * 补齐浏览器指纹 Cookie。
@@ -679,9 +683,11 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         return out
     }
 
-    private fun todayStamp(): String {
+    private fun todayStamp(now: Long = System.currentTimeMillis()): String {
         // 经验日志的时间是 B 站服务器时区（东八区），别用手机本地时区，出国会错一天
-        val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Shanghai"))
+        val calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Shanghai")).apply {
+            timeInMillis = now
+        }
         return "%04d-%02d-%02d".format(
             calendar.get(java.util.Calendar.YEAR),
             calendar.get(java.util.Calendar.MONTH) + 1,

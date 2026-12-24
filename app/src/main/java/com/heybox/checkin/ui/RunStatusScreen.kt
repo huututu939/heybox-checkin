@@ -63,6 +63,7 @@ internal fun RunStatusScreen(
     onBack: () -> Unit,
     onFix: (String) -> Unit,
     onKeepAlive: () -> Unit,
+    onRewardAudit: () -> Unit,
     onOpenAccount: (AccountRef) -> Unit,
 ) {
     val context = LocalContext.current
@@ -242,6 +243,13 @@ internal fun RunStatusScreen(
                 note = "自启动、后台限制与最近任务",
                 status = if (keepAlive.pendingCount == 0) "已就绪" else "还差 ${keepAlive.pendingCount} 项",
                 onClick = onKeepAlive,
+            )
+            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            ChevronRow(
+                text = "奖励对账",
+                glyph = RowGlyph.Check,
+                note = "签到奖励有没有到账",
+                onClick = onRewardAudit,
             )
             HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 10.dp))
             Row(

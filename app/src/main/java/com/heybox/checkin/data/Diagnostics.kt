@@ -109,6 +109,14 @@ object Diagnostics {
             "看门狗上次: " +
                 if (store.watchdogLastAt() > 0L) time(store.watchdogLastAt()) else "还没有记录",
         )
+        // 奖励对账：用户反馈「签到成功但奖励没到」时，这一行先说明平台有没有可核对账本
+        runCatching {
+            val histories = entries.associate { it.ref to AccountRegistry.history(context, it.ref) }
+            val audit = rewardAuditReport(entries, histories)
+            sb.appendLine("奖励对账: 本月签到 ${audit.signedDays} 天 · 未到账 ${audit.unpaidDays} 天")
+        }.onFailure {
+            sb.appendLine("奖励对账: 读取失败（${it.javaClass.simpleName}）")
+        }
         // 系统兜底：周期 Job 被 ROM 清掉的话，闹钟丢了就再也没人补，
         // 表现就是「只有点开 App 才会执行」。这一行能直接看出来。
         sb.appendLine(
@@ -137,6 +145,9 @@ object Diagnostics {
                         else -> "已执行未确认"
                     },
                 )
+                if (record != null && (record.signed || record.signUnpaid)) {
+                    sb.append(" · 奖励").append(rewardAuditText(record))
+                }
                 val next = AccountRegistry.nextTrigger(context, entry.ref)
                 if (next > 0L) sb.append(" · 下次 ${time(next)}")
                 // 上次留在哪个阶段：卡住不动时这是最直接的一条线索

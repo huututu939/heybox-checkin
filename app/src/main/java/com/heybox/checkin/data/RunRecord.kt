@@ -30,7 +30,7 @@ data class RunRecord(
     val error: String? = null,
     /** 失败分类（[FailureKind.key]）：记录页据此着色，界面不必再解析文案。 */
     val errorKind: String? = null,
-    /** 签到确认成功且接口报了奖励，但当天 H 币流水没有这一笔：服务端没记账，通常是账号被平台限制。 */
+    /** 签到确认成功且接口报了奖励，但平台的账本/余额快照里没有这一笔：服务端没记账。 */
     val signUnpaid: Boolean = false,
     /** 平台 id；旧记录没有这个字段时按小黑盒读。 */
     val platform: String = Platform.HEYBOX.id,
@@ -151,6 +151,9 @@ data class RunRecord(
         } else {
             later.signUnpaid
         },
+        // 同日重跑经常只是「今天已完成，跳过」，接口不会再返回余额；
+        // 不能把早上那次记下的余额快照清掉，否则奖励对账就失去了基线。
+        balance = later.balance ?: balance,
     )
 
     /**
@@ -170,6 +173,8 @@ data class RunRecord(
         rewards = this.rewards + later.rewards,
         // 同 [withAnotherRun]：只刷新余额时保留当天已经下过的「未入账」结论
         signUnpaid = signUnpaid || later.signUnpaid,
+        // 「今天已完成」的刷新通常不带余额；保留当天第一次执行时记下的快照
+        balance = later.balance ?: balance,
     )
 
     private fun sumNullable(a: Long?, b: Long?): Long? =

@@ -29,7 +29,6 @@ import com.heybox.checkin.data.PlatformStore
 import com.heybox.checkin.data.PushDigest
 import com.heybox.checkin.data.PushEntry
 import com.heybox.checkin.data.PushMessage
-import com.heybox.checkin.data.PushWebhooks
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.classifyFailure
@@ -38,6 +37,7 @@ import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.data.digestAccounts
 import com.heybox.checkin.data.failureGuidance
 import com.heybox.checkin.data.missStreak
+import com.heybox.checkin.data.reconcileRecord
 import com.heybox.checkin.data.resultMessage
 import com.heybox.checkin.device.OfficialDeviceIdentity
 import com.heybox.checkin.device.ShaderProvider
@@ -47,10 +47,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -468,7 +465,15 @@ class CheckInService : Service() {
                 signUnpaid = result.signUnpaid,
                 balance = result.balance,
             )
-            AccountRegistry.saveRun(this, ref, mergeRun(ref, record, runDay))
+            // 天翼云盘/什么值得买没有流水接口，只能用签到响应里的余额快照和上一个签到日对账；
+            // 有基线才下结论，没有就保持原样，避免把「读不到」误报成「没到账」。
+            val audited = reconcileRecord(
+                ref.platform,
+                mergeRun(ref, record, runDay),
+                AccountRegistry.history(this, ref),
+                runDay,
+            )
+            AccountRegistry.saveRun(this, ref, audited)
             finish(ref, true, summary, runDay = runDay, partialRetry = partialRetry)
             return
         }
@@ -663,6 +668,16 @@ class CheckInService : Service() {
         val skipToday = Scheduler.isSameLocalDay(runDay, System.currentTimeMillis())
         when {
             success -> {
+                // 奖励对账：连续两天「签到成功但奖励没到账」时提醒一次
+                RewardAuditNotifier.maybeNotify(this, ref, label)
+                // 月报：每月 1 号的首个成功执行后生成本地通知/群推送（每月只做一次）
+                try {
+                    MonthlyReportPush.maybeAuto(this)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.warn(this, "report", "月报生成失败 ${e.javaClass.simpleName}")
+                }
                 if (ref.platform == Platform.HEYBOX) {
                     SessionStore(this, ref.slot).resetRetry()
                 } else {
@@ -776,33 +791,11 @@ class CheckInService : Service() {
     /**
      * 推送签到结果：对每个「已开启 + 配了地址」的渠道并行发一条。
      *
-     * 独立于本地通知开关（成功通知/夜间静音只影响手机通知）。每个渠道各自 runCatching，
-     * 任何一家失败都只当没发，绝不影响签到、排程与备份；并行是为了三家串行时最坏会多等 30 秒。
+     * 独立于本地通知开关（成功通知/夜间静音只影响手机通知）。每个渠道各自失败互不影响，
+     * 绝不影响签到、排程与备份。
      */
     private suspend fun pushAll(message: PushMessage) {
-        val store = SessionStore(this)
-        coroutineScope {
-            PushWebhooks.all.mapNotNull { channel ->
-                if (!store.pushEnabled(channel.kind)) return@mapNotNull null
-                val url = store.pushUrl(channel.kind)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val secret = store.pushSecret(channel.kind).orEmpty()
-                async {
-                    try {
-                        PushWebhooks.send(channel, url, secret, message).getOrThrow()
-                        store.markPushSuccess(channel.kind)
-                    } catch (e: CancellationException) {
-                        // 服务被回收：别把取消当成「这家没发出去」吞掉
-                        throw e
-                    } catch (e: Throwable) {
-                        // 单渠道失败只当没发，另外两家照常；回执留给配置页，用户能看到 token 失效
-                        store.markPushFailure(
-                            channel.kind,
-                            e.message?.takeIf { it.isNotBlank() } ?: "发送失败",
-                        )
-                    }
-                }
-                }.awaitAll()
-        }
+        com.heybox.checkin.data.PushSender.sendEnabled(this, message)
     }
 
     /**

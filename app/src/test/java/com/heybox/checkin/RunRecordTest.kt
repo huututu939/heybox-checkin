@@ -102,4 +102,27 @@ class RunRecordTest {
         // 反过来也要能判上：这次读到 0，新结论就该是未入账
         assertTrue(paid.withAnotherRun(unpaid).signUnpaid)
     }
+
+    @Test
+    fun `同日重跑没有新余额时保留早上的余额快照`() {
+        val first = RunRecord.fromPlatform(
+            at = day,
+            platform = Platform.SMZDM,
+            success = true,
+            summary = "签到成功 · 积分 +5",
+            rewards = mapOf("points_add" to 5L, "points" to 100L),
+            balance = 1234L,
+        )
+        val later = RunRecord.fromPlatform(
+            at = day,
+            platform = Platform.SMZDM,
+            success = true,
+            summary = "今日已签到",
+            rewards = mapOf("signed" to 1L),
+        )
+
+        assertEquals(1234L, first.withAnotherRun(later).balance)
+        assertEquals(1234L, first.withBalanceOnly(later).balance)
+        assertEquals(100L, first.withAnotherRun(later).rewards["points"])
+    }
 }

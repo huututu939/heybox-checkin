@@ -109,6 +109,23 @@ internal fun shareDiagnosisBundle(context: Context, file: File) {
     startActivityKept(context, chooser)
 }
 
+/** 月报长图等图片文件走系统分享，和 CSV/JSON 一样不申请存储权限。 */
+internal fun shareImage(context: Context, file: File, subject: String, chooserTitle: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val type = if (context.hasSendTarget("image/png")) "image/png" else "application/octet-stream"
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        this.type = type
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        clipData = ClipData.newRawUri(subject, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    val chooser = Intent.createChooser(intent, chooserTitle).apply {
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    startActivityKept(context, chooser)
+}
+
 private fun Context.hasSendTarget(type: String): Boolean =
     packageManager.queryIntentActivities(
         Intent(Intent.ACTION_SEND).setType(type),
