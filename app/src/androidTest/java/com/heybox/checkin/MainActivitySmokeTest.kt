@@ -11,6 +11,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.heybox.checkin.ui.MainActivity
 import com.heybox.checkin.ui.ToastCenter
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -187,5 +188,40 @@ class MainActivitySmokeTest {
         compose.mainClock.advanceTimeBy(600L)
         compose.waitForIdle()
         assertTrue(compose.onAllNodesWithText("测试提示").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /**
+     * 从今天页的账号卡进详情（走「卡片原地展开」那条路）再返回，
+     * 今天页必须原样留在那儿，不能把整页进场重播一遍。
+     *
+     * 重播的表现是头部的汇总数字从 0 重新数起：那个 9 会变成 0，
+     * 页面上就只剩「今天已完成 9 个」这一个 9。
+     * 这条护栏守的是「页面内容只能有一个调用点」那条规矩——
+     * 调用点一变，这一层的组合会被拆掉重建，remember 全丢。
+     */
+    @Test
+    fun 从账号卡进详情再返回不重播整页进场() {
+        launch("preview_home" to true, "preview_accounts" to true)
+
+        // 头部汇总 + 折叠摘要行各一个 9
+        val nines = compose.onAllNodesWithText("9").fetchSemanticsNodes().size
+        assertTrue("今天的汇总数字没出来（预览数据变了？）", nines >= 2)
+
+        // 点开账号卡 → 详情页从卡片矩形长出来
+        // （点的是卡片里的名字：点击动作在卡片上，触摸落在文字上照样触发）
+        compose.onAllNodesWithText("备用号")[0].performClick()
+        compose.mainClock.advanceTimeBy(1500L)
+        compose.waitForIdle()
+        compose.onNodeWithText("← 返回").assertExists()
+
+        // 返回：一路上两个 9 都得在，不许被重播重置
+        compose.onNodeWithText("← 返回").performClick()
+        var lost = 0
+        repeat(40) {
+            compose.mainClock.advanceTimeBy(60L)
+            compose.waitForIdle()
+            if (compose.onAllNodesWithText("9").fetchSemanticsNodes().size < nines) lost++
+        }
+        assertEquals("返回时今天页的整页进场被重播了", 0, lost)
     }
 }

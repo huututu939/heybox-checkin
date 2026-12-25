@@ -1765,68 +1765,31 @@ private fun PageLayer(
     content: @Composable (HomePage) -> Unit,
 ) {
     val bg = Ink.canvas
-    if (expand != null) {
-        if (page == expand.page) {
-            val density = LocalDensity.current
-            val shiftPx = with(density) { 12.dp.toPx() }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .drawWithContent {
-                        val p = expand.progress.value
-                        val rect = expand.rectAt(Size(size.width, size.height))
-                        val rp = ((p - 0.15f) / 0.85f).coerceIn(0f, 1f)
-                        val radius = 24.dp.toPx() * (1f - rp)
-                        val path = Path().apply {
-                            addRoundRect(
-                                RoundRect(
-                                    rect,
-                                    CornerRadius(radius, radius),
-                                ),
-                            )
-                        }
-                        clipPath(path) {
-                            drawRect(bg, size = size)
-                            this@drawWithContent.drawContent()
-                        }
-                    },
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val p = expand.progress.value
-                            alpha = smoothStep(0.55f, 0.90f, p)
-                            translationY = (1f - smoothStep(0.55f, 0.96f, p)) * shiftPx
-                        },
-                ) {
-                    content(page)
-                }
-            }
-        } else {
-            val p = expand.progress.value.coerceIn(0f, 1f)
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
+    val exp = expand
+    val isExpandPage = exp != null && page == exp.page
+    val shiftPx = with(LocalDensity.current) { 12.dp.toPx() }
+    // 这一页的内容**永远**从下面那个 Box 里画出去。
+    // Compose 按调用点分组：同一个页面的内容换个调用点画，这一层的组合就被拆掉重建，
+    // remember 全丢——今天页的进场进度、滚动位置、列表状态全归零，
+    // 从详情页返回时整页动画会重播一遍（2026-12-24 修过一次，别再破）。
+    // 所以「卡片原地展开」只改修饰符里的数值，不改内容挂在哪里。
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val e = exp
+                if (e != null) {
+                    // 展开中：底下那页当背景，整体缩一点并压暗
+                    if (!isExpandPage) {
+                        val p = e.progress.value.coerceIn(0f, 1f)
                         scaleX = 1f - 0.03f * p
                         scaleY = 1f - 0.03f * p
                         alpha = 1f - 0.45f * p
                         transformOrigin = TransformOrigin.Center
                     }
-                    .background(bg),
-            ) {
-                content(page)
-            }
-        }
-        return
-    }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .graphicsLayer {
-                // 最上面那页整层滑动（含底色），推进时它从右边盖进来
-                if (role == LayerRole.Top && anim.active) {
+                    // 展开的那一页不跟着整层滑动
+                } else if (role == LayerRole.Top && anim.active) {
+                    // 最上面那页整层滑动（含底色），推进时它从右边盖进来
                     val p = anim.current()
                     translationX = if (anim.direction > 0) {
                         size.width * (1f - p)
@@ -1835,14 +1798,44 @@ private fun PageLayer(
                     }
                 }
             }
+            .drawWithContent {
+                val e = exp
+                if (e != null && isExpandPage) {
+                    // 展开中的那一页：从账号卡的矩形长到整页（圆角裁剪）
+                    val p = e.progress.value
+                    val rect = e.rectAt(Size(size.width, size.height))
+                    val rp = ((p - 0.15f) / 0.85f).coerceIn(0f, 1f)
+                    val radius = 24.dp.toPx() * (1f - rp)
+                    val path = Path().apply {
+                        addRoundRect(
+                            RoundRect(
+                                rect,
+                                CornerRadius(radius, radius),
+                            ),
+                        )
+                    }
+                    // 底色由下面的 background 画，和内容一起被裁在这个圆角矩形里
+                    clipPath(path) { this@drawWithContent.drawContent() }
+                } else {
+                    drawContent()
+                }
+            }
             .background(bg),
     ) {
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    // 下面那页只退 30%（视差），底色不跟着动
-                    if (role == LayerRole.Static && anim.active) {
+                    val e = exp
+                    if (e != null) {
+                        if (isExpandPage) {
+                            // 内容比外框晚一点出现：先亮底色，再把内容放进去
+                            val p = e.progress.value
+                            alpha = smoothStep(0.55f, 0.90f, p)
+                            translationY = (1f - smoothStep(0.55f, 0.96f, p)) * shiftPx
+                        }
+                    } else if (role == LayerRole.Static && anim.active) {
+                        // 下面那页只退 30%（视差），底色不跟着动
                         val p = anim.current()
                         translationX = if (anim.direction > 0) {
                             -0.3f * size.width * p.coerceIn(0f, 1.1f)
@@ -1855,7 +1848,7 @@ private fun PageLayer(
             content(page)
         }
         // 遮罩：盖住下面那页，不跟着它动
-        if (role == LayerRole.Static && anim.active) {
+        if (exp == null && role == LayerRole.Static && anim.active) {
             Box(
                 Modifier
                     .fillMaxSize()
