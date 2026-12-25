@@ -17,9 +17,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,7 +62,7 @@ internal fun SettingsTab(
     onToggleHideRecent: (Boolean) -> Unit,
     onSuccessNotify: (Boolean) -> Unit,
     onNightQuiet: (Boolean) -> Unit,
-    onAppearanceChange: (String) -> Unit,
+    onAppearanceChange: (String, Offset?) -> Unit,
     onFaq: () -> Unit,
     onAbout: () -> Unit,
     onManageAccounts: () -> Unit,
@@ -197,6 +202,14 @@ internal fun SettingsTab(
         Card {
             Text("外观", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
             Spacer(Modifier.height(10.dp))
+            val appearanceCenters = remember { mutableStateMapOf<String, Offset>() }
+            val appearanceModifier: (String) -> Modifier = { mode ->
+                Modifier.weight(1f).onGloballyPositioned { coords ->
+                    appearanceCenters[mode] = coords.localToRoot(
+                        Offset(coords.size.width / 2f, coords.size.height / 2f),
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -204,9 +217,15 @@ internal fun SettingsTab(
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                SegmentedOption("跟随系统", appearance == "auto", Modifier.weight(1f)) { onAppearanceChange("auto") }
-                SegmentedOption("白天", appearance == "light", Modifier.weight(1f)) { onAppearanceChange("light") }
-                SegmentedOption("夜间", appearance == "dark", Modifier.weight(1f)) { onAppearanceChange("dark") }
+                SegmentedOption("跟随系统", appearance == "auto", appearanceModifier("auto")) {
+                    onAppearanceChange("auto", appearanceCenters["auto"])
+                }
+                SegmentedOption("白天", appearance == "light", appearanceModifier("light")) {
+                    onAppearanceChange("light", appearanceCenters["light"])
+                }
+                SegmentedOption("夜间", appearance == "dark", appearanceModifier("dark")) {
+                    onAppearanceChange("dark", appearanceCenters["dark"])
+                }
             }
             HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
             ToggleRow(title = "最近任务隐藏", note = null, checked = hideRecent, onChange = onToggleHideRecent)

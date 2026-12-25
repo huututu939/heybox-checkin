@@ -1,6 +1,14 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -27,10 +35,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +64,9 @@ import com.heybox.checkin.ui.theme.NumberStyle
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /**
  * 记录页的进场编排时间线（毫秒，未按系统动画倍率缩放）。
@@ -277,19 +289,41 @@ internal fun RecordsTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom,
                 ) {
-                    Text(
-                        "本月完成 ${selectedSummary.done} 天",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Ink.ink,
-                        fontSize = 15.sp,
-                    )
-                    if (selectedSummary.failed > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            "${selectedSummary.failed} 天失败",
-                            style = NumberTiny,
-                            color = Ink.error,
-                            fontSize = 12.sp,
+                            "本月完成 ",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Ink.ink,
+                            fontSize = 15.sp,
                         )
+                        OdometerNumber(
+                            value = selectedSummary.done,
+                            style = NumberSmall,
+                            color = Ink.ink,
+                            fontSize = 15.sp,
+                        )
+                        Text(
+                            " 天",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Ink.ink,
+                            fontSize = 15.sp,
+                        )
+                    }
+                    if (selectedSummary.failed > 0) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OdometerNumber(
+                                value = selectedSummary.failed,
+                                style = NumberTiny,
+                                color = Ink.error,
+                                fontSize = 12.sp,
+                            )
+                            Text(
+                                " 天失败",
+                                style = NumberTiny,
+                                color = Ink.error,
+                                fontSize = 12.sp,
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -394,7 +428,7 @@ private fun MonthSummaryCard(
                     )
                 } else {
                     // 完成率从 0 数到位：到位那一下有咔哒感
-                    RollingNumber(
+                    OdometerNumber(
                         value = report.rate,
                         style = NumberStyle,
                         color = Ink.ink,
@@ -410,18 +444,48 @@ private fun MonthSummaryCard(
                     fontSize = 11.sp,
                 )
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "签到 ${report.completed} 次",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
-                )
-                Text(
-                    "失败 ${report.failed} 次",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "签到 ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
+                    )
+                    OdometerNumber(
+                        value = report.completed,
+                        style = NumberTiny,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
+                        startDelayMs = rateDelay,
+                    )
+                    Text(
+                        " 次",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "失败 ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
+                    )
+                    OdometerNumber(
+                        value = report.failed,
+                        style = NumberTiny,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
+                        startDelayMs = rateDelay,
+                    )
+                    Text(
+                        " 次",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.sp,
+                    )
+                }
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -451,12 +515,26 @@ private fun MonthSummaryCard(
                         .background(Ink.error),
                 )
                 Spacer(Modifier.width(9.dp))
-                Text(
-                    "奖励未到账 ${report.unpaid} 天",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Ink.ink,
-                    fontSize = 14.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "奖励未到账 ",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Ink.ink,
+                        fontSize = 14.sp,
+                    )
+                    OdometerNumber(
+                        value = report.unpaid,
+                        style = NumberSmall,
+                        color = Ink.ink,
+                        fontSize = 14.sp,
+                    )
+                    Text(
+                        " 天",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Ink.ink,
+                        fontSize = 14.sp,
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 Text("›", color = Ink.muted, fontSize = 16.sp)
             }
@@ -650,26 +728,42 @@ private fun OverviewRow(
         }
         Spacer(Modifier.width(10.dp))
         Column(horizontalAlignment = Alignment.End) {
-            Text(
-                "$done 天",
-                style = NumberSmall,
-                color = if (done > 0) Ink.ink else Ink.muted,
-                fontSize = 14.sp,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OdometerNumber(
+                    value = done,
+                    style = NumberSmall,
+                    color = if (done > 0) Ink.ink else Ink.muted,
+                    fontSize = 14.sp,
+                )
+                Text(
+                    " 天",
+                    style = NumberSmall,
+                    color = if (done > 0) Ink.ink else Ink.muted,
+                    fontSize = 14.sp,
+                )
+            }
             if (failed > 0) {
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    "失败 $failed",
-                    style = NumberTiny,
-                    color = Ink.error,
-                    fontSize = 11.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "失败 ",
+                        style = NumberTiny,
+                        color = Ink.error,
+                        fontSize = 11.sp,
+                    )
+                    OdometerNumber(
+                        value = failed,
+                        style = NumberTiny,
+                        color = Ink.error,
+                        fontSize = 11.sp,
+                    )
+                }
             }
         }
     }
 }
 
-/** 一个月的日历格子：颜色就是状态。 */
+/** 一个月的日历格子：颜色就是状态；右上角「周 / 月」把整月收成选中日所在的一周。 */
 @Composable
 private fun MonthGrid(grid: MonthGrid?, onSelect: (WeekCell) -> Unit) {
     if (grid == null) {
@@ -681,6 +775,35 @@ private fun MonthGrid(grid: MonthGrid?, onSelect: (WeekCell) -> Unit) {
         )
         return
     }
+    val scale = rememberMotionScale()
+    val weeks = remember(grid) { grid.cells.chunked(7) }
+    var expanded by rememberSaveable(grid.monthKey) { mutableStateOf(true) }
+    var selectedDay by rememberSaveable(grid.monthKey) { mutableStateOf<Int?>(null) }
+    val focusDay = selectedDay
+        ?: grid.cells.firstOrNull { it?.today == true }?.day
+        ?: grid.cells.lastOrNull { it != null && it.state != DayState.NONE }?.day
+        ?: grid.cells.firstOrNull { it != null }?.day
+        ?: 1
+    val focusWeek = weeks.indexOfFirst { week -> week.any { it?.day == focusDay } }.coerceAtLeast(0)
+    var hiddenRows by remember(grid.monthKey) { mutableStateOf(emptySet<Int>()) }
+    LaunchedEffect(expanded, grid.monthKey, focusWeek) {
+        val stepMs = Motion.scaledMs(28, scale).toLong()
+        val order = weeks.indices.sortedBy { abs(it - focusWeek) }
+        if (!expanded) {
+            hiddenRows = emptySet()
+            for (i in order) {
+                if (i == focusWeek) continue
+                if (stepMs > 0L) delay(stepMs)
+                hiddenRows = hiddenRows + i
+            }
+        } else {
+            val toReveal = order.filter { it in hiddenRows }
+            for (i in toReveal) {
+                if (stepMs > 0L) delay(stepMs)
+                hiddenRows = hiddenRows - i
+            }
+        }
+    }
     val weekHeader = listOf("一", "二", "三", "四", "五", "六", "日")
     Column(
         modifier = Modifier
@@ -688,13 +811,28 @@ private fun MonthGrid(grid: MonthGrid?, onSelect: (WeekCell) -> Unit) {
             .glass(24.dp, raised = false)
             .padding(horizontal = 14.dp, vertical = 16.dp),
     ) {
-        Text(
-            grid.label,
-            style = MaterialTheme.typography.titleMedium,
-            color = Ink.ink,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 15.sp,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                grid.label,
+                style = MaterialTheme.typography.titleMedium,
+                color = Ink.ink,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                modifier = Modifier
+                    .background(Ink.raised, RoundedCornerShape(9.dp))
+                    .padding(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                MonthWeekToggle("周", selected = !expanded) { expanded = false }
+                MonthWeekToggle("月", selected = expanded) { expanded = true }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
             weekHeader.forEach { label ->
@@ -709,23 +847,77 @@ private fun MonthGrid(grid: MonthGrid?, onSelect: (WeekCell) -> Unit) {
             }
         }
         Spacer(Modifier.height(4.dp))
-        grid.cells.chunked(7).forEach { week ->
-            Row(modifier = Modifier.fillMaxWidth()) {
-                week.forEach { cell ->
-                    if (cell == null) {
-                        Spacer(Modifier.weight(1f))
-                    } else {
-                        GridDay(cell = cell, onClick = { onSelect(cell) }, modifier = Modifier.weight(1f))
+        weeks.forEachIndexed { weekIndex, week ->
+            val isFocus = weekIndex == focusWeek
+            AnimatedVisibility(
+                visible = weekIndex !in hiddenRows && (expanded || isFocus),
+                enter = expandVertically(
+                    animationSpec = MotionToken.Settle.spec(scale),
+                    expandFrom = Alignment.Top,
+                ) + fadeIn(MotionToken.Control.spec(scale)) +
+                    scaleIn(MotionToken.Bounce.spec(scale), initialScale = 0.96f),
+                exit = shrinkVertically(
+                    animationSpec = MotionToken.Settle.spec(scale),
+                    shrinkTowards = Alignment.Top,
+                ) + fadeOut(MotionToken.Control.spec(scale)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateContentSize(MotionToken.Control.spec(scale)),
+                ) {
+                    week.forEach { cell ->
+                        if (cell == null) {
+                            Spacer(Modifier.weight(1f))
+                        } else {
+                            GridDay(
+                                cell = cell,
+                                big = !expanded && isFocus,
+                                selected = cell.day == selectedDay,
+                                onClick = {
+                                    selectedDay = cell.day
+                                    onSelect(cell)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
+                    repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
 @Composable
-private fun GridDay(cell: WeekCell, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun MonthWeekToggle(label: String, selected: Boolean, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .pressScale(source, pressedScale = 0.92f)
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (selected) Ink.surface else Color.Transparent)
+            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) Ink.ink else Ink.muted,
+            fontSize = 10.5.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        )
+    }
+}
+
+@Composable
+private fun GridDay(
+    cell: WeekCell,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    big: Boolean = false,
+    selected: Boolean = false,
+) {
     val fill = when (cell.state) {
         DayState.DONE -> Ink.success.copy(alpha = 0.18f)
         DayState.SKIPPED -> Ink.accent.copy(alpha = 0.16f)
@@ -742,22 +934,29 @@ private fun GridDay(cell: WeekCell, onClick: () -> Unit, modifier: Modifier = Mo
     Column(
         modifier = modifier
             .pressScale(source, pressedScale = 0.94f)
-            .padding(2.dp)
-            .clip(RoundedCornerShape(9.dp))
+            .padding(if (big) 3.dp else 2.dp)
+            .clip(RoundedCornerShape(if (big) 11.dp else 9.dp))
             .background(fill)
+            .then(
+                if (selected) {
+                    Modifier.border(1.5.dp, Ink.accent, RoundedCornerShape(if (big) 11.dp else 9.dp))
+                } else {
+                    Modifier
+                },
+            )
             .clickable(
                 interactionSource = source,
                 enabled = cell.state != DayState.NONE,
                 onClick = onClick,
             )
-            .padding(vertical = 7.dp),
+            .padding(vertical = if (big) 11.dp else 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             cell.day.toString(),
             style = NumberTiny,
             color = numberColor,
-            fontSize = 11.sp,
+            fontSize = if (big) 12.5.sp else 11.sp,
         )
         Spacer(Modifier.height(3.dp))
         Box(

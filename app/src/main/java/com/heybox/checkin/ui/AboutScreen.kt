@@ -3,7 +3,6 @@ package com.heybox.checkin.ui
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -215,11 +214,11 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
                             result
                                 .onSuccess { shareDiagnosisBundle(context, it) }
                                 .onFailure {
-                                    Toast.makeText(
+                                    ToastCenter.show(
                                         context,
                                         "生成失败：${describe(it)}",
-                                        Toast.LENGTH_LONG,
-                                    ).show()
+                                        ToastKind.Error,
+                                    )
                                 }
                         }
                     }
@@ -230,7 +229,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
                 ) {
                     copyToClipboard(context, AppLog.redact(Diagnostics.report(context)))
                     copied = true
-                    Toast.makeText(context, "诊断信息已复制", Toast.LENGTH_SHORT).show()
+                    ToastCenter.show(context, "诊断信息已复制", ToastKind.Ok)
                 }
                 ToolButton(text = "抓取日志", modifier = Modifier.weight(1f)) { showLog = true }
             }
@@ -260,7 +259,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
                         .clip(RoundedCornerShape(6.dp))
                         .clickable(interactionSource = copySource) {
                             copyToClipboard(context, FEEDBACK_EMAIL)
-                            Toast.makeText(context, "邮箱地址已复制", Toast.LENGTH_SHORT).show()
+                            ToastCenter.show(context, "邮箱地址已复制", ToastKind.Ok)
                         }
                         .padding(vertical = 6.dp),
                 )

@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.data.NextKindText
 import com.heybox.checkin.data.RunRecord
@@ -27,11 +26,11 @@ internal fun openUrl(context: Context, url: String) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
         .onFailure {
             MainActivity.skipHideOnLeave = false
-            Toast.makeText(
+            ToastCenter.show(
                 context,
                 if (url.startsWith("mailto:")) "没有可用的邮件应用" else "没有可用的浏览器",
-                Toast.LENGTH_SHORT,
-            ).show()
+                ToastKind.Error,
+            )
         }
 }
 
@@ -78,7 +77,7 @@ internal fun writeFeedbackEmail(context: Context) {
     if (!ok) {
         MainActivity.skipHideOnLeave = false
         copyToClipboard(context, FEEDBACK_EMAIL)
-        Toast.makeText(context, "没有可用的邮件应用，邮箱地址已复制", Toast.LENGTH_LONG).show()
+        ToastCenter.show(context, "没有可用的邮件应用，邮箱地址已复制", ToastKind.Error)
     }
 }
 

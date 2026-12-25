@@ -1526,13 +1526,14 @@ private fun MaxForumsStepper(value: Int, onChange: (Int) -> Unit) {
                 .clickable(interactionSource = decSource, enabled = index > 0) { onChange(steps[index - 1]) }
                 .padding(horizontal = 9.dp, vertical = 3.dp),
         )
-        Text(
-            "$value",
+        SpringStepValue(
+            value = "$value",
             style = NumberSmall,
             color = Ink.ink,
             fontSize = 13.sp,
-            modifier = Modifier.width(28.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier
+                .width(28.dp)
+                .height(20.dp),
         )
         val incSource = remember { MutableInteractionSource() }
         Text(

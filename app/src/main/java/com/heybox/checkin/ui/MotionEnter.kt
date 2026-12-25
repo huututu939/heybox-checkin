@@ -1,8 +1,17 @@
 package com.heybox.checkin.ui
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -15,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -174,6 +184,58 @@ internal fun RollingNumber(
         color = color,
         fontSize = fontSize,
     )
+}
+
+/** 步进方向：新值比旧值大就是 +1，否则 -1。只用来决定数字往哪边滑。 */
+internal fun stepDirection(from: String, to: String): Int {
+    val a = from.filter { it.isDigit() }.toIntOrNull() ?: 0
+    val b = to.filter { it.isDigit() }.toIntOrNull() ?: 0
+    return if (b >= a) 1 else -1
+}
+
+/**
+ * 会弹一下的步进数字：值变化时旧数字往反方向滑走、新数字从另一头弹进来。
+ *
+ * 方向由新旧值决定（变大从下往上，变小从上往下）；外层宽度固定，不会跟着抖。
+ */
+@Composable
+internal fun SpringStepValue(
+    value: String,
+    style: TextStyle,
+    color: Color,
+    fontSize: TextUnit,
+    modifier: Modifier = Modifier,
+) {
+    val scale = rememberMotionScale()
+    val pop = rememberPopScale(value, amplitude = 0.10f)
+    Box(
+        modifier = modifier.graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = {
+                if (scale <= 0f) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    val up = stepDirection(initialState, targetState) > 0
+                    (
+                        slideInVertically(MotionToken.Bounce.spec(scale)) { h -> if (up) h else -h } +
+                            fadeIn(MotionToken.Control.spec(scale))
+                    ) togetherWith (
+                        slideOutVertically(MotionToken.Control.spec(scale)) { h -> if (up) -h else h } +
+                            fadeOut(MotionToken.Control.spec(scale))
+                    )
+                }
+            },
+            label = "springStepValue",
+        ) { target ->
+            Text(text = target, style = style, color = color, fontSize = fontSize)
+        }
+    }
 }
 
 /**

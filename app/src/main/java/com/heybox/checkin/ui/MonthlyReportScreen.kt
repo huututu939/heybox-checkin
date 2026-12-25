@@ -132,23 +132,67 @@ internal fun MonthlyReportScreen(
         GroupLabel("本月概况", first = true)
         Card {
             Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    if (report.isEmpty) "—" else "${report.rate}%",
-                    style = NumberStyle,
-                    color = Ink.ink,
-                    fontSize = 30.sp,
-                )
+                if (report.isEmpty) {
+                    Text(
+                        "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                } else {
+                    OdometerNumber(
+                        value = report.rate,
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                        suffix = "%",
+                    )
+                }
                 Spacer(Modifier.width(8.dp))
                 Text("本月完成率", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp)
             }
             Spacer(Modifier.height(6.dp))
-            Text(
-                if (report.isEmpty) "这个月还没有记录" else
-                    "${report.accounts.size} 个账号 · 共签到 ${report.completed} 次 · 失败 ${report.failed} 次",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
-            )
+            if (report.isEmpty) {
+                Text(
+                    "这个月还没有记录",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.5.sp,
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${report.accounts.size} 个账号 · 共签到 ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.5.sp,
+                    )
+                    OdometerNumber(
+                        value = report.completed,
+                        style = NumberTiny,
+                        color = Ink.muted,
+                        fontSize = 11.5.sp,
+                    )
+                    Text(
+                        " 次 · 失败 ",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.5.sp,
+                    )
+                    OdometerNumber(
+                        value = report.failed,
+                        style = NumberTiny,
+                        color = Ink.muted,
+                        fontSize = 11.5.sp,
+                    )
+                    Text(
+                        " 次",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.5.sp,
+                    )
+                }
+            }
             if (report.unpaid > 0) {
                 Spacer(Modifier.height(5.dp))
                 val auditSource = remember { MutableInteractionSource() }

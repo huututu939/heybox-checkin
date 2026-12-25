@@ -1,6 +1,7 @@
 package com.heybox.checkin.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -8,9 +9,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,9 +51,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -55,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import kotlin.math.abs
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
@@ -62,6 +82,7 @@ import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -117,10 +138,12 @@ internal fun DashboardTab(
     nextText: String,
     pendingCount: Int,
     inboxUnread: Int,
-    onOpenAccount: (AccountRef) -> Unit,
+    onOpenAccount: (AccountRef, Rect?) -> Unit,
     onAddPlatform: () -> Unit,
     onRunAll: () -> Unit,
     onRunAllForce: () -> Unit,
+    onRunAccount: (AccountRef) -> Unit,
+    onPause: (AccountRef) -> Unit,
     onRelogin: (AccountRef) -> Unit,
     onResume: (AccountRef) -> Unit,
     onInbox: () -> Unit,
@@ -181,8 +204,27 @@ internal fun DashboardTab(
 
     // 长按拖拽的现场：拖的是谁、拖到第几位、手指移了多少
     var drag by remember { mutableStateOf<DragState?>(null) }
+    // 侧滑展开的那一张：同一时间只允许一行露着操作
+    var swipedRef by remember { mutableStateOf<AccountRef?>(null) }
+    LaunchedEffect(swipedRef) {
+        val ref = swipedRef ?: return@LaunchedEffect
+        val holdMs = if (scale <= 0f) 4500L else Motion.scaledMs(4500, scale).toLong()
+        delay(holdMs)
+        if (swipedRef == ref) swipedRef = null
+    }
     val haptic = LocalHapticFeedback.current
     val gapPx = with(LocalDensity.current) { 10.dp.toPx() }
+    val openAccountWithOrigin: (AccountRef, Rect?) -> Unit = { ref, bounds ->
+        swipedRef = null
+        onOpenAccount(ref, bounds)
+    }
+    val swipeOpenChange: (AccountRef, Boolean) -> Unit = { ref, open ->
+        if (open) {
+            swipedRef = ref
+        } else if (swipedRef == ref) {
+            swipedRef = null
+        }
+    }
     // 正在跑的是谁：顶部「执行现场」要写平台和账号
     val runningEntry = remember(accounts, runningRef) {
         runningRef?.let { ref -> accounts.firstOrNull { it.ref == ref } }
@@ -288,7 +330,11 @@ internal fun DashboardTab(
                     gapPx = gapPx,
                     haptic = haptic,
                     onDrag = { drag = it },
-                    onOpenAccount = onOpenAccount,
+                    onOpenAccount = openAccountWithOrigin,
+                                onRunAccount = onRunAccount,
+                                onPause = onPause,
+                                swipeOpen = swipedRef == entry.ref,
+                                onSwipeOpen = { open -> swipeOpenChange(entry.ref, open) },
                     onRelogin = onRelogin,
                     onResume = onResume,
                     onJustDone = markJustDone,
@@ -332,7 +378,11 @@ internal fun DashboardTab(
                         gapPx = gapPx,
                         haptic = haptic,
                         onDrag = { drag = it },
-                        onOpenAccount = onOpenAccount,
+                        onOpenAccount = openAccountWithOrigin,
+                                onRunAccount = onRunAccount,
+                                onPause = onPause,
+                                swipeOpen = swipedRef == entry.ref,
+                                onSwipeOpen = { open -> swipeOpenChange(entry.ref, open) },
                         onRelogin = onRelogin,
                         onResume = onResume,
                         onJustDone = markJustDone,
@@ -373,7 +423,11 @@ internal fun DashboardTab(
                         gapPx = gapPx,
                         haptic = haptic,
                         onDrag = { drag = it },
-                        onOpenAccount = onOpenAccount,
+                        onOpenAccount = openAccountWithOrigin,
+                                onRunAccount = onRunAccount,
+                                onPause = onPause,
+                                swipeOpen = swipedRef == entry.ref,
+                                onSwipeOpen = { open -> swipeOpenChange(entry.ref, open) },
                         onRelogin = onRelogin,
                         onResume = onResume,
                         onJustDone = markJustDone,
@@ -416,7 +470,11 @@ internal fun DashboardTab(
                                 gapPx = gapPx,
                                 haptic = haptic,
                                 onDrag = { drag = it },
-                                onOpenAccount = onOpenAccount,
+                                onOpenAccount = openAccountWithOrigin,
+                                onRunAccount = onRunAccount,
+                                onPause = onPause,
+                                swipeOpen = swipedRef == entry.ref,
+                                onSwipeOpen = { open -> swipeOpenChange(entry.ref, open) },
                                 onRelogin = onRelogin,
                                 onResume = onResume,
                                 onJustDone = markJustDone,
@@ -461,7 +519,11 @@ internal fun DashboardTab(
                                 gapPx = gapPx,
                                 haptic = haptic,
                                 onDrag = { drag = it },
-                                onOpenAccount = onOpenAccount,
+                                onOpenAccount = openAccountWithOrigin,
+                                onRunAccount = onRunAccount,
+                                onPause = onPause,
+                                swipeOpen = swipedRef == entry.ref,
+                                onSwipeOpen = { open -> swipeOpenChange(entry.ref, open) },
                                 onRelogin = onRelogin,
                                 onResume = onResume,
                                 onJustDone = markJustDone,
@@ -599,10 +661,15 @@ private fun AccountItem(
     order: List<AccountRef>,
     gapPx: Float,
     haptic: androidx.compose.ui.hapticfeedback.HapticFeedback,
+    /** 这一行是否正侧滑露着操作。 */
+    swipeOpen: Boolean,
+    onSwipeOpen: (Boolean) -> Unit,
     /** 调用方给的修饰符：animateItem 只能在列表的作用域里拿到。 */
     modifier: Modifier = Modifier,
     onDrag: (DragState?) -> Unit,
-    onOpenAccount: (AccountRef) -> Unit,
+    onOpenAccount: (AccountRef, Rect?) -> Unit,
+    onRunAccount: (AccountRef) -> Unit,
+    onPause: (AccountRef) -> Unit,
     onRelogin: (AccountRef) -> Unit,
     onResume: (AccountRef) -> Unit,
     onJustDone: (AccountRef) -> Unit,
@@ -610,6 +677,8 @@ private fun AccountItem(
 ) {
     val isDragged = drag?.ref == entry.ref
     val info = drag
+    // 横向滑动进行中就别启动长按排序，两个手势别打架
+    val swiping = remember { mutableStateOf(false) }
     // 拖拽过程中列表会重排，这两份要用最新的那份
     val currentItems by rememberUpdatedState(groupItems)
     val currentDrag by rememberUpdatedState(drag)
@@ -638,6 +707,7 @@ private fun AccountItem(
             .pointerInput(entry.ref.id) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = {
+                        if (swiping.value) return@detectDragGesturesAfterLongPress
                         // 用 ref 反查位置：item 被 LazyColumn 复用时，
                         // 组合期捕获的 index 可能是旧的，会拖错卡
                         val items = currentItems
@@ -699,17 +769,303 @@ private fun AccountItem(
     ) {
         if (!first) Spacer(Modifier.height(10.dp))
         val state = states[entry.ref] ?: AccountCardState(AccountState.NONE, "—")
-        AccountCard(
+        SwipeableAccountCard(
             entry = entry,
             state = state,
             runningAny = running,
             dragRing = isDragged,
-            onClick = { onOpenAccount(entry.ref) },
+            enterIndex = enterIndex,
+            open = swipeOpen,
+            onOpenChange = onSwipeOpen,
+            reorderActive = drag != null,
+            onSwipingChange = { swiping.value = it },
+            onClick = { bounds -> onOpenAccount(entry.ref, bounds) },
             onRelogin = { onRelogin(entry.ref) },
             onResume = { onResume(entry.ref) },
-            enterIndex = enterIndex,
+            onAction = { action ->
+                when (action.key) {
+                    "run" -> onRunAccount(entry.ref)
+                    "pause" -> onPause(entry.ref)
+                    "resume" -> onResume(entry.ref)
+                    "relogin" -> onRelogin(entry.ref)
+                }
+            },
             onJustDone = { onJustDone(entry.ref) },
         )
+    }
+}
+
+/* ------------------------------------------------------------------ 侧滑快捷操作 */
+
+internal enum class SwipeTone { Exec, Neutral }
+
+internal data class SwipeAction(val key: String, val label: String, val tone: SwipeTone)
+
+/** 侧滑露出的操作跟着账号状态走：能跑的给「执行」，已暂停的给「继续」。 */
+internal fun swipeActionsFor(state: AccountState): List<SwipeAction> = when (state) {
+    AccountState.PENDING, AccountState.FAILED, AccountState.DONE -> listOf(
+        SwipeAction("run", "执行", SwipeTone.Exec),
+        SwipeAction("pause", "暂停", SwipeTone.Neutral),
+    )
+    AccountState.RUNNING -> listOf(SwipeAction("pause", "暂停", SwipeTone.Neutral))
+    AccountState.PAUSED -> listOf(SwipeAction("resume", "继续", SwipeTone.Exec))
+    AccountState.EXPIRED -> listOf(SwipeAction("relogin", "重登", SwipeTone.Exec))
+    AccountState.NONE -> listOf(SwipeAction("relogin", "登录", SwipeTone.Exec))
+}
+
+/** 侧滑露出的宽度（dp）。 */
+internal const val SwipeRevealDp = 160
+
+/**
+ * 松手后要不要吸附到展开：按 位置 + 0.125 × 速度 预测，超过展开宽度的 48% 就开。
+ *
+ * 位置是负值（往左滑），速度单位 px/s（往左为负）。
+ */
+internal fun swipeShouldOpen(positionPx: Float, velocityPxPerSec: Float, revealPx: Float): Boolean {
+    if (revealPx <= 0f) return false
+    val projected = positionPx + velocityPxPerSec * 0.125f
+    return projected < -revealPx * 0.48f
+}
+
+/**
+ * 账号卡 + 侧滑露出快捷操作。
+ *
+ * 卡片右边缘跟着手指往左收，左边头像和名字一直留在屏幕里；
+ * 露出到底时右边是一条 160dp 的轨道，最多两个按钮。
+ */
+@Composable
+private fun SwipeableAccountCard(
+    entry: AccountEntry,
+    state: AccountCardState,
+    runningAny: Boolean,
+    dragRing: Boolean,
+    enterIndex: Int,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
+    reorderActive: Boolean,
+    onSwipingChange: (Boolean) -> Unit,
+    onClick: (Rect?) -> Unit,
+    onRelogin: () -> Unit,
+    onResume: () -> Unit,
+    onAction: (SwipeAction) -> Unit,
+    onJustDone: () -> Unit,
+) {
+    val scale = rememberMotionScale()
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val revealPx = with(density) { SwipeRevealDp.dp.toPx() }
+    val offset = remember { mutableFloatStateOf(0f) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    var openState by remember { mutableStateOf(open) }
+    var dragging by remember { mutableStateOf(false) }
+    val reorderNow by rememberUpdatedState(reorderActive)
+    var cardBounds by remember { mutableStateOf<Rect?>(null) }
+    val actions = remember(state.kind) { swipeActionsFor(state.kind) }
+    val revealFraction = (-offset.floatValue / revealPx).coerceIn(0f, 1f)
+
+    fun settleTo(target: Float, velocity: Float = 0f) {
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            val anim = Animatable(offset.floatValue)
+            anim.animateTo(
+                targetValue = target,
+                animationSpec = Motion.springSpec(0.38f, 0.72f, scale),
+                initialVelocity = velocity,
+            ) {
+                offset.floatValue = value
+            }
+        }
+    }
+
+    LaunchedEffect(open, scale) {
+        if (openState != open) {
+            openState = open
+            if (!dragging) {
+                settleTo(if (open) -revealPx else 0f)
+            }
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        // 轨道在半透明卡片下面；matchParentSize 让它和卡片一样高
+        Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+            Row(
+                modifier = Modifier
+                    .width(SwipeRevealDp.dp)
+                    .fillMaxHeight()
+                    .graphicsLayer { alpha = revealFraction }
+                    .background(Ink.raised, RoundedCornerShape(24.dp))
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                actions.forEach { action ->
+                    val isExec = action.tone == SwipeTone.Exec
+                    val tint = if (isExec) Ink.accent else Ink.ink
+                    val bg = if (isExec) Ink.accent.copy(alpha = 0.16f) else Ink.surface
+                    val source = remember(action.key) { MutableInteractionSource() }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .pressScale(source, pressedScale = 0.93f, enabled = open)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(bg)
+                            .clickable(
+                                interactionSource = source,
+                                enabled = open,
+                                role = Role.Button,
+                                onClick = {
+                                    openState = false
+                                    onOpenChange(false)
+                                    settleTo(0f)
+                                    onAction(action)
+                                },
+                            )
+                            .padding(vertical = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        SwipeGlyph(action.key, tint)
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            action.label,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tint,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
+            }
+        }
+        // 前景卡片：右边缘往左收，账号头像和名字一直留在视野里
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = with(density) { (revealFraction * revealPx).toDp() })
+                .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
+                .pointerInput(entry.ref.id, scale, revealPx) {
+                    val touchSlop = viewConfiguration.touchSlop
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var totalX = 0f
+                        var totalY = 0f
+                        var horizontal = false
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, Offset.Zero)
+                        val startX = offset.floatValue
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val dx = change.positionChange().x
+                            val dy = change.positionChange().y
+                            totalX += dx
+                            totalY += dy
+                            if (!horizontal && !reorderNow && abs(totalX) > touchSlop && abs(totalX) > abs(totalY)) {
+                                horizontal = true
+                                dragging = true
+                                onSwipingChange(true)
+                                settleJob?.cancel()
+                            }
+                            if (horizontal) {
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, Offset(totalX, 0f))
+                                var pos = startX + totalX
+                                if (pos > 0f) pos = minOf(12f, pos * 0.08f)
+                                if (pos < -revealPx) pos = -revealPx + (pos + revealPx) * 0.14f
+                                offset.floatValue = pos
+                            }
+                        }
+                        if (horizontal) {
+                            dragging = false
+                            onSwipingChange(false)
+                            val velocity = tracker.calculateVelocity().x
+                            val shouldOpen = swipeShouldOpen(offset.floatValue, velocity, revealPx)
+                            if (shouldOpen != openState) {
+                                openState = shouldOpen
+                                onOpenChange(shouldOpen)
+                            }
+                            settleTo(if (shouldOpen) -revealPx else 0f, velocity)
+                        }
+                    }
+                },
+        ) {
+            AccountCard(
+                entry = entry,
+                state = state,
+                runningAny = runningAny,
+                dragRing = dragRing,
+                onClick = {
+                    if (openState) {
+                        openState = false
+                        onOpenChange(false)
+                        settleTo(0f)
+                    } else {
+                        onClick(cardBounds)
+                    }
+                },
+                onRelogin = onRelogin,
+                onResume = onResume,
+                enterIndex = enterIndex,
+                onJustDone = onJustDone,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SwipeGlyph(key: String, tint: Color) {
+    Canvas(Modifier.size(16.dp)) {
+        val w = size.width
+        val h = size.height
+        when (key) {
+            "pause" -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.24f, h * 0.16f),
+                    size = Size(w * 0.2f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.07f),
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.56f, h * 0.16f),
+                    size = Size(w * 0.2f, h * 0.68f),
+                    cornerRadius = CornerRadius(w * 0.07f),
+                )
+            }
+            "relogin" -> {
+                val stroke = Stroke(
+                    width = 1.8.dp.toPx(),
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                )
+                val box = Path().apply {
+                    moveTo(w * 0.56f, h * 0.22f)
+                    lineTo(w * 0.8f, h * 0.22f)
+                    lineTo(w * 0.8f, h * 0.78f)
+                    lineTo(w * 0.56f, h * 0.78f)
+                }
+                drawPath(box, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.12f, h * 0.5f), Offset(w * 0.62f, h * 0.5f), stroke.width, StrokeCap.Round)
+                val head = Path().apply {
+                    moveTo(w * 0.46f, h * 0.32f)
+                    lineTo(w * 0.64f, h * 0.5f)
+                    lineTo(w * 0.46f, h * 0.68f)
+                }
+                drawPath(head, tint, style = stroke)
+            }
+            else -> {
+                val path = Path().apply {
+                    moveTo(w * 0.3f, h * 0.18f)
+                    lineTo(w * 0.82f, h * 0.5f)
+                    lineTo(w * 0.3f, h * 0.82f)
+                    close()
+                }
+                drawPath(path, tint)
+            }
+        }
     }
 }
 

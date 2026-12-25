@@ -288,7 +288,13 @@ internal fun HourStepper(
     ) {
         StepButton("−", canDec) { onChange(hour - 1) }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(hourLabel(hour), style = NumberSmall, color = Ink.ink, fontSize = 14.sp)
+            SpringStepValue(
+                value = hourLabel(hour),
+                style = NumberSmall,
+                color = Ink.ink,
+                fontSize = 14.sp,
+                modifier = Modifier.height(20.dp),
+            )
             Text(label, style = MaterialTheme.typography.labelSmall, color = Ink.muted, fontSize = 9.sp)
         }
         StepButton("+", canInc) { onChange(hour + 1) }

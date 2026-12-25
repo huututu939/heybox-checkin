@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -30,9 +31,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.delay
 import com.heybox.checkin.core.DeviceInfo
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.core.SessionInfo
@@ -125,10 +128,20 @@ class MainActivity : ComponentActivity() {
         requestPinFromIntent()
         setContent {
             var appearance by remember { mutableStateOf(store.appearance()) }
-            val dark = when (appearance) {
+            val systemDark = isSystemInDarkTheme()
+            fun darkFor(mode: String): Boolean = when (mode) {
                 "light" -> false
                 "dark" -> true
-                else -> isSystemInDarkTheme()
+                else -> systemDark
+            }
+            val dark = darkFor(appearance)
+            val motionScale = rememberMotionScale()
+            var themeReveal by remember { mutableStateOf<ThemeRevealRequest?>(null) }
+            var revealSeq by remember { mutableIntStateOf(0) }
+            val toastHost = remember { ToastHost() }
+            DisposableEffect(toastHost) {
+                ToastCenter.attach(toastHost)
+                onDispose { ToastCenter.detach(toastHost) }
             }
             // 状态栏图标的深浅必须跟着主题，不然浅色下时间是白的、看不见。
             SideEffect {
@@ -165,9 +178,15 @@ class MainActivity : ComponentActivity() {
                         darkTheme = dark,
                         resumeTick = resumeTick.intValue,
                         pageBackdrop = pageBackdrop,
-                        onAppearanceChange = { mode ->
+                        onAppearanceChange = { mode, origin ->
                             store.setAppearance(mode)
-                            appearance = mode
+                            val nextDark = darkFor(mode)
+                            if (origin != null && motionScale > 0f && nextDark != dark) {
+                                themeReveal = ThemeRevealRequest((++revealSeq).toLong(), mode, nextDark, origin)
+                            } else {
+                                themeReveal = null
+                                appearance = mode
+                            }
                         },
                     )
                         // 弹窗画在最上面：遮罩盖得住状态栏，卡片也折射得到整页内容
@@ -178,6 +197,18 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     }
+                    ToastOverlayHost(toastHost)
+                    // 墨滴换主题：盖在弹窗与提示上面，铺满后才真正切主题
+                    ThemeRevealHost(
+                        request = themeReveal,
+                        onCovered = { req ->
+                            if (themeReveal?.id == req.id) appearance = req.targetMode
+                        },
+                        onFinished = { req ->
+                            if (themeReveal?.id == req.id) themeReveal = null
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
                 }
             }
@@ -595,7 +626,7 @@ private fun App(
     resumeTick: Int,
     /** 页面内容的后景：底栏的玻璃珠和弹窗都要折射它，所以提到 App 层统一创建。 */
     pageBackdrop: com.kyant.backdrop.backdrops.LayerBackdrop,
-    onAppearanceChange: (String) -> Unit,
+    onAppearanceChange: (String, Offset?) -> Unit,
 ) {
     val context = LocalContext.current
     // 所有平台的账号合成一份列表；小黑盒的槽位仍然走 SessionStore
@@ -860,6 +891,18 @@ private fun App(
     }
     if (previewAccounts) {
         accounts = previewAccountEntries()
+    }
+    // 设计走查用：直接弹一条顶部胶囊提示
+    val previewToast = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_toast", false) == true
+    }
+    LaunchedEffect(previewToast) {
+        if (previewToast) {
+            delay(650L)
+            ToastCenter.show(context, "诊断信息已复制", ToastKind.Ok)
+        }
     }
 
     // 假公告只造一次：每次重组都新建列表会让弹窗里的展开状态反复重置

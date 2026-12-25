@@ -1,6 +1,9 @@
 package com.heybox.checkin.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +15,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +31,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.Platform
@@ -31,7 +41,11 @@ import com.heybox.checkin.data.dayKey
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlin.math.abs
 
 /**
  * 这个账号攒下来的东西，画成一张图。
@@ -56,6 +70,8 @@ internal data class RewardTrend(
     val points: List<Long>,
     /** true = 每日一根柱，false = 折线。 */
     val asBars: Boolean,
+    /** 每日趋势对应的日期文案（和 [points] 一一对应）；余额趋势没有。 */
+    val labels: List<String>? = null,
 )
 
 /**
@@ -123,8 +139,8 @@ private fun dailyTrend(
 ): RewardTrend? {
     val byDay = history.associateBy { dayKey(it.at) }
     val today = LocalDate.now()
-    val points = (0 until days).map { index ->
-        val date = today.minusDays((days - 1 - index).toLong())
+    val dates = (0 until days).map { index -> today.minusDays((days - 1 - index).toLong()) }
+    val points = dates.map { date ->
         val key = date.year * 10000 + date.monthValue * 100 + date.dayOfMonth
         byDay[key]?.let(value) ?: 0L
     }
@@ -137,12 +153,17 @@ private fun dailyTrend(
         note = "签了 $activeDays 天",
         points = points,
         asBars = true,
+        labels = dates.map { "${it.monthValue} 月 ${it.dayOfMonth} 日" },
     )
 }
 
 /** 走势图那张卡。 */
 @Composable
 internal fun RewardTrendCard(trend: RewardTrend) {
+    var picked by remember(trend) { mutableStateOf<Int?>(null) }
+    val shownValue = picked?.let { trend.points.getOrNull(it) } ?: trend.value
+    val shownNote = picked?.let { trend.labels?.getOrNull(it) ?: "第 ${it + 1} 天" } ?: trend.note
+    val valuePop = rememberPopScale(shownValue, amplitude = 0.07f)
     Spacer(Modifier.height(14.dp))
     Column(
         modifier = Modifier
@@ -159,25 +180,39 @@ internal fun RewardTrendCard(trend: RewardTrend) {
                 Text(trend.title, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    trend.value.toString(),
+                    shownValue.toString(),
                     style = MaterialTheme.typography.headlineSmall,
                     color = Ink.ink,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = valuePop.value
+                        scaleY = valuePop.value
+                    },
                 )
             }
-            trend.delta?.let { delta ->
-                Text(
-                    if (delta >= 0) "+$delta" else "$delta",
-                    style = NumberTiny,
-                    color = if (delta >= 0) Ink.success else Ink.error,
-                    fontSize = 12.sp,
-                )
+            if (picked == null) {
+                trend.delta?.let { delta ->
+                    Text(
+                        if (delta >= 0) "+$delta" else "$delta",
+                        style = NumberTiny,
+                        color = if (delta >= 0) Ink.success else Ink.error,
+                        fontSize = 12.sp,
+                    )
+                }
             }
-            trend.note?.let {
+            shownNote?.let {
                 Text(it, style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
             }
         }
         Spacer(Modifier.height(10.dp))
-        if (trend.asBars) BarChart(trend.points) else LineChart(trend.points)
+        if (trend.asBars) {
+            BarChart(
+                values = trend.points,
+                picked = picked,
+                onPick = { picked = it },
+            )
+        } else {
+            LineChart(trend.points)
+        }
     }
 }
 
@@ -226,35 +261,122 @@ private fun LineChart(values: List<Long>) {
     }
 }
 
+/** 选中哪根柱：x 落进哪一格就是哪根。 */
+internal fun barIndexAt(x: Float, width: Float, count: Int): Int {
+    if (count <= 0 || width <= 0f) return -1
+    return (x / (width / count)).toInt().coerceIn(0, count - 1)
+}
+
+/**
+ * 柱子重排时这一根的进度：从选中柱向两边错开，最多晚 32%。
+ *
+ * [progress] 是 0→1 的总进度。
+ */
+internal fun barMorphProgress(progress: Float, index: Int, picked: Int?, count: Int): Float {
+    if (count <= 1) return progress.coerceIn(0f, 1f)
+    val origin = picked ?: (count - 1) / 2
+    val maxDist = maxOf(origin, count - 1 - origin).coerceAtLeast(1)
+    val dist = abs(index - origin)
+    val delay = 0.32f * dist / maxDist
+    return ((progress - delay) / (1f - 0.32f)).coerceIn(0f, 1f)
+}
+
 /**
  * 柱状：每天一根。
  *
  * 值为 0 的那天留一个底色的小柱——空着才看得出哪天漏签。
+ * 按住/左右拖动会选中离手指最近的那根：柱子加宽增亮、邻柱让位，
+ * 松手 1.4 秒后回到合计。
  */
 @Composable
-private fun BarChart(values: List<Long>) {
-    val line = Ink.accent
+private fun BarChart(values: List<Long>, picked: Int?, onPick: (Int?) -> Unit) {
+    val scale = rememberMotionScale()
+    val scope = rememberCoroutineScope()
+    val accent = Ink.accent
     val empty = Ink.line
     val max = values.maxOrNull() ?: 0L
+    val morph = remember { Animatable(1f) }
+    val lens = remember { Animatable(0f) }
+    var clearJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(values, scale) {
+        if (scale <= 0f || values.isEmpty()) {
+            morph.snapTo(1f)
+            return@LaunchedEffect
+        }
+        morph.snapTo(0f)
+        morph.animateTo(1f, Motion.springSpec(0.45f, 0.72f, scale))
+    }
+    LaunchedEffect(picked, scale) {
+        if (scale <= 0f) {
+            lens.snapTo(if (picked != null) 1f else 0f)
+            return@LaunchedEffect
+        }
+        lens.animateTo(if (picked != null) 1f else 0f, Motion.springSpec(0.38f, 0.66f, scale))
+    }
 
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .height(52.dp)
+            .pointerInput(values.size, scale) {
+                val widthPx = size.width.toFloat()
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    clearJob?.cancel()
+                    onPick(barIndexAt(down.position.x, widthPx, values.size).takeIf { it >= 0 })
+                    var lifted = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            lifted = true
+                            break
+                        }
+                        change.consume()
+                        onPick(barIndexAt(change.position.x, widthPx, values.size).takeIf { it >= 0 })
+                    }
+                    if (lifted) {
+                        clearJob?.cancel()
+                        clearJob = scope.launch {
+                            val wait = if (scale <= 0f) 1400L else Motion.scaledMs(1400, scale).toLong()
+                            delay(wait)
+                            onPick(null)
+                        }
+                    }
+                }
+            },
     ) {
         if (values.isEmpty()) return@Canvas
-        val slot = size.width / values.size
+        val n = values.size
+        val slot = size.width / n
         // 柱子要细：30 根挤满宽度会糊成一堵墙，看不出哪天有值
-        val barWidth = (slot * 0.45f).coerceAtMost(6.dp.toPx()).coerceAtLeast(1f)
-        val gap = slot - barWidth
+        val baseBar = (slot * 0.45f).coerceAtMost(6.dp.toPx()).coerceAtLeast(1f)
         val inset = 3.dp.toPx()
         val usable = (size.height - inset * 2).coerceAtLeast(1f)
+        val lensAmount = lens.value.coerceIn(0f, 1f)
         values.forEachIndexed { index, value ->
-            val x = slot * index + gap / 2
+            val p = barMorphProgress(morph.value, index, picked, n)
             val ratio = if (max <= 0L) 0f else value.toFloat() / max
-            val barHeight = (usable * ratio).coerceAtLeast(if (value > 0) 2.dp.toPx() else 1.dp.toPx())
+            val selected = picked == index
+            var barWidth = baseBar * (1f + if (selected) 0.55f * lensAmount else 0f)
+            val minH = if (value > 0L) 2.dp.toPx() else 1.dp.toPx()
+            val barHeight = (usable * ratio * p).coerceAtLeast(minH * p)
+            val gap = slot - barWidth
+            var x = slot * index + gap / 2
+            if (picked != null && !selected) {
+                val dist = index - picked
+                x += (if (dist > 0) 1f else -1f) *
+                    (2.6.dp.toPx() / (1f + abs(dist) * 0.8f)).coerceAtMost(slot * 0.22f) * lensAmount
+            }
+            val alpha = when {
+                value <= 0L -> 1f
+                picked == null -> 0.86f
+                selected -> 1f
+                else -> 0.86f - 0.40f * lensAmount
+            }
             drawRect(
-                color = if (value > 0L) line else empty,
+                color = (if (value > 0L) accent else empty).copy(alpha = alpha),
                 topLeft = Offset(x, inset + usable - barHeight),
                 size = Size(barWidth, barHeight),
             )

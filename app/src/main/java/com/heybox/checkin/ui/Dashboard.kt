@@ -53,11 +53,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -117,8 +121,8 @@ internal fun AccountCard(
     val scale = rememberMotionScale()
     val haptic = LocalHapticFeedback.current
     val pressSource = remember { MutableInteractionSource() }
-    // 正在跑的那张卡：底部有一条一直在走的亮线
-    val flow = rememberShimmerOffset(running, scale)
+    // 正在跑的那张卡：描边有一圈流光沿着圆角矩形走
+    val beamTravel = rememberBeamTravel(running, scale)
     // 进场：从下方落位；闸门决定这一张要不要播、延迟多久
     val enter = rememberEnter(
         key = "card_${entry.ref.id}",
@@ -245,26 +249,56 @@ internal fun AccountCard(
                     )
                 }
                 if (running) {
-                    // 内描边：正在跑的那张卡自己会说话
+                    // 底描边：一条很淡的 accent 内描边，正在跑的那张卡自己会说话
                     drawRoundRect(
-                        color = accent.copy(alpha = 0.45f),
+                        color = accent.copy(alpha = 0.24f),
                         topLeft = Offset(1.2.dp.toPx(), 1.2.dp.toPx()),
                         size = Size(size.width - 2.4.dp.toPx(), size.height - 2.4.dp.toPx()),
                         cornerRadius = CornerRadius(22.8.dp.toPx()),
                         style = Stroke(width = 1.dp.toPx()),
                     )
-                    // 底部流动线
-                    val f = flow?.value
-                    if (f != null) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, accent, Color.Transparent),
-                                startX = (f - 1f) * size.width,
-                                endX = (f + 1f) * size.width,
-                            ),
-                            topLeft = Offset(15.dp.toPx(), size.height - 2.dp.toPx()),
-                            size = Size(size.width - 30.dp.toPx(), 2.dp.toPx()),
-                        )
+                    // 流光：沿圆角矩形周长走一圈的光点 + 拖尾
+                    val travel = beamTravel?.value
+                    if (travel != null) {
+                        val inset = 1.2.dp.toPx()
+                        val outline = Path().apply {
+                            addRoundRect(
+                                RoundRect(
+                                    rect = Rect(
+                                        inset,
+                                        inset,
+                                        size.width - inset,
+                                        size.height - inset,
+                                    ),
+                                    cornerRadius = CornerRadius(22.8.dp.toPx(), 22.8.dp.toPx()),
+                                ),
+                            )
+                        }
+                        val measure = PathMeasure().apply { setPath(outline, true) }
+                        val length = measure.length
+                        if (length > 0f) {
+                            val head = travel * length
+                            val tail = 78.dp.toPx().coerceAtMost(length * 0.45f)
+                            val parts = 5
+                            for (i in 0 until parts) {
+                                val a = head - tail + tail * i / parts
+                                val b = head - tail + tail * (i + 1) / parts
+                                val alpha = 0.06f + 0.58f * ((i + 1f) / parts) * ((i + 1f) / parts)
+                                drawBeamSegment(measure, length, a, b, accent, alpha, 1.5.dp.toPx())
+                            }
+                            val headPos = measure.getPosition(((head % length) + length) % length)
+                            val glowR = 11.dp.toPx()
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(accent.copy(alpha = 0.50f), Color.Transparent),
+                                    center = headPos,
+                                    radius = glowR,
+                                ),
+                                radius = glowR,
+                                center = headPos,
+                            )
+                            drawCircle(color = accent, radius = 1.8.dp.toPx(), center = headPos)
+                        }
                     }
                 }
                 // 完成时光点从对勾那儿散开。等卡片顶到最高才开始，收矮前散完。
@@ -823,7 +857,6 @@ internal fun ProgressHeader(
     val numStartDelay = remember {
         gate?.consume("progress_done", TodayMotion.NumberStartMs)
     }
-    val actionSource = remember { MutableInteractionSource() }
 
     // 全部完成的那一下：整卡扫过一道光
     val allDone = total > 0 && done >= total
@@ -1004,19 +1037,10 @@ internal fun ProgressHeader(
                     )
                 }
             } else if (actionLabel != null && onAction != null) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.onInk,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .pressScale(actionSource, pressedScale = 0.94f)
-                        .enterReveal(buttonEnter, distance = 12.dp, fromScale = 0.98f)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Ink.ink)
-                        .clickable(interactionSource = actionSource) { onAction() }
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                HoldToConfirmButton(
+                    label = actionLabel,
+                    onConfirm = onAction,
+                    modifier = Modifier.enterReveal(buttonEnter, distance = 12.dp, fromScale = 0.98f),
                 )
             }
         }
@@ -1307,6 +1331,54 @@ private fun RowScope.SegmentCell(
                 }
             },
     )
+}
+
+/** 运行中卡片描边流光的行程：一圈约 2.8 秒。系统关了动画就只留静态底描边。 */
+@Composable
+private fun rememberBeamTravel(active: Boolean, scale: Float): State<Float>? {
+    if (!active || scale <= 0f) return null
+    val transition = rememberInfiniteTransition(label = "borderBeam")
+    return transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(Motion.scaledMs(2800, scale).coerceAtLeast(1), easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "beamTravel",
+    )
+}
+
+/** 画圆角矩形周长上 [from, to) 的一段；跨过起点时拆成两段。 */
+private fun DrawScope.drawBeamSegment(
+    measure: PathMeasure,
+    length: Float,
+    from: Float,
+    to: Float,
+    color: Color,
+    alpha: Float,
+    width: Float,
+) {
+    val span = (to - from).coerceAtLeast(0f)
+    if (span <= 0f || length <= 0f) return
+    var start = ((from % length) + length) % length
+    if (start >= length) start = 0f
+    val stroke = Stroke(width = width, cap = StrokeCap.Round)
+    if (start + span <= length) {
+        val seg = Path()
+        if (measure.getSegment(start, start + span, seg, true)) {
+            drawPath(seg, color.copy(alpha = alpha), style = stroke)
+        }
+    } else {
+        val first = Path()
+        if (measure.getSegment(start, length, first, true)) {
+            drawPath(first, color.copy(alpha = alpha), style = stroke)
+        }
+        val second = Path()
+        if (measure.getSegment(0f, start + span - length, second, true)) {
+            drawPath(second, color.copy(alpha = alpha), style = stroke)
+        }
+    }
 }
 
 /** 正在跑的那格的亮带位置；不跑时返回 null（不闪）。 */
