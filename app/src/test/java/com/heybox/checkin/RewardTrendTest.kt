@@ -93,6 +93,9 @@ class RewardTrendTest {
         assertEquals(30, trend.points.size)
         assertEquals(84L, trend.value)
         assertEquals("签了 3 天", trend.note)
+        // 每日趋势带日期文案：和柱子一一对应，最后一天是今天
+        assertEquals(30, trend.labels?.size)
+        assertTrue(trend.labels!!.last().contains("月"))
     }
 
     @Test

@@ -9,6 +9,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.heybox.checkin.ui.MainActivity
+import com.heybox.checkin.ui.ToastCenter
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -167,5 +168,24 @@ class MainActivitySmokeTest {
         compose.waitForIdle()
         // 记录页的标题是「记录」，说明确实切过去了
         compose.onNodeWithText("记录").assertExists()
+    }
+
+    @Test
+    fun 顶部胶囊提示能显示() {
+        launch("preview_home" to true)
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            ToastCenter.show(
+                InstrumentationRegistry.getInstrumentation().targetContext,
+                "测试提示",
+            )
+        }
+        // 先把落下的动画走完（它占着协程，后面那句延时才轮得到）
+        compose.mainClock.advanceTimeBy(1200L)
+        // 展开文字前有 110ms 延时，这段走真实时间
+        Thread.sleep(400)
+        compose.mainClock.advanceTimeBy(600L)
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText("测试提示").fetchSemanticsNodes().isNotEmpty())
     }
 }
