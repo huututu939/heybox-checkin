@@ -160,7 +160,25 @@ class BilibiliClientTest {
         assertEquals("A", merged["buvid3"])
         assertEquals("B", merged["buvid4"])
         assertNotNull(merged["_uuid"])
-        assertNotNull(merged["buvid_fp"])
+        assertEquals("A", merged["buvid_fp"])
+    }
+
+    @Test
+    fun `buvid3 换了 buvid_fp 要跟着换`() {
+        val fake = Fake { request ->
+            if (request.url.contains("finger/spi")) {
+                json("""{"code":0,"data":{"b_3":"NEW-3","b_4":"NEW-4"}}""")
+            } else {
+                json(navOk)
+            }
+        }
+
+        val merged = client(fake).ensureBrowserCookies(
+            mapOf("buvid3" to "OLD-3", "buvid_fp" to "OLD-3", "SESSDATA" to "s"),
+        )
+
+        assertEquals("NEW-3", merged["buvid3"])
+        assertEquals("NEW-3", merged["buvid_fp"])
     }
 
     @Test

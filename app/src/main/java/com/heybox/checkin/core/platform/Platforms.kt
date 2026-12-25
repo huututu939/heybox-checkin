@@ -7,6 +7,7 @@ import com.heybox.checkin.core.RunBudget
 import com.heybox.checkin.core.RunTimeoutException
 import com.heybox.checkin.core.Transport
 import com.heybox.checkin.core.platform.bilibili.BilibiliClient
+import com.heybox.checkin.core.platform.bilibili.BilibiliDeviceInfo
 import com.heybox.checkin.core.platform.cloud189.Cloud189Client
 import com.heybox.checkin.core.platform.kuro.KuroClient
 import com.heybox.checkin.core.platform.mihoyo.MihoyoClient
@@ -42,20 +43,28 @@ internal object Platforms {
         options: PlatformOptions,
         onStage: (String) -> Unit = {},
         transport: Transport = transport(context),
+        /** B 站分享被风控拦过：自动执行先跳过，不再打分享接口。 */
+        skipShare: Boolean = false,
     ): PlatformRunResult {
         val http = PlatformHttp(transport, userAgent = webViewUserAgent(context))
-        // 只记 Cookie 的名字，不记值：排查「凭据缺了哪个」够用，也不会把会话写进日志
+        // 只记 Cookie 的名字，不记值：排查「凭据缺了哪个」够用，也不会把会话写进日志。
+        // buvid_fp 等于 buvid3 是「设备档案没建过」的线索；值本身不能进日志，只记这个布尔。
+        val fingerprintFallback = cookies["buvid3"]?.takeIf { it.isNotBlank() }?.let {
+            it == cookies["buvid_fp"]
+        } ?: false
         AppLog.info(
             context,
             "platform",
-            "${platform.label} 凭据键=${cookies.keys.sorted().joinToString(",")} UA=${webViewUserAgent(context)}",
+            "${platform.label} 凭据键=${cookies.keys.sorted().joinToString(",")} " +
+                "UA=${webViewUserAgent(context)} 指纹回退=$fingerprintFallback",
         )
         return try {
             when (platform) {
                 Platform.BILIBILI -> {
-                    val client = BilibiliClient(http)
-                    val target = client.pickVideo(cookies)
-                    client.runDaily(cookies, options, target, onStage)
+                    val client = BilibiliClient(http, BilibiliDeviceInfo.from(context))
+                    // 只做漫画/大会员时不用打推荐接口
+                    val target = if (options.watch || options.share) client.pickVideo(cookies) else null
+                    client.runDaily(cookies, options, target, onStage, skipShare)
                 }
                 Platform.TIEBA -> {
                     TiebaClient(http).runDaily(cookies, options, onStage) { ms ->

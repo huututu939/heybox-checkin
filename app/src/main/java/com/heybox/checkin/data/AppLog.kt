@@ -262,6 +262,8 @@ object AppLog {
         "access_token", "accessToken", "refresh_token", "refreshToken",
         "oauth_token", "cred", "cred_token", "cookie_token", "cookie_token_v2",
         "ltoken", "ltoken_v2", "sessdata", "bili_jct", "bduss",
+        // B 站设备 ID：诊断包会发给开发者，buvid 也按敏感值处理
+        "buvid3", "buvid4", "buvid_fp", "b_3", "b_4",
         "music_u", "musickey", "unikey", "device_token", "deviceToken",
         // 夸克网盘的登录票据
         "service_ticket",

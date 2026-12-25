@@ -19,6 +19,7 @@ import com.heybox.checkin.core.TaskParser
 import com.heybox.checkin.core.TaskRunner
 import com.heybox.checkin.core.platform.PlatformRunResult
 import com.heybox.checkin.core.platform.Platforms
+import com.heybox.checkin.core.platform.bilibili.BilibiliClient
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.AppLog
@@ -448,12 +449,15 @@ class CheckInService : Service() {
         }
         val label = accountLabel(ref)
         val options = AccountRegistry.options(this, ref)
+        val store = PlatformStore(this)
+        val skipShare = ref.platform == Platform.BILIBILI && !force && store.shareBlocked(ref)
         val result = Platforms.runDaily(
             context = this,
             platform = ref.platform,
             cookies = cookies,
             options = options,
             transport = Platforms.budgetTransport(this, budget),
+            skipShare = skipShare,
             onStage = { stage ->
                 // 阶段回调是每次网络往返之后的天然检查点：被冻结后恢复，
                 // 这里会立刻发现「已经很久没进展了」，不至于继续傻等。
@@ -488,6 +492,18 @@ class CheckInService : Service() {
             result.expiresAt?.let { at ->
                 com.heybox.checkin.data.PlatformStore(this).setExpiresAt(ref, at)
             }
+        }
+        // B 站分享被风控拦了：记下暂停期，接下来几天自动执行不再试；
+        // 分享成功一次就说明账号恢复，把暂停清掉。
+        val platformStore = PlatformStore(this)
+        if (result.shareBlocked) {
+            platformStore.setShareBlocked(
+                ref,
+                System.currentTimeMillis() + BilibiliClient.SHARE_BLOCK_DAYS * 24L * 3600_000L,
+            )
+            AppLog.info(this, "run", "B站分享被风控，暂停 ${BilibiliClient.SHARE_BLOCK_DAYS} 天 账号=$label")
+        } else if (ref.platform == Platform.BILIBILI && result.tasks["share"] == "finish") {
+            platformStore.clearShareBlocked(ref)
         }
         if (result.success) {
             // 断网漏项：预算还在就在摘要里说一句，让用户知道漏掉的那部分会补回来，

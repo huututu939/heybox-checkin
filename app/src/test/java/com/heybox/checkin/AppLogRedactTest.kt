@@ -181,6 +181,17 @@ class AppLogRedactTest {
     }
 
     @Test
+    fun `B站设备 ID 也要脱敏`() {
+        // 诊断包会原样发出来；buvid3/buvid4 是设备身份，finger/spi 的 b_3/b_4 也要盖住
+        val text = """{"buvid3":"B3-secret","buvid4":"B4-secret","buvid_fp":"FP-secret","data":{"b_3":"B3-raw","b_4":"B4-raw"}}"""
+        val redacted = AppLog.redact(text)
+
+        listOf("B3-secret", "B4-secret", "FP-secret", "B3-raw", "B4-raw")
+            .forEach { assertFalse(it, redacted.contains(it)) }
+        assertTrue(redacted.contains("<脱敏>"))
+    }
+
+    @Test
     fun `短响应体原样保留但仍脱敏`() {
         val summary = AppLog.summarizeBody("""{"pkey":"secret","status":"ok"}""")
         assertFalse(summary.contains("secret"))

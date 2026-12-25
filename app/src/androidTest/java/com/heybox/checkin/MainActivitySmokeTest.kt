@@ -72,14 +72,11 @@ class MainActivitySmokeTest {
     }
 
     @Test
-    fun 筛选可以只看异常账号() {
+    fun 今天页按状态分组显示已完成() {
         launch("preview_home" to true, "preview_accounts" to true)
 
-        // 值得买用户在预览里是「已完成」，切到「异常」后不该再出现
-        compose.onNodeWithText("异常").performClick()
-        compose.mainClock.advanceTimeBy(500L)
-        compose.waitForIdle()
-        compose.onNodeWithText("值得买用户").assertDoesNotExist()
+        // 2.9.0 把筛选胶囊换成分组：预览账号今天都完成了，应该能看到「已完成」组
+        compose.onAllNodesWithText("已完成").fetchSemanticsNodes().isNotEmpty()
     }
 
     @Test

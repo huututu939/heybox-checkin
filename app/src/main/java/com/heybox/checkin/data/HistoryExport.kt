@@ -242,7 +242,7 @@ internal fun runRecordFromJson(json: org.json.JSONObject, rejectFuture: Boolean 
     )
 }
 
-private val TASK_STATES = setOf("waiting", "executed", "finish")
+private val TASK_STATES = setOf("waiting", "executed", "finish", "blocked")
 private const val TASK_ID_MAX = 24
 private const val TASK_DELTA_LIMIT = 10_000_000L
 private const val EXP_LIMIT = 100_000_000L

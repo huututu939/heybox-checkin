@@ -45,6 +45,13 @@ data class PlatformRunResult(
      */
     val networkIncomplete: Boolean = false,
     /**
+     * B 站分享被风控拦了（HTTP 403/412，或响应里 `code = -403`）。
+     *
+     * 被拦之后不能马上再试：同一个账号反复撞风控只会更严重。调用方把它记下来，
+     * 接下来几天自动执行都跳过分享；手动执行仍允许试一次。
+     */
+    val shareBlocked: Boolean = false,
+    /**
      * 平台自己的余额（B 站是 B 币）。
      *
      * 记录页据此画「余额走势」；没有余额的平台留空，画每日收益。

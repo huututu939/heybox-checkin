@@ -32,7 +32,10 @@ internal data class WatchTarget(
     val duration: Long,
 )
 
-internal class BilibiliClient(private val http: PlatformHttp) {
+internal class BilibiliClient(
+    private val http: PlatformHttp,
+    private val device: BilibiliDeviceInfo = BilibiliDeviceInfo(),
+) {
 
     companion object {
         const val QR_GENERATE = "https://passport.bilibili.com/x/passport-login/web/qrcode/generate"
@@ -47,6 +50,25 @@ internal class BilibiliClient(private val http: PlatformHttp) {
 
         /** 设备指纹：直接下发 buvid3（b_3）与 buvid4（b_4）。 */
         const val FINGER_SPI = "https://api.bilibili.com/x/frontend/finger/spi"
+
+        /** 设备档案上报：给 buvid3 在 B 站服务端建一份档案，扫码登录的 buvid 没这份档案。 */
+        const val GAIA_REPORT = "https://api.bilibili.com/x/internal/gaia-gateway/ExClimbWuzhi"
+
+        /** 分享被 -403 之后暂停多少天再自动试。 */
+        const val SHARE_BLOCK_DAYS = 7
+
+        /** 71000：这次分享是重复的，按今天已经分享过处理。 */
+        private const val CODE_ALREADY_SHARED = 71000
+
+        /** 只存在 Cookie 表里的本地记账键，发请求前要剔掉。 */
+        private const val KEY_GAIA_FOR = "bili_gaia_for"
+
+        /** 分享已被风控拦过，自动执行先跳过。 */
+        private const val SHARE_PAUSED_NOTE = "分享暂停中（B站风控），过几天再试"
+
+        /** 刚刚被拦：说明白发生了什么，别让用户反复点。 */
+        private const val SHARE_BLOCKED_NOTE =
+            "B站把分享拦了（提示账号异常），已暂停 7 天，过几天再试；别反复重试"
 
         /** Web 端票据：3 天有效，能明显降低写操作的风控概率。 */
         const val TICKET_GENERATE =
@@ -259,6 +281,7 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         val missing = BROWSER_COOKIE_KEYS - cookies.keys
         if (!forceNew && missing.isEmpty()) return cookies
         var out = cookies
+        val oldBuvid3 = out["buvid3"]
         if (forceNew || "buvid3" in missing || "buvid4" in missing) {
             val data = runCatching {
                 JSONObject(http.get(FINGER_SPI, emptyMap(), mapOf("User-Agent" to ua)))
@@ -280,8 +303,9 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             out = out + ("b_nut" to (System.currentTimeMillis() / 1000).toString())
         }
         if (forceNew || "_uuid" in missing) out = out + ("_uuid" to newBrowserUuid())
-        if (forceNew || "buvid_fp" in missing) {
-            // 前端生成指纹失败时会退回 buvid3，社区实现也这么做
+        if (forceNew || "buvid_fp" in missing || out["buvid3"] != oldBuvid3) {
+            // 前端生成指纹失败时会退回 buvid3，社区实现也这么做。
+            // buvid3 换了也要跟着换，旧指纹配新设备 ID 比留空更容易被判异常。
             out["buvid3"]?.let { out = out + ("buvid_fp" to it) }
         }
         return out.filterValues { it.isNotBlank() }
@@ -345,16 +369,23 @@ internal class BilibiliClient(private val http: PlatformHttp) {
      * 跑一次日常。
      *
      * @param watchTarget 要观看的视频；为空时用推荐接口取一个。
+     * @param skipShare 上次分享被风控拦过、还在暂停期：这次不发分享请求。
      */
     fun runDaily(
         rawCookies: Map<String, String>,
         options: PlatformOptions,
         watchTarget: WatchTarget? = null,
         onStage: (String) -> Unit = {},
+        skipShare: Boolean = false,
     ): com.heybox.checkin.core.platform.PlatformRunResult {
         // 缺设备指纹（buvid）先补上：没有它，写接口会被 B 站风控当成机器人
         // 再要一张 Web 票据：写操作被拦的概率会低不少
-        val cookies = ensureBiliTicket(ensureBrowserCookies(rawCookies))
+        // KEY_GAIA_FOR 只是本地记账，不参与任何 B 站请求。
+        val localBookkeeping = rawCookies.filterKeys { it == KEY_GAIA_FOR }
+        var storedCookies = ensureBiliTicket(
+            ensureBrowserCookies(rawCookies.filterKeys { it != KEY_GAIA_FOR }),
+        ) + localBookkeeping
+        val cookies = storedCookies.filterKeys { it != KEY_GAIA_FOR }
         val nav = nav(cookies)
         if (!nav.isLogin) {
             return com.heybox.checkin.core.platform.PlatformRunResult.failure(
@@ -377,6 +408,7 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         // 断网漏项：某个任务被断网打断，整次仍算成功，调用方会隔一会儿补跑一次。
         // 风控（403）、接口报错都不算——重试也没用，只会打成高频。
         var networkFailed = false
+        var shareBlocked = false
         fun markNetwork(e: Throwable?) {
             if (e is IOException) networkFailed = true
         }
@@ -452,18 +484,47 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         }
 
         if (options.share) {
-            if (progress?.shared == true) {
+            when {
                 // 今天已经分享过了：再分享一次 B 站会回「账号异常,操作失败」
-                tasks["share"] = "finish"
-            } else {
-                onStage("正在分享视频…")
-                watchTarget?.let { target ->
-                    val res = runCatching { shareVideo(cookies, csrf, target.aid) }
-                    val outcome = res.getOrElse { false to describeFailure(it) }
-                    tasks["share"] = if (outcome.first) "finish" else "executed"
-                    if (!outcome.first) {
-                        markNetwork(res.exceptionOrNull())
-                        notes += "分享失败" + (outcome.second?.let { "：$it" } ?: "")
+                progress?.shared == true -> tasks["share"] = "finish"
+                skipShare -> {
+                    tasks["share"] = "blocked"
+                    notes += SHARE_PAUSED_NOTE
+                }
+                watchTarget == null -> Unit
+                else -> {
+                    onStage("正在分享视频…")
+                    // 扫码登录拿到的 buvid3 没有服务端设备档案：先补一次，
+                    // 否则 B 站会拿「没有档案的设备」来调分享接口，直接 -403。
+                    val buvid3 = cookies["buvid3"].orEmpty()
+                    if (buvid3.isNotBlank() && localBookkeeping[KEY_GAIA_FOR] != buvid3) {
+                        if (ensureDeviceProfile(cookies)) {
+                            storedCookies = storedCookies + (KEY_GAIA_FOR to buvid3)
+                        }
+                    }
+                    val res = runCatching { shareVideo(cookies, csrf, watchTarget) }
+                    val outcome = res.getOrElse {
+                        ShareOutcome(ok = false, message = describeFailure(it))
+                    }
+                    tasks["share"] = if (outcome.ok) "finish" else "executed"
+                    when {
+                        outcome.ok -> Unit
+                        outcome.blocked -> {
+                            // 「账号异常」有两种含义：账号真被风控，或今天已经分享过。
+                            // 用 B 站自己的经验流水再判一次，能区分就不误伤。
+                            val after = todayProgress(cookies)
+                            if (after?.shared == true) {
+                                tasks["share"] = "finish"
+                            } else {
+                                tasks["share"] = "blocked"
+                                shareBlocked = true
+                                notes += SHARE_BLOCKED_NOTE
+                            }
+                        }
+                        else -> {
+                            markNetwork(res.exceptionOrNull())
+                            notes += "分享失败" + (outcome.message?.let { "：$it" } ?: "")
+                        }
                     }
                 }
             }
@@ -505,10 +566,12 @@ internal class BilibiliClient(private val http: PlatformHttp) {
             signUnpaid = signUnpaid,
             // 有的任务被断网打断：整次算成功，但要补跑一次把漏的任务补上
             networkIncomplete = networkFailed,
+            // 分享被风控拦了：调用方要记住，接下来几天自动执行先跳过
+            shareBlocked = shareBlocked,
             // B 币余额：记录页照着小黑盒的 H 币那样画一条余额走势
             balance = nav.money.takeIf { it > 0 },
-            // 补到的浏览器指纹 Cookie 存回去，下次就不用再补
-            refreshedCookies = if (cookies != rawCookies) cookies else null,
+            // 补到的浏览器指纹与设备档案标记存回去，下次就不用再补
+            refreshedCookies = if (storedCookies != rawCookies) storedCookies else null,
         )
     }
 
@@ -593,22 +656,98 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         return best
     }
 
-    private fun shareVideo(cookies: Map<String, String>, csrf: String, aid: Long): Pair<Boolean, String?> {
-        val text = http.postForm(
-            SHARE_ADD,
-            mapOf("aid" to aid.toString(), "csrf" to csrf),
-            cookies,
-            mapOf(
-                "User-Agent" to ua,
-                "Referer" to "https://www.bilibili.com/",
-                "Origin" to "https://www.bilibili.com",
-            ),
+    /**
+     * 给当前的 buvid3 补一份 B 站服务端的设备档案。
+     *
+     * 扫码登录只拿得到 passport 的凭据，buvid3 是后来从 finger/spi 拿的，
+     * B 站没有它的档案；分享这类写接口会直接 -403。上报一次就长期复用，
+     * 只在 `buvid3` 变了（重登/换指纹）后重新做。
+     */
+    private fun ensureDeviceProfile(cookies: Map<String, String>): Boolean {
+        val buvid3 = cookies["buvid3"].orEmpty()
+        if (buvid3.isBlank()) return false
+        val deviceUuid = cookies["_uuid"].orEmpty().ifBlank { newBrowserUuid() }
+        val payload = BilibiliGaia.payload(
+            userAgent = ua,
+            deviceUuid = deviceUuid,
+            device = device,
         )
-        val json = runCatching { JSONObject(text) }.getOrNull() ?: return false to "返回异常"
-        return if (json.optInt("code") == 0) {
-            true to null
-        } else {
-            false to json.optString("message").take(24).ifBlank { "code ${json.optInt("code")}" }
+        val body = JSONObject().put("payload", payload).toString()
+        val deviceCookies = buildMap {
+            listOf("buvid3", "buvid4", "buvid_fp", "b_nut", "_uuid").forEach { key ->
+                cookies[key]?.takeIf { it.isNotBlank() }?.let { put(key, it) }
+            }
+        }
+        val response = runCatching {
+            http.postJson(
+                GAIA_REPORT,
+                body,
+                deviceCookies,
+                mapOf(
+                    "User-Agent" to ua,
+                    "Referer" to "https://www.bilibili.com/",
+                    "Origin" to "https://www.bilibili.com",
+                    "Accept" to "application/json, text/plain, */*",
+                ),
+            )
+        }.getOrNull() ?: return false
+        return runCatching { JSONObject(response).optInt("code") == 0 }.getOrDefault(false)
+    }
+
+    /** 分享的结果：`blocked` 表示被 B 站风控拦了，不能马上重试。 */
+    private data class ShareOutcome(
+        val ok: Boolean,
+        val blocked: Boolean = false,
+        val message: String? = null,
+    )
+
+    private fun shareVideo(
+        cookies: Map<String, String>,
+        csrf: String,
+        target: WatchTarget,
+    ): ShareOutcome {
+        val text = try {
+            http.postForm(
+                SHARE_ADD,
+                mapOf(
+                    "aid" to target.aid.toString(),
+                    "bvid" to target.bvid,
+                    "csrf" to csrf,
+                    // 网页端同类交互会带这几个埋点/风控字段；缺了更容易被当成脚本
+                    "eab_x" to "1",
+                    "ramval" to "7",
+                    "source" to "web_normal",
+                    "ga" to "1",
+                ),
+                cookies,
+                mapOf(
+                    "User-Agent" to ua,
+                    // Referer 必须是视频页，首页 Referer 和真实分享差得太远
+                    "Referer" to "https://www.bilibili.com/video/${target.bvid}",
+                    "Origin" to "https://www.bilibili.com",
+                ),
+            )
+        } catch (e: Exception) {
+            // 403/412 是 B 站的风控页（HTML 挑战页）；重试只会更糟
+            if (e is HttpStatusException && (e.status == 403 || e.status == 412)) {
+                return ShareOutcome(ok = false, blocked = true)
+            }
+            throw e
+        }
+        val json = runCatching { JSONObject(text) }.getOrNull()
+            ?: return ShareOutcome(ok = false, message = "返回异常")
+        val code = json.optInt("code", -1)
+        val message = json.optString("message")
+        return when {
+            code == 0 -> ShareOutcome(ok = true)
+            // 重复分享：按「今天已经分享过」处理，不算风控
+            code == CODE_ALREADY_SHARED -> ShareOutcome(ok = true)
+            code == -403 || code == -412 || message.contains("账号异常") ->
+                ShareOutcome(ok = false, blocked = true)
+            else -> ShareOutcome(
+                ok = false,
+                message = message.take(24).ifBlank { "code $code" },
+            )
         }
     }
 
@@ -650,23 +789,39 @@ internal class BilibiliClient(private val http: PlatformHttp) {
         return json.optInt("code") == 0
     }
 
-    /** 推荐流里的第一个视频：拿它来观看 / 分享。 */
-    /** 推荐接口失败不该让整次执行挂掉：拿不到视频就跳过观看/分享，经验照常核对。 */
+    /**
+     * 推荐流里挑一个普通视频：拿它来观看 / 分享。
+     *
+     * 推荐流里会混进直播、番剧、广告，`goto` 不是 `av` 的一律跳过；
+     * 多取几条做兜底，第一条不合规也不至于整天没得看。
+     *
+     * 推荐接口失败不该让整次执行挂掉：拿不到视频就跳过观看/分享，经验照常核对。
+     */
     fun pickVideo(cookies: Map<String, String>): WatchTarget? = runCatching {
         val text = http.get(
-            "https://api.bilibili.com/x/web-interface/index/top/rcmd?ps=1&fresh_type=3",
+            "https://api.bilibili.com/x/web-interface/index/top/rcmd?ps=5&fresh_type=3",
             cookies,
             mapOf("User-Agent" to ua),
         )
-        val json = JSONObject(text)
-        val item = json.optJSONObject("data")?.optJSONArray("item")?.optJSONObject(0) ?: return@runCatching null
-        val aid = item.optLong("id")
-        val cid = item.optLong("cid")
-        if (aid > 0 && cid > 0) {
-            WatchTarget(aid, cid, item.optString("bvid"), item.optLong("duration"))
-        } else {
-            null
+        val items = JSONObject(text)
+            .optJSONObject("data")
+            ?.optJSONArray("item")
+            ?: return@runCatching null
+        for (index in 0 until items.length()) {
+            val item = items.optJSONObject(index) ?: continue
+            if (item.optString("goto") != "av") continue
+            val aid = item.optLong("id")
+            val cid = item.optLong("cid")
+            if (aid > 0 && cid > 0) {
+                return@runCatching WatchTarget(
+                    aid = aid,
+                    cid = cid,
+                    bvid = item.optString("bvid"),
+                    duration = item.optLong("duration"),
+                )
+            }
         }
+        null
     }.getOrNull()
 
     private fun parseSetCookies(headers: Map<String, List<String>>): Map<String, String> {

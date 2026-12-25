@@ -314,6 +314,23 @@ internal class PlatformStore(context: Context) {
             .apply()
     }
 
+    /**
+     * B 站分享被风控拦过：在 [now] 之前不再自动尝试。
+     *
+     * 分享 -403 不是登录过期，重试只会让账号标记更重；停几天再试，
+     * 手动执行仍允许主动试一次。
+     */
+    fun shareBlocked(ref: AccountRef, now: Long = System.currentTimeMillis()): Boolean =
+        prefs.getLong(key(ref, KEY_SHARE_BLOCKED_UNTIL), 0L) > now
+
+    fun setShareBlocked(ref: AccountRef, untilMillis: Long) {
+        prefs.edit().putLong(key(ref, KEY_SHARE_BLOCKED_UNTIL), untilMillis).apply()
+    }
+
+    fun clearShareBlocked(ref: AccountRef) {
+        prefs.edit().remove(key(ref, KEY_SHARE_BLOCKED_UNTIL)).apply()
+    }
+
     /** 成功后清预算：否则用过一次之后每天都会被判成「额度已用完」。 */
     fun resetRetry(ref: AccountRef) {
         prefs.edit()
@@ -566,6 +583,8 @@ internal class PlatformStore(context: Context) {
         const val KEY_COIN_BLOCKED_DAY = "coin_blocked_day"
         const val KEY_FINGERPRINT_REFRESH = "fingerprint_refresh"
         const val KEY_FINGERPRINT_REFRESH_DAY = "fingerprint_refresh_day"
+        /** B 站分享被风控后，暂停到什么时候（毫秒时间戳）。 */
+        const val KEY_SHARE_BLOCKED_UNTIL = "share_blocked_until"
         const val KEY_PARTIAL_DAY = "partial_retry_day"
         const val KEY_PARTIAL_COUNT = "partial_retry_count"
 
@@ -580,6 +599,7 @@ internal class PlatformStore(context: Context) {
             KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT,
             KEY_PARTIAL_DAY, KEY_PARTIAL_COUNT,
             KEY_COIN_BLOCKED_DAY, KEY_FINGERPRINT_REFRESH, KEY_FINGERPRINT_REFRESH_DAY,
+            KEY_SHARE_BLOCKED_UNTIL,
         )
     }
 }

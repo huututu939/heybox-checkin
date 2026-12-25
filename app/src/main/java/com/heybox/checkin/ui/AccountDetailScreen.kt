@@ -274,6 +274,7 @@ internal fun AccountDetailScreen(
                 DetailSection("今日任务") {
                     BilibiliTaskRows(
                         options = options,
+                        record = record,
                         onToggle = { key, on -> onToggleOption(key, on) },
                     )
                 }
@@ -1043,6 +1044,7 @@ private fun ShareTaskRow(
 @Composable
 private fun BilibiliTaskRows(
     options: PlatformOptions,
+    record: RunRecord?,
     onToggle: (String, Boolean) -> Unit,
 ) {
     Column(
@@ -1063,10 +1065,17 @@ private fun BilibiliTaskRows(
                 )
             },
         )
+        val shareState = record?.taskStates?.get("share")
         DetailTaskRow(
             label = "分享视频",
-            state = null,
-            note = "会发动态",
+            state = when {
+                !options.share -> null
+                shareState == "blocked" -> "已暂停"
+                shareState == "finish" -> "已完成"
+                shareState == "executed" -> "未完成"
+                else -> null
+            },
+            note = if (shareState == "blocked") "B站风控，过几天再试" else "会发动态",
             trailing = {
                 Switch(
                     checked = options.share,
