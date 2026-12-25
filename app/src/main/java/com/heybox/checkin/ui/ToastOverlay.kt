@@ -52,7 +52,13 @@ import kotlinx.coroutines.launch
 /** 顶部胶囊提示的种类：只影响左边的小图形和颜色。 */
 internal enum class ToastKind { Ok, Info, Error }
 
-internal data class ToastMessage(val id: Long, val text: String, val kind: ToastKind)
+internal data class ToastMessage(
+    val id: Long,
+    val text: String,
+    val kind: ToastKind,
+    /** 停留多久后自己收起（毫秒）；测试里调长，免得断言前就被收走。 */
+    val holdMs: Int = ToastHoldMs,
+)
 
 /**
  * 顶部胶囊提示的状态。
@@ -67,8 +73,8 @@ internal class ToastHost {
 
     private var seq = 0L
 
-    fun show(text: String, kind: ToastKind) {
-        current = ToastMessage(++seq, text, kind)
+    fun show(text: String, kind: ToastKind, holdMs: Int = ToastHoldMs) {
+        current = ToastMessage(++seq, text, kind, holdMs)
     }
 
     fun clear(id: Long) {
@@ -92,10 +98,15 @@ internal object ToastCenter {
         if (host === value) host = null
     }
 
-    fun show(context: Context, message: String, kind: ToastKind = ToastKind.Info) {
+    fun show(
+        context: Context,
+        message: String,
+        kind: ToastKind = ToastKind.Info,
+        holdMs: Int = ToastHoldMs,
+    ) {
         val current = host
         if (current != null) {
-            current.show(message, kind)
+            current.show(message, kind, holdMs)
         } else {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         }
@@ -159,7 +170,7 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
         expanded = true
     }
     LaunchedEffect(message.id) {
-        val holdMs: Long = if (scale <= 0f) ToastHoldMs.toLong() else Motion.scaledMs(ToastHoldMs, scale).toLong()
+        val holdMs: Long = if (scale <= 0f) message.holdMs.toLong() else Motion.scaledMs(message.holdMs, scale).toLong()
         delay(holdMs)
         if (!dismissing) playExit()
     }

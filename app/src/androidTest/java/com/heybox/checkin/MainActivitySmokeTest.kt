@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.heybox.checkin.ui.MainActivity
 import com.heybox.checkin.ui.ToastCenter
+import com.heybox.checkin.ui.ToastKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -179,15 +180,24 @@ class MainActivitySmokeTest {
             ToastCenter.show(
                 InstrumentationRegistry.getInstrumentation().targetContext,
                 "测试提示",
+                ToastKind.Info,
+                // 停久一点：胶囊默认 2.4 秒后自己收起，慢机器上渲染一轮就到期了，
+                // 断言前提示已经被收走，测试会莫名其妙地红
+                holdMs = 120_000,
             )
         }
-        // 先把落下的动画走完（它占着协程，后面那句延时才轮得到）
-        compose.mainClock.advanceTimeBy(1200L)
-        // 展开文字前有 110ms 延时，这段走真实时间
-        Thread.sleep(400)
-        compose.mainClock.advanceTimeBy(600L)
-        compose.waitForIdle()
-        assertTrue(compose.onAllNodesWithText("测试提示").fetchSemanticsNodes().isNotEmpty())
+        // 提示要先落下来（动画），再过 110ms 文字才出现；
+        // 系统的动画倍率会把这段拉长，所以多等几轮，一出现就断言
+        var seen = false
+        var round = 0
+        while (round < 12 && !seen) {
+            compose.mainClock.advanceTimeBy(300L)
+            compose.waitForIdle()
+            Thread.sleep(120)
+            seen = compose.onAllNodesWithText("测试提示").fetchSemanticsNodes().isNotEmpty()
+            round++
+        }
+        assertTrue("顶部胶囊提示没出现", seen)
     }
 
     /**

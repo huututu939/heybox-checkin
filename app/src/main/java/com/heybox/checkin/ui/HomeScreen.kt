@@ -1767,7 +1767,6 @@ private fun PageLayer(
     val bg = Ink.canvas
     val exp = expand
     val isExpandPage = exp != null && page == exp.page
-    val shiftPx = with(LocalDensity.current) { 12.dp.toPx() }
     // 这一页的内容**永远**从下面那个 Box 里画出去。
     // Compose 按调用点分组：同一个页面的内容换个调用点画，这一层的组合就被拆掉重建，
     // remember 全丢——今天页的进场进度、滚动位置、列表状态全归零，
@@ -1829,10 +1828,21 @@ private fun PageLayer(
                     val e = exp
                     if (e != null) {
                         if (isExpandPage) {
-                            // 内容比外框晚一点出现：先亮底色，再把内容放进去
+                            // 内容跟着容器一起长：容器长到哪，内容就铺到哪。
+                            // 以前是「先盖一块空白底色、内容过 55% 才淡进来」，
+                            // 真机 60Hz 下中间那半程就是一闪——今天页的内容没了，
+                            // 详情页还没出来，屏幕上只剩一块空白。
                             val p = e.progress.value
-                            alpha = smoothStep(0.55f, 0.90f, p)
-                            translationY = (1f - smoothStep(0.55f, 0.96f, p)) * shiftPx
+                            val rect = e.rectAt(Size(size.width, size.height))
+                            // 按容器宽度等比缩放，内容左上角钉在容器左上角
+                            val s = (rect.width / size.width).coerceAtLeast(0.001f)
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            scaleX = s
+                            scaleY = s
+                            translationX = rect.left
+                            translationY = rect.top
+                            // 一开始就有内容（容器很小，只露出详情页的一角）
+                            alpha = smoothStep(0f, 0.22f, p)
                         }
                     } else if (role == LayerRole.Static && anim.active) {
                         // 下面那页只退 30%（视差），底色不跟着动
