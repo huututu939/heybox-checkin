@@ -7,9 +7,11 @@
 ![CI](https://github.com/huututu939/heybox-checkin/actions/workflows/android.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-yellow)
 
-装在不插 SIM 卡的备用机上，每天在你设定的时段里随机挑一个时刻，把已添加平台的签到一次跑完。跑完给你一条通知，平时不用打开 App。
+每天在你设定的时段里随机挑一个时刻，把已添加平台的签到一次跑完。跑完给你一条通知，平时不用打开 App。
 
 不跑 Docker、不用无障碍点击、没有中转服务器，登录凭据只加密存在这台手机上。
+
+**iOS 版**：另有一份原生 SwiftUI 移植 [heybox-ios](https://github.com/dzt4y8b8mm-rgb/heybox-ios)，协议与签到流程同源；仓库只提供未签名 IPA，需自行签名或用侧载工具安装。
 
 > **非官方工具**：与各平台官方无关联或授权，仅供个人学习自用。请勿用于代签、售卖等商业行为；账号风险与平台协议请自行评估。
 
@@ -51,7 +53,7 @@
 国内网络可直接用 [Gitee 镜像](https://gitee.com/hututu00/heybox-checkin/releases/latest)：同一个安装包，SHA-256 与 GitHub 一致。
 
 - 需要 Android 8.0 及以上
-- 备用机建议长期插电，关掉系统对它的省电限制
+- 长期挂着跑的话建议插电，并关掉系统对它的省电限制
 - debug 包与 release 包签名不同，不能互相覆盖安装
 
 ## 它能做什么
@@ -143,10 +145,6 @@
 Windows 用 `gradlew.bat`，或在 `local.properties` 里写 `sdk.dir=...`。首次运行会下载 Gradle 9.9.2，网络受限时可直接用本机 Gradle 9.9.2+ 执行同名任务。
 
 要出正式包，在仓库根目录放 `keystore.properties` 与 `keystore/`，再执行 `./gradlew assembleRelease`。**keystore 丢了就无法给已安装的用户覆盖升级，务必备份。**
-
-仓库自身发版走 CI：推一个 `v*` tag 后，GitHub Actions 用 Secrets 里的 keystore 签名出包、校验签名与 versionCode、算 SHA-256，再自动建 Release；发版说明放在 `docs/release-notes/<tag>.md`。tag 与 `versionName` 对不上会直接失败。
-
-收件箱公告写在 `docs/inbox.json`，每条公告包含 `id`、`title`、`body`、`published_at`、`level` 和 `pinned` 字段；`published_at` 写成未来时间可以预约发布，过期公告加 `expires_at` 自动隐藏，可选 `image` 填 https 图片地址。改完提交到 `main` 即可，不需要发版。
 
 ## 许可
 
