@@ -1791,13 +1791,17 @@ private fun PageLayer(
                         )
                         scaleX = s
                         scaleY = s
-                        alpha = smoothStep(0f, 0.30f, p)
+                        // 很快就不透明：半透明的两页叠着，看着像开了个浮窗
+                        alpha = smoothStep(0f, 0.18f, p)
                     } else {
-                        // 底下那页当背景，整体缩一点并压暗
+                        // 底下那页快速退场。共享元素就是这么走的：
+                        // 旧页先淡掉，新页从卡片那儿长出来，中间不夹着两屏。
+                        // 以前旧页一直半透明地留着，上面是今天页的标题和汇总卡，
+                        // 下面浮着详情页——真机 120Hz 下就是两屏叠着。
                         val p = e.progress.value.coerceIn(0f, 1f)
-                        scaleX = 1f - 0.03f * p
-                        scaleY = 1f - 0.03f * p
-                        alpha = 1f - 0.45f * p
+                        scaleX = 1f + 0.02f * p
+                        scaleY = 1f + 0.02f * p
+                        alpha = (1f - 2.2f * p).coerceIn(0f, 1f)
                         transformOrigin = TransformOrigin.Center
                     }
                 } else if (role == LayerRole.Top && anim.active) {
