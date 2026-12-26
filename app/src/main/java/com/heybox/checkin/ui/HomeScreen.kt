@@ -65,6 +65,7 @@ import com.heybox.checkin.ui.theme.Ink
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import com.heybox.checkin.core.platform.PlatformRecordSync
+import com.heybox.checkin.core.platform.mihoyo.mihoyoGameNames
 import com.heybox.checkin.data.BackupRestore
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
@@ -75,6 +76,7 @@ import com.heybox.checkin.data.AutoUpdate
 import com.heybox.checkin.data.HistoryBackup
 import com.heybox.checkin.data.InboxFeed
 import com.heybox.checkin.data.InboxMessage
+import com.heybox.checkin.data.KNOWN_GAMES
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformOptions
 import com.heybox.checkin.data.RomFamily
@@ -1026,19 +1028,18 @@ internal fun HomeScreen(
                     sharesRevision++
                 },
                 onToggleOption = { key, on ->
-                    val next = when (key) {
-                        "watch" -> detailOptions.copy(watch = on)
-                        "share" -> detailOptions.copy(share = on)
-                        "manga" -> detailOptions.copy(manga = on)
-                        "vip" -> detailOptions.copy(vip = on)
-                        "genshin", "hkrpg", "zzz", "bh3", "arknights", "endfield",
-                        "wuthering", "pgr",
-                        -> detailOptions.copy(
+                    val next = when {
+                        key == "watch" -> detailOptions.copy(watch = on)
+                        key == "share" -> detailOptions.copy(share = on)
+                        key == "manga" -> detailOptions.copy(manga = on)
+                        key == "vip" -> detailOptions.copy(vip = on)
+                        key == "bbs" -> detailOptions.copy(bbsSign = on)
+                        key == "auto_renew" -> detailOptions.copy(autoRenew = on)
+                        key == "vip_sign" -> detailOptions.copy(vipSign = on)
+                        // 按游戏开关：米游社 / 森空岛 / 库街区共用 games 一个字段
+                        key in KNOWN_GAMES -> detailOptions.copy(
                             games = if (on) detailOptions.games + key else detailOptions.games - key,
                         )
-                        "bbs" -> detailOptions.copy(bbsSign = on)
-                        "auto_renew" -> detailOptions.copy(autoRenew = on)
-                        "vip_sign" -> detailOptions.copy(vipSign = on)
                         else -> detailOptions
                     }
                     detailOptions = next
@@ -1763,7 +1764,7 @@ private fun previewStates(
             entry.ref == AccountRef(Platform.NETEASE, 0) ->
                 AccountCardState(AccountState.DONE, "成长值 +2 · 云贝 +100", "08:26")
             entry.ref == AccountRef(Platform.MIHOYO, 0) ->
-                AccountCardState(AccountState.DONE, "原神 / 崩铁 / 绝区零 / 崩坏3", "08:15")
+                AccountCardState(AccountState.DONE, mihoyoGameNames(" / "), "08:15")
             entry.ref == AccountRef(Platform.SKLAND, 0) ->
                 AccountCardState(AccountState.DONE, "明日方舟 · 终末地", "08:05")
             entry.ref == AccountRef(Platform.KURO, 0) ->

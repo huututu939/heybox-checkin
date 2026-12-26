@@ -1,7 +1,7 @@
 package com.heybox.checkin.data
 
-/** 米游社可签的游戏。 */
-internal val MIHOYO_GAMES = setOf("genshin", "hkrpg", "zzz", "bh3")
+/** 米游社可签的游戏。与 [com.heybox.checkin.core.platform.mihoyo.MihoyoGame] 的 id 一一对应。 */
+internal val MIHOYO_GAMES = setOf("genshin", "hkrpg", "zzz", "bh3", "hyg")
 
 /** 森空岛可签的游戏。 */
 internal val SKLAND_GAMES = setOf("arknights", "endfield")
@@ -18,10 +18,11 @@ internal val KNOWN_GAMES = MIHOYO_GAMES + SKLAND_GAMES + KURO_GAMES
  * v1 只有米游社三款、森空岛两款和「库街区 = 鸣潮」；
  * v2 加了崩坏3与战双；
  * v3 加了米游社社区打卡（酒馆），默认关；
- * v4 加了网易云的登录态续期（默认开）与黑胶乐签（默认关）。
+ * v4 加了网易云的登录态续期（默认开）与黑胶乐签（默认关）；
+ * v5 加了米游社的星布谷地。
  * 旧配置在 [migratedFor] 里按版本分段补一次，补完带当前版本，用户关掉也不会再被打开。
  */
-internal const val PLATFORM_OPTIONS_VERSION = 4
+internal const val PLATFORM_OPTIONS_VERSION = 5
 
 /**
  * 新平台的账号级选项。默认值按「保守」来：B 站分享关，贴吧最多签 30 个吧。
@@ -79,6 +80,13 @@ data class PlatformOptions(
         if (next.version < 4) {
             // v4 新增：续期默认开（补坑），乐签默认关（收益小、用户自己开）
             next = next.copy(autoRenew = true, vipSign = false)
+        }
+        if (next.version < 5) {
+            // v5 新增：米游社的星布谷地，默认开；用户之后自己关掉就不再被打开
+            next = when (platform) {
+                Platform.MIHOYO -> next.copy(games = next.games + "hyg")
+                else -> next
+            }
         }
         return next.copy(version = PLATFORM_OPTIONS_VERSION)
     }

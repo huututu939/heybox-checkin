@@ -8,7 +8,9 @@ import com.heybox.checkin.core.platform.QrState
 import com.heybox.checkin.core.platform.mihoyo.MihoyoClient
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.PlatformOptions
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -214,6 +216,66 @@ class MihoyoClientTest {
         val sign = fake.requests.first { it.url.contains("/luna/bh3/sign") }
         assertTrue(sign.url.contains("act_id=e202306201626331"))
         assertEquals("bh3", sign.headers["x-rpc-signgame"])
+    }
+
+    @Test
+    fun `星布谷地 走 hyg 的 luna 签到`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("getUserGameRolesByCookie") -> json(
+                    """{"retcode":0,"data":{"list":[{"game_biz":"hyg_cn","game_uid":"100000004","region":"cn_gf01","nickname":"种星人"}]}}""",
+                )
+                request.url.contains("/luna/hyg/info") ->
+                    json("""{"retcode":0,"data":{"is_sign":false}}""")
+                request.url.contains("/luna/hyg/sign") -> json("""{"retcode":0}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "aid"),
+            PlatformOptions(games = setOf("hyg")),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("星布谷地 1/1", result.summary)
+        assertEquals("finish", result.tasks["hyg"])
+        val sign = fake.requests.first { it.url.contains("/luna/hyg/sign") }
+        // 新接口把参数放在 body：act_id / region / uid，URL 上不再带 query
+        val body = JSONObject(sign.body.orEmpty())
+        assertEquals("e202611241658231", body.getString("act_id"))
+        assertEquals("100000004", body.getString("uid"))
+        assertEquals("cn_gf01", body.getString("region"))
+        assertFalse("参数走 body 时 URL 不该再带 query", sign.url.contains("act_id="))
+        assertEquals("hyg", sign.headers["x-rpc-signgame"])
+    }
+
+    @Test
+    fun `绝区零 走 zzz 的 luna 签到（参数同样放在 body）`() {
+        val fake = Fake { request ->
+            when {
+                request.url.contains("getUserGameRolesByCookie") -> json(
+                    """{"retcode":0,"data":{"list":[{"game_biz":"nap_cn","game_uid":"100000005","region":"prod_gf_cn","nickname":"绳匠"}]}}""",
+                )
+                request.url.contains("/luna/zzz/info") ->
+                    json("""{"retcode":0,"data":{"is_sign":false}}""")
+                request.url.contains("/luna/zzz/sign") -> json("""{"retcode":0}""")
+                else -> json("{}")
+            }
+        }
+
+        val result = client(fake).runDaily(
+            mapOf("ltoken" to "lt", "ltuid" to "aid"),
+            PlatformOptions(games = setOf("zzz")),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals("绝区零 1/1", result.summary)
+        val sign = fake.requests.first { it.url.contains("/luna/zzz/sign") }
+        // 绝区零的活动接口在独立的 nap 集群上
+        assertTrue(sign.url.startsWith("https://act-nap-api.mihoyo.com"))
+        assertEquals("e202406242138391", JSONObject(sign.body.orEmpty()).getString("act_id"))
+        assertEquals("zzz", sign.headers["x-rpc-signgame"])
     }
 
     @Test

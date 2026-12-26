@@ -79,8 +79,9 @@ class PlatformAccountTest {
         assertEquals(1, old.version)
         val mihoyo = old.migratedFor(Platform.MIHOYO)
         assertTrue("bh3" in mihoyo.games)
+        assertTrue("hyg" in mihoyo.games)
         assertTrue(!mihoyo.bbsSign)
-        assertEquals(4, mihoyo.version)
+        assertEquals(5, mihoyo.version)
 
         // 库街区以前只有鸣潮；升级后补成鸣潮 + 战双
         val kuro = PlatformOptions.fromJson(
@@ -93,7 +94,19 @@ class PlatformAccountTest {
         val migrated = custom.migratedFor(Platform.MIHOYO)
         assertTrue("bh3" !in migrated.games)
         assertTrue(!migrated.bbsSign)
-        assertEquals(4, migrated.version)
+        assertEquals(5, migrated.version)
+    }
+
+    @Test
+    fun `星布谷地默认开且用户关掉后不会被重新打开`() {
+        // v4 的老配置升到 v5 时自动补上星布谷地
+        val old = PlatformOptions(games = setOf("genshin", "hkrpg", "zzz", "bh3"), version = 4)
+        assertTrue("hyg" in old.migratedFor(Platform.MIHOYO).games)
+        // 新账号默认也是开的
+        assertTrue("hyg" in PlatformOptions.defaultFor(Platform.MIHOYO).games)
+        // 用户自己关掉之后，版本已经是 v5，迁移不会再把它打开
+        val off = PlatformOptions(games = setOf("genshin", "hkrpg", "zzz", "bh3"), version = 5)
+        assertTrue("hyg" !in off.migratedFor(Platform.MIHOYO).games)
     }
 
     @Test
@@ -102,7 +115,7 @@ class PlatformAccountTest {
         val on = PlatformOptions(bbsSign = true)
         val parsed = PlatformOptions.fromJson(on.toJson().toString())
         assertTrue(parsed.bbsSign)
-        assertEquals(4, parsed.version)
+        assertEquals(5, parsed.version)
         // v3 里用户主动打开后，再次读取不会被迁移覆盖
         assertTrue(parsed.migratedFor(Platform.MIHOYO).bbsSign)
     }

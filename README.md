@@ -23,7 +23,7 @@
 | B 站 | 扫码或手机号 | 观看经验、漫画、大会员权益、分享视频（默认关） |
 | 贴吧 | 手机号 + 验证码 | 关注的吧逐个签到 |
 | 网易云音乐 | 扫码或手机号 | 成长值 +2、云贝中心再领一次云贝；黑胶乐签（默认关） |
-| 米游社 | 米哈游通行证网页登录 | 原神 / 崩坏：星穹铁道 / 绝区零 / 崩坏3 每日签到；可选社区打卡（酒馆） |
+| 米游社 | 米哈游通行证网页登录 | 原神 / 崩坏：星穹铁道 / 绝区零 / 崩坏3 / 星布谷地 每日签到；可选社区打卡（酒馆） |
 | 森空岛 | 扫码或网页登录 | 明日方舟 / 终末地 每日签到 |
 | 库街区 | 网页登录 | 鸣潮 / 战双帕弥什 每日签到 |
 | 杉果 | 网页登录 | 任务中心每日签到得果豆 |
@@ -233,6 +233,6 @@ keyPassword=密钥密码
 
 本项目以 **MIT License** 发布，完整文本见 [LICENSE](LICENSE)。
 
-小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）；米游社社区打卡的 BBS 接口与 DS 参考 [`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；杉果的签到接口按官网任务中心的公开请求实现；微博的超话列表与签到按网页端公开请求实现；天翼云盘的扫码登录、换会话与续期参考并移植自 [`wes-lin/cloud189-sdk`](https://github.com/wes-lin/cloud189-sdk)（MIT）；什么值得买的 App 签到签名与 `sk` 生成参考并移植自 [`hex-ci/smzdm_script`](https://github.com/hex-ci/smzdm_script)（MIT）；夸克网盘的扫码登录与凭据计算参考并移植自 [`nircikt/magpie-kbot`](https://github.com/nircikt/magpie-kbot)（MIT）；vivo 社区的签到接口按官网社区页的公开请求实现。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于 → 开源许可」展示同一份文本。
+小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与游戏签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）、[`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）；米游社社区打卡的 BBS 接口与 DS 参考 [`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；杉果的签到接口按官网任务中心的公开请求实现；微博的超话列表与签到按网页端公开请求实现；天翼云盘的扫码登录、换会话与续期参考并移植自 [`wes-lin/cloud189-sdk`](https://github.com/wes-lin/cloud189-sdk)（MIT）；什么值得买的 App 签到签名与 `sk` 生成参考并移植自 [`hex-ci/smzdm_script`](https://github.com/hex-ci/smzdm_script)（MIT）；夸克网盘的扫码登录与凭据计算参考并移植自 [`nircikt/magpie-kbot`](https://github.com/nircikt/magpie-kbot)（MIT）；vivo 社区的签到接口按官网社区页的公开请求实现。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于 → 开源许可」展示同一份文本。
 
 > 本项目为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘、vivo 官方均无任何关联或授权。因使用本工具产生的账号风险或数据异常，由使用者自行承担。

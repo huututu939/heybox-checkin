@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
 import com.heybox.checkin.core.platform.PlatformAuthenticator
+import com.heybox.checkin.core.platform.mihoyo.MihoyoGame
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.FailureKind
@@ -1254,7 +1255,7 @@ private fun NeteaseTaskRows(
     }
 }
 
-/** 米游社：四款游戏各自开关，签到会覆盖每个游戏下的所有绑定角色。 */
+/** 米游社：每款游戏各自开关，签到会覆盖每个游戏下的所有绑定角色。 */
 @Composable
 private fun MihoyoTaskRows(
     options: PlatformOptions,
@@ -1267,10 +1268,10 @@ private fun MihoyoTaskRows(
             .glass(24.dp, raised = false)
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
-        MihoyoGameRow("原神", "genshin", options, record, onToggle)
-        MihoyoGameRow("崩铁", "hkrpg", options, record, onToggle)
-        MihoyoGameRow("绝区零", "zzz", options, record, onToggle)
-        MihoyoGameRow("崩坏3", "bh3", options, record, onToggle)
+        // 游戏清单按枚举来：以后加新游戏只改 MihoyoGame 一处
+        MihoyoGame.entries.forEach { game ->
+            MihoyoGameRow(game.label, game.id, options, record, onToggle)
+        }
     }
 }
 

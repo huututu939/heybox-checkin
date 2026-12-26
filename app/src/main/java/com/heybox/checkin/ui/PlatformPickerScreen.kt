@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heybox.checkin.core.platform.mihoyo.mihoyoGameNames
 import com.heybox.checkin.data.MAX_ACCOUNTS_PER_PLATFORM
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.ui.theme.Ink
@@ -103,7 +104,7 @@ internal fun PlatformPickerScreen(
                             Platform.BILIBILI -> "扫码或手机号"
                             Platform.TIEBA -> "手机号登录"
                             Platform.NETEASE -> "扫码或手机号"
-                            Platform.MIHOYO -> "网页登录 · 原神/崩铁/绝区零/崩坏3"
+                            Platform.MIHOYO -> "网页登录 · ${mihoyoGameNames()}"
                             Platform.SKLAND -> "扫码或网页 · 明日方舟/终末地"
                             Platform.KURO -> "网页登录 · 鸣潮/战双"
                             Platform.SONKWO -> "网页登录"

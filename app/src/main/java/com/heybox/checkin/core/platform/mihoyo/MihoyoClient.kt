@@ -59,6 +59,14 @@ internal enum class MihoyoGame(
     val host: String,
     val path: String,
     val actId: String,
+    /**
+     * 签到请求的参数是放在 body 还是 query。
+     *
+     * 老接口（`/event/luna/{游戏}/sign?act_id=…&region=…&uid=…`）参数全在 query，body 是空对象；
+     * 新接口（绝区零、星布谷地）改成 JSON body `{act_id, region, uid}`，URL 上不带 query。
+     * 两种形态的 DS 签名取的字段不一样（`b=` 与 `q=`），不能混用。
+     */
+    val signInBody: Boolean = false,
 ) {
     GENSHIN(
         id = "genshin",
@@ -86,6 +94,7 @@ internal enum class MihoyoGame(
         host = "https://act-nap-api.mihoyo.com",
         path = "zzz",
         actId = "e202406242138391",
+        signInBody = true,
     ),
     BH3(
         id = "bh3",
@@ -96,14 +105,38 @@ internal enum class MihoyoGame(
         path = "bh3",
         actId = "e202306201626331",
     ),
+    /**
+     * 星布谷地（Petit Planet，2026-12 公测）。
+     *
+     * 参数与绝区零同形：签到走 JSON body，但域名跟原神一样在 takumi 集群。
+     */
+    HYG(
+        id = "hyg",
+        label = "星布谷地",
+        biz = "hyg_cn",
+        signGame = "hyg",
+        host = "https://api-takumi.mihoyo.com",
+        path = "hyg",
+        actId = "e202611241658231",
+        signInBody = true,
+    ),
 }
+
+/**
+ * 界面上的米游社游戏清单。
+ *
+ * 统一从枚举生成：以后加一款游戏只改 [MihoyoGame] 一处，
+ * 详情页的开关行、添加平台页的副标题、FAQ 与预览文案都会自动跟上。
+ */
+internal fun mihoyoGameNames(separator: String = "/"): String =
+    MihoyoGame.entries.joinToString(separator) { it.label }
 
 /**
  * 米游社协议层。
  *
  * 登录走网页通行证拿 ltoken；社区打卡另需要 stoken，靠网页登录留下的
  * login_ticket 自动换，或让用户用米游社 App 扫码补一次。
- * 每天按绑定角色分别签原神、崩铁、绝区零、崩坏3，可再选社区打卡（酒馆）。
+ * 每天按绑定角色分别签原神、崩铁、绝区零、崩坏3、星布谷地，可再选社区打卡（酒馆）。
  *
  * 签到接口用 DS 签名（MD5），不含任何官方 native 签名。
  */
@@ -729,7 +762,7 @@ internal class MihoyoClient(
         }
         if (info.optJSONObject("data")?.optBoolean("is_sign") == true) return SignState.ALREADY
 
-        val body = if (game == MihoyoGame.ZZZ) {
+        val body = if (game.signInBody) {
             JSONObject().apply {
                 put("act_id", game.actId)
                 put("region", role.region)
@@ -738,7 +771,7 @@ internal class MihoyoClient(
         } else {
             "{}"
         }
-        val url = if (game == MihoyoGame.ZZZ) {
+        val url = if (game.signInBody) {
             "${game.host}/event/luna/${game.path}/sign"
         } else {
             "${game.host}/event/luna/${game.path}/sign?$query"
@@ -748,7 +781,7 @@ internal class MihoyoClient(
                 url,
                 body,
                 cookies = cookies,
-                headers = gameHeaders(game, cookies, body, if (game == MihoyoGame.ZZZ) "" else query),
+                headers = gameHeaders(game, cookies, body, if (game.signInBody) "" else query),
             ),
         )
         checkAuth(signed)

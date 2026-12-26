@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
+import com.heybox.checkin.core.platform.mihoyo.mihoyoGameNames
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
 import kotlin.math.roundToInt
@@ -151,7 +152,7 @@ private val SECTIONS = listOf(
                 "米游社怎么登录",
                 "进入米游社登录页后，在米哈游通行证官方页面用手机号验证码或账号密码登录；" +
                     "登录成功后自动回到盒签并读取凭据。\n\n" +
-                    "登录后会自动读取绑定的原神 / 崩铁 / 绝区零 / 崩坏3 角色，每个角色都会签一遍；" +
+                    "登录后会自动读取绑定的 ${mihoyoGameNames(" / ")} 角色，每个角色都会签一遍；" +
                     "社区点赞、评论这类任务不做，也不会在米游社发任何内容。",
             ),
             Faq(

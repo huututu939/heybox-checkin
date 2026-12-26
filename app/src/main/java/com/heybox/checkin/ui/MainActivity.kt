@@ -40,6 +40,7 @@ import com.heybox.checkin.core.DeviceInfo
 import com.heybox.checkin.core.HeyboxConfig
 import com.heybox.checkin.core.SessionInfo
 import com.heybox.checkin.core.platform.PlatformAuthenticator
+import com.heybox.checkin.core.platform.mihoyo.MihoyoGame
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
@@ -512,8 +513,10 @@ private fun platformPreview(
             summary = "成长值 +2 · 云贝 +100 · 黑胶 +3"
         }
         Platform.MIHOYO -> {
-            rewards = mapOf("signed" to 4L, "roles" to 6L, "bbs_points" to 50L)
-            summary = "原神 1/1 · 崩铁 1/1 · 绝区零 1/1\n社区打卡 成功（米游币 +50）"
+            // 游戏清单跟着 MihoyoGame 走：加新游戏这里自动跟上
+            rewards = mapOf("signed" to MihoyoGame.entries.size.toLong(), "roles" to 6L, "bbs_points" to 50L)
+            summary = MihoyoGame.entries.joinToString(" · ") { "${it.label} 1/1" } +
+                "\n社区打卡 成功（米游币 +50）"
         }
         Platform.SKLAND -> {
             rewards = mapOf("signed" to 1L, "roles" to 3L)

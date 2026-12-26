@@ -46,6 +46,27 @@ class MihoyoContractTest {
     }
 
     @Test
+    fun `星布谷地签到走 hyg 路径`() {
+        val fake = FakeTransport()
+        // 角色路由要写具体的 game_biz：通用片段会先命中所有游戏的角色请求
+        fake.on("game_biz=hyg_cn", Fixtures.load("mihoyo/roles_hyg_ok.json"))
+        fake.on("luna/hyg/info", Fixtures.load("mihoyo/luna_hyg_info_unsigned.json"))
+        fake.on("luna/hyg/sign", Fixtures.load("mihoyo/luna_hyg_sign_ok.json"))
+
+        val result = client(fake).runDaily(
+            cookies,
+            PlatformOptions(games = setOf("hyg")),
+        ) {}
+
+        assertTrue(result.success)
+        assertEquals(1L, result.rewards["signed"])
+        assertEquals(1L, result.rewards["roles"])
+        assertEquals("星布谷地 1/1", result.summary)
+        assertEquals("finish", result.tasks["hyg"])
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
     fun `社区打卡 1034 是人机验证不是掉登录`() {
         val fake = FakeTransport()
         fake.on("apihub/app/api/signIn", Fixtures.load("mihoyo/bbs_sign_captcha.json"))
