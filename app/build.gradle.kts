@@ -181,3 +181,59 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
+
+// ---------------------------------------------------------------------------
+// 真机保护闸：connected* 任务（connectedDebugAndroidTest 等）会把 APK 装到**所有**
+// 连着的设备上。真机上装的是 release 包，调试测试包签名不同 → AGP 会先把 release 包
+// 卸掉再装，应用私有数据（账号、登录凭据、设置）跟着全没。已经踩过两次
+// （2026-12-23、2026-12-26），所以做成硬闸：真机连着就直接失败，一个包都不许落地。
+//
+// 单独跑模拟器：ANDROID_SERIAL=emulator-5556 ./gradlew connectedDebugAndroidTest
+// ---------------------------------------------------------------------------
+val checkNoPhysicalDeviceForConnectedTests = tasks.register("checkNoPhysicalDeviceForConnectedTests") {
+    group = "verification"
+    description = "connected* 任务只允许模拟器：真机连着时直接失败，避免卸载真机上的 release 包"
+    doLast {
+        val sdkDir = rootProject.file("local.properties").takeIf { it.exists() }?.let { f ->
+            Properties().apply { f.inputStream().use { load(it) } }.getProperty("sdk.dir")
+        } ?: System.getenv("ANDROID_HOME") ?: System.getenv("ANDROID_SDK_ROOT")
+        val adbName = if (System.getProperty("os.name").startsWith("Windows")) "adb.exe" else "adb"
+        val adb = sdkDir?.let { File(it, "platform-tools/$adbName") }
+        if (adb == null || !adb.exists()) {
+            logger.warn("checkNoPhysicalDeviceForConnectedTests: 找不到 adb，跳过检查")
+            return@doLast
+        }
+        val output = providers.exec {
+            commandLine(adb.absolutePath, "devices")
+            isIgnoreExitValue = true
+        }.standardOutput.asText.get()
+        val physical = output.lineSequence()
+            .drop(1)
+            .mapNotNull { line -> line.trim().split(Regex("\\s+")).firstOrNull() }
+            .filter { it.isNotBlank() && !it.startsWith("emulator-") }
+            .toList()
+        val target = System.getenv("ANDROID_SERIAL")?.trim().orEmpty()
+        if (target.isNotEmpty()) {
+            if (!target.startsWith("emulator-")) {
+                throw GradleException(
+                    "ANDROID_SERIAL=$target 不是模拟器。connected* 任务会把调试包往它上面装，" +
+                        "签名不符会先卸载上面的 release 包、把账号/凭据/设置一起清空。"
+                )
+            }
+            return@doLast
+        }
+        if (physical.isNotEmpty()) {
+            throw GradleException(
+                "检测到真机连着：$physical。connected* 任务会把调试测试包装到所有设备上，" +
+                    "签名不符会先卸载真机上的 release 包、把账号/凭据/设置一起清空。" +
+                    "请拔掉真机，或设置 ANDROID_SERIAL=<模拟器序列> 只跑模拟器。"
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name.startsWith("connected")) {
+        dependsOn(checkNoPhysicalDeviceForConnectedTests)
+    }
+}
