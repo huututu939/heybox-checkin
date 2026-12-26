@@ -1771,22 +1771,35 @@ private fun PageLayer(
     // Compose 按调用点分组：同一个页面的内容换个调用点画，这一层的组合就被拆掉重建，
     // remember 全丢——今天页的进场进度、滚动位置、列表状态全归零，
     // 从详情页返回时整页动画会重播一遍（2026-12-24 修过一次，别再破）。
-    // 所以「卡片原地展开」只改修饰符里的数值，不改内容挂在哪里。
+    // 所以转场只改修饰符里的数值，不改内容挂在哪里。
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer {
                 val e = exp
                 if (e != null) {
-                    // 展开中：底下那页当背景，整体缩一点并压暗
-                    if (!isExpandPage) {
+                    if (isExpandPage) {
+                        // 整页从卡片位置放大淡入。
+                        // 以前是「裁一个窗口，页头从卡片位置长出来」：卡片又扁、页又高，
+                        // 裁出来永远是页头的一条碎片，真机 120Hz 下就是闪一下乱糟糟的东西。
+                        // 改成整页等比放大，起点钉在卡片的左上角——标题正好从卡片那儿冒出来。
+                        val p = e.progress.value
+                        val s = ExpandZoomStart + (1f - ExpandZoomStart) * p
+                        transformOrigin = TransformOrigin(
+                            (e.from.left / size.width).coerceIn(0f, 1f),
+                            (e.from.top / size.height).coerceIn(0f, 1f),
+                        )
+                        scaleX = s
+                        scaleY = s
+                        alpha = smoothStep(0f, 0.30f, p)
+                    } else {
+                        // 底下那页当背景，整体缩一点并压暗
                         val p = e.progress.value.coerceIn(0f, 1f)
                         scaleX = 1f - 0.03f * p
                         scaleY = 1f - 0.03f * p
                         alpha = 1f - 0.45f * p
                         transformOrigin = TransformOrigin.Center
                     }
-                    // 展开的那一页不跟着整层滑动
                 } else if (role == LayerRole.Top && anim.active) {
                     // 最上面那页整层滑动（含底色），推进时它从右边盖进来
                     val p = anim.current()
@@ -1797,55 +1810,14 @@ private fun PageLayer(
                     }
                 }
             }
-            .drawWithContent {
-                val e = exp
-                if (e != null && isExpandPage) {
-                    // 展开中的那一页：从账号卡的矩形长到整页（圆角裁剪）
-                    val p = e.progress.value
-                    val rect = e.rectAt(Size(size.width, size.height))
-                    val rp = ((p - 0.15f) / 0.85f).coerceIn(0f, 1f)
-                    val radius = 24.dp.toPx() * (1f - rp)
-                    val path = Path().apply {
-                        addRoundRect(
-                            RoundRect(
-                                rect,
-                                CornerRadius(radius, radius),
-                            ),
-                        )
-                    }
-                    // 底色由下面的 background 画，和内容一起被裁在这个圆角矩形里
-                    clipPath(path) { this@drawWithContent.drawContent() }
-                } else {
-                    drawContent()
-                }
-            }
             .background(bg),
     ) {
         Box(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    val e = exp
-                    if (e != null) {
-                        if (isExpandPage) {
-                            // 内容跟着容器一起长：容器长到哪，内容就铺到哪。
-                            // 以前是「先盖一块空白底色、内容过 55% 才淡进来」，
-                            // 真机 60Hz 下中间那半程就是一闪——今天页的内容没了，
-                            // 详情页还没出来，屏幕上只剩一块空白。
-                            val p = e.progress.value
-                            val rect = e.rectAt(Size(size.width, size.height))
-                            // 按容器宽度等比缩放，内容左上角钉在容器左上角
-                            val s = (rect.width / size.width).coerceAtLeast(0.001f)
-                            transformOrigin = TransformOrigin(0f, 0f)
-                            scaleX = s
-                            scaleY = s
-                            translationX = rect.left
-                            translationY = rect.top
-                            // 一开始就有内容（容器很小，只露出详情页的一角）
-                            alpha = smoothStep(0f, 0.22f, p)
-                        }
-                    } else if (role == LayerRole.Static && anim.active) {
-                        // 下面那页只退 30%（视差），底色不跟着动
+                    // 下面那页只退 30%（视差），底色不跟着动
+                    if (exp == null && role == LayerRole.Static && anim.active) {
                         val p = anim.current()
                         translationX = if (anim.direction > 0) {
                             -0.3f * size.width * p.coerceIn(0f, 1.1f)
@@ -1873,6 +1845,9 @@ private fun PageLayer(
         }
     }
 }
+
+/** 展开时详情页的初始大小：卡片那么小，整页先缩到这么一点再放大。 */
+private const val ExpandZoomStart = 0.22f
 
 /**
  * 页签内容层。

@@ -169,7 +169,8 @@ class MainActivitySmokeTest {
         compose.mainClock.advanceTimeBy(500L)
         compose.waitForIdle()
         // 记录页的标题是「记录」，说明确实切过去了
-        compose.onNodeWithText("记录").assertExists()
+        // （底栏那个「记录」标签也算，所以不能断言「只有一个」）
+        assertTrue(compose.onAllNodesWithText("记录").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
