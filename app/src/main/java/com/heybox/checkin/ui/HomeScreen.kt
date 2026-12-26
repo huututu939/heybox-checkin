@@ -1776,6 +1776,8 @@ private fun previewStates(
                 AccountCardState(AccountState.DONE, "超话签到 3 个", "07:36")
             entry.ref == AccountRef(Platform.SMZDM, 0) ->
                 AccountCardState(AccountState.DONE, "积分 +5 · 连签 6 天", "07:28")
+            entry.ref == AccountRef(Platform.VIVO, 0) ->
+                AccountCardState(AccountState.DONE, "积分 +5 · 连签 3 天", "07:20")
             else -> AccountCardState(AccountState.NONE, "还没有登录")
         }
     }

@@ -85,6 +85,14 @@ private const val UA_MOBILE_CHROME =
     "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
 
+/** 电脑版 Chrome UA：vivo 账号登录页在手机宽度下排不下，用它拿完整的电脑版布局。 */
+private const val UA_DESKTOP_CHROME =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+/** vivo 社区页：社区的会话 Cookie 只在它自己的域上，登录要靠这一跳领回来。 */
+private const val VIVO_COMMUNITY_URL = "https://bbs.vivo.com.cn/newbbs/"
+
 /** JS Bridge 只允许在这些自家域名上挂载；外部页面一律拦掉。 */
 private val SKLAND_HOSTS = setOf("skland.com", "hypergryph.com")
 private val KURO_HOSTS = setOf("kurobbs.com", "kurogame.com", "kurogame.net")
@@ -962,16 +970,18 @@ private fun WebLoginPane(
         scope.launch {
             val cookies = found.first
             val resolved = auth.resolve(platform, cookies)
-            // 网易云的 userId / 微博的 uid、什么值得买的 smzdm_id 只能查接口拿；
-            // 查不到就别把 Cookie 当账号 id 存进去
+            // 网易云的 userId / 微博的 uid、什么值得买的 smzdm_id、vivo 社区的 uid
+            // 只能查接口拿；查不到就别把 Cookie 当账号 id 存进去
             if (resolved == null &&
-                (platform == Platform.NETEASE || platform == Platform.WEIBO || platform == Platform.SMZDM)
+                (platform == Platform.NETEASE || platform == Platform.WEIBO ||
+                    platform == Platform.SMZDM || platform == Platform.VIVO)
             ) {
                 verifying = false
                 finished = false
                 hint = when (platform) {
                     Platform.WEIBO -> "还没读到微博登录态，先在网页里完成登录"
                     Platform.SMZDM -> "还没读到什么值得买账号，确认已登录且网络正常后重试"
+                    Platform.VIVO -> "还没读到 vivo社区 账号，确认已登录且网络正常后重试"
                     else -> "登录成功但读取账号失败，稍等再点「我已登录」"
                 }
                 return@launch
@@ -1023,14 +1033,17 @@ private fun WebLoginPane(
                 url = auth.webLoginUrl(platform),
                 // 网易云/米游社会把 WebView 默认 UA 里的 "wv" 当成风险环境，用干净的手机 Chrome UA；
                 // 微博的短信登录也会因为 WebView 标记报 system error，统一用干净 UA
-                userAgent = if (platform == Platform.NETEASE ||
-                    platform == Platform.MIHOYO ||
-                    platform == Platform.WEIBO
-                ) {
-                    UA_MOBILE_CHROME
-                } else {
-                    null
+                userAgent = when (platform) {
+                    Platform.NETEASE, Platform.MIHOYO, Platform.WEIBO -> UA_MOBILE_CHROME
+                    // vivo 账号登录页在手机宽度下会把「请阅读并同意以下条款」弹窗排到屏幕外，
+                    // 换成电脑版 UA：页面给的是完整的一屏布局，缩到屏幕里也能看清、双指还能放大。
+                    Platform.VIVO -> UA_DESKTOP_CHROME
+                    else -> null
                 },
+                // vivo 走电脑版布局：宽视口 + 概览模式，整页按宽度缩放到屏幕内
+                overviewMode = platform == Platform.VIVO,
+                // vivo 页面内容多，给用户留一个可以随手放大缩小的按钮
+                zoomControls = platform == Platform.VIVO,
                 modifier = Modifier.fillMaxSize(),
             )
             if (verifying) {
@@ -1107,6 +1120,7 @@ private fun WebLoginPane(
                         Platform.SONKWO -> "access_token 和 id"
                         Platform.WEIBO -> "SUB"
                         Platform.SMZDM -> "sess"
+                        Platform.VIVO -> "refresh_token"
                         else -> "SESSDATA 和 DedeUserID"
                     } + " 就行。" +
                     if (platform == Platform.NETEASE) "\nMUSIC_U 是 HttpOnly，要从请求头里复制。" else "",
@@ -1126,6 +1140,7 @@ private fun WebLoginPane(
                             Platform.SONKWO -> "access_token=...; id=...; refresh_token=..."
                             Platform.WEIBO -> "SUB=...; SUBP=..."
                             Platform.SMZDM -> "sess=...; smzdm_id=..."
+                            Platform.VIVO -> "refresh_token=...; BBS-CSRF-TOKEN=..."
                             else -> "SESSDATA=...; bili_jct=...; DedeUserID=..."
                         },
                         style = NumberTiny,
@@ -1168,15 +1183,18 @@ private fun WebLoginPane(
                             cookies.containsKey("id")
                         Platform.WEIBO -> cookies.containsKey("SUB")
                         Platform.SMZDM -> cookies.containsKey("sess")
+                        Platform.VIVO -> cookies.containsKey("refresh_token") ||
+                            cookies.containsKey("BBS-CSRF-TOKEN")
                         else -> cookies.containsKey("SESSDATA") && cookies.containsKey("DedeUserID")
                     }
                     if (!ok) {
                         pasteError = "没找到关键 Cookie，检查是否复制完整"
                     } else if (platform == Platform.NETEASE ||
                         platform == Platform.WEIBO ||
-                        platform == Platform.SMZDM
+                        platform == Platform.SMZDM ||
+                        platform == Platform.VIVO
                     ) {
-                        // MUSIC_U / SUB / sess 不能当账号 id：先查账号信息，再交给上层落库
+                        // MUSIC_U / SUB / sess / vivo 的会话 Cookie 不能当账号 id：先查账号信息，再交给上层落库
                         scope.launch {
                             val resolved = auth.resolve(platform, cookies)
                             if (resolved == null) {
@@ -1235,11 +1253,24 @@ private fun LoginWebView(
     url: String,
     userAgent: String? = null,
     modifier: Modifier = Modifier,
+    /**
+     * 是否按网页里的 viewport meta 撑开视口。
+     *
+     * false 时视口就是设备宽度：页面脚本算出来的根字号才对，固定在底部的弹窗也锚在可视区里。
+     */
+    wideViewport: Boolean = true,
+    /** 概览模式：页面比视口宽时整体缩小到屏幕内（vivo 账号登录页用电脑版布局时需要）。 */
+    overviewMode: Boolean = false,
+    /** 是否显示页面自带的放大/缩小按钮。 */
+    zoomControls: Boolean = false,
 ) {
     val context = LocalContext.current
     var web by remember { mutableStateOf<WebView?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var canGoBack by remember { mutableStateOf(false) }
+    // vivo：通行证显示「账号中心」说明已经登录，但社区的会话 Cookie 还没下发。
+    // 记一下跳转次数，回社区页走一次「社区 → 通行证 → 跳回社区」；别无限来回。
+    var vivoHops by remember { mutableIntStateOf(0) }
     AndroidView(
         // 等 WebView 真正量出尺寸再加载：页面在 attach 之前拿到的视口高度是 0，
         // B 站 H5 会拿这个 0 去算布局，底部协议文字就会叠到登录按钮上。
@@ -1256,11 +1287,11 @@ private fun LoginWebView(
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
-                    useWideViewPort = true
-                    loadWithOverviewMode = false
+                    useWideViewPort = wideViewport
+                    loadWithOverviewMode = overviewMode
                     setSupportZoom(true)
                     builtInZoomControls = true
-                    displayZoomControls = false
+                    displayZoomControls = zoomControls
                     // H5 登录页只应加载 HTTPS 首方资源；不接受混合内容，也不让网页读本地文件
                     mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                     allowFileAccess = false
@@ -1285,6 +1316,17 @@ private fun LoginWebView(
 
                     override fun onPageFinished(view: WebView, url: String?) {
                         canGoBack = view.canGoBack()
+                        // vivo 通行证停在「账号中心」= 已登录，但社区 Cookie 还没落到 bbs 上。
+                        // 回社区页让它把会话领走；次数有上限，避免来回打转。
+                        if (url != null &&
+                            url.contains("passport.vivo.com.cn") &&
+                            url.contains("personalCenter") &&
+                            vivoHops < 3
+                        ) {
+                            vivoHops += 1
+                            view.loadUrl(VIVO_COMMUNITY_URL)
+                            return
+                        }
                         // B 站 H5 的容器高度靠 100vh，而 WebView 里 vh 会解析成 0，
                         // 底部协议文字会叠到登录按钮上。按实际视口高度补一个最小高度。
                         if (webHostAllowed(url, setOf("bilibili.com"))) {
@@ -1316,6 +1358,82 @@ private fun LoginWebView(
                                     "document.documentElement.style.setProperty('font-size',(w/10)+'px','important');}" +
                                     "fit();setTimeout(fit,300);" +
                                     "if(!window.__hxSmzdmFit){window.__hxSmzdmFit=fit;" +
+                                    "window.addEventListener('resize',fit);}})()",
+                                null,
+                            )
+                        }
+                        // vivo 账号登录页在 WebView 里要把几处排版拉回来：
+                        // 1) 页面自己加 "horizontal-pad"（按平板横屏排版），内容被挤到右边只露半截；
+                        // 2) 「请阅读并同意以下条款」弹窗的正文容器只按标题高度算，
+                        //    协议文字和「同意并继续」按钮被排在可视区下面，用户只看到一条标题；
+                        // 3) 安全验证（滑块）那层 .captcha-pop 是 absolute，挂在文档最底下，
+                        //    整块被顶到屏幕外，滑块够不着；
+                        // 4) 弹窗开着时页面还能滚：滑块要横向拖动，拖动会被页面滚动抢走。
+                        if (webHostAllowed(url, setOf("vivo.com.cn"))) {
+                            view.evaluateJavascript(
+                                "(function(){function fit(){" +
+                                    "var h=document.documentElement;if(!h)return;" +
+                                    "h.classList.remove('horizontal-pad');h.classList.remove('pad-full');" +
+                                    "h.classList.remove('vertical-pad');" +
+                                    "h.style.setProperty('width','100%','important');" +
+                                    // 社区页还没登录：直接去通行证（带 redirect_uri，登录完会跳回社区，
+                                    // 社区自己的会话 Cookie 才会下发）
+                                    "try{var lg=document.querySelector('.vp-user-login');" +
+                                    "if(lg&&!sessionStorage.getItem('hx-vivo-passport')){" +
+                                    "sessionStorage.setItem('hx-vivo-passport','1');" +
+                                    "location.href='https://passport.vivo.com.cn/v3/web/login/authorize" +
+                                    "?client_id=10&response_type=code&redirect_uri='+" +
+                                    "encodeURIComponent('https://bbs.vivo.com.cn/newbbs/');}}catch(e){}" +
+                                    "var open=false;" +
+                                    "var ps=document.querySelectorAll('.nx-popup');" +
+                                    "for(var i=0;i<ps.length;i++){var p=ps[i];" +
+                                    "if(p.style.display==='none')continue;" +
+                                    "open=true;" +
+                                    "var t=p.querySelector('.nx-dialog-title');" +
+                                    "var tt=t?(t.innerText||t.textContent||''):'';" +
+                                    "if(tt.indexOf('同意')<0)continue;" +
+                                    "var c=p.querySelector('.nx-dialog-content');if(!c)continue;" +
+                                    // 高度只量一次：按内容高度撑开会变成「撑开→更高→再撑开」的死循环
+                                    "var need=c.getAttribute('data-hx-need');" +
+                                    "if(!need){need=c.scrollHeight+40;c.setAttribute('data-hx-need',need);}" +
+                                    "p.style.setProperty('position','fixed','important');" +
+                                    "p.style.setProperty('top','auto','important');" +
+                                    "p.style.setProperty('bottom','0','important');" +
+                                    "p.style.setProperty('height','auto','important');" +
+                                    "var b=p.querySelector('.nx-popup-box');" +
+                                    "var w=p.querySelector('.nx-dialog-squishy-wrapper');" +
+                                    "if(b){b.style.setProperty('transform','none','important');" +
+                                    "b.style.setProperty('animation','none','important');" +
+                                    "b.style.setProperty('height',need+'px','important');}" +
+                                    "if(w){w.style.setProperty('height',need+'px','important');" +
+                                    "w.style.setProperty('flex','none','important');}" +
+                                    "c.style.setProperty('height',(need-20)+'px','important');" +
+                                    "c.style.setProperty('max-height','none','important');" +
+                                    "c.style.setProperty('overflow','visible','important');" +
+                                    "c.style.setProperty('flex','none','important');}" +
+                                    // 安全验证（滑块）：面板挂在弹窗正文里，而正文上方有个
+                                    // will-change:transform 的祖先，fixed 定位会被它接管、
+                                    // 面板跑到屏幕外够不着。清掉祖先的 will-change/transform，
+                                    // 再把面板钉在可视区底部居中。
+                                    "var cbox=document.querySelector('.captcha-pop-box');" +
+                                    "if(cbox){open=true;" +
+                                    "var up=cbox.parentElement;" +
+                                    "while(up&&up!==document.body){" +
+                                    "if(up.style){up.style.setProperty('will-change','auto','important');" +
+                                    "up.style.setProperty('transform','none','important');}" +
+                                    "up=up.parentElement;}" +
+                                    "cbox.style.setProperty('position','fixed','important');" +
+                                    "cbox.style.setProperty('left','50%','important');" +
+                                    "cbox.style.setProperty('bottom','28px','important');" +
+                                    "cbox.style.setProperty('top','auto','important');" +
+                                    "cbox.style.setProperty('transform','translateX(-50%)','important');" +
+                                    "cbox.style.setProperty('z-index','100000','important');}" +
+                                    "h.style.setProperty('overflow',open?'hidden':'auto','important');" +
+                                    "if(document.body){document.body.style.setProperty('width','100%','important');" +
+                                    "document.body.style.setProperty('overflow',open?'hidden':'auto','important');}}" +
+                                    "fit();setTimeout(fit,300);" +
+                                    "if(!window.__hxVivoFit){window.__hxVivoFit=1;" +
+                                    "window.setInterval(fit,300);" +
                                     "window.addEventListener('resize',fit);}})()",
                                 null,
                             )

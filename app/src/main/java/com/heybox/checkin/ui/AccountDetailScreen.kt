@@ -373,6 +373,12 @@ internal fun AccountDetailScreen(
                     QuarkTaskRows(record = record)
                 }
             }
+            Platform.VIVO -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("今日任务") {
+                    VivoTaskRows(record = record)
+                }
+            }
         }
 
         Spacer(Modifier.height(18.dp))
@@ -951,6 +957,46 @@ private fun SummaryCard(
                     }
                 }
             }
+            Platform.VIVO -> {
+                val points = record?.rewards?.get("points")
+                val days = record?.rewards?.get("days")
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        when {
+                            points != null -> "+$points 积分"
+                            days != null -> "$days 天"
+                            record?.signed == true -> "已签"
+                            else -> "—"
+                        },
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                record?.signed != true -> "今日未签"
+                                points != null -> "今日签到积分"
+                                days != null -> "连续签到"
+                                else -> "今日已签"
+                            },
+                            style = NumberSmall,
+                            color = Ink.muted,
+                            fontSize = 12.sp,
+                        )
+                        if (days != null) {
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                "连签 $days 天",
+                                style = NumberTiny,
+                                color = Ink.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
         }
         // 天翼云盘、什么值得买的余额快照对账：详情页也标一句，不只藏在记录日历里
         if (record?.signUnpaid == true &&
@@ -1453,6 +1499,29 @@ private fun SmzdmTaskRows(record: RunRecord?) {
 /** 夸克网盘：每天一次签到，奖励网盘空间。 */
 @Composable
 private fun QuarkTaskRows(record: RunRecord?) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(24.dp, raised = false)
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        DetailTaskRow(
+            label = "每日签到",
+            state = when {
+                record == null -> "—"
+                record.signed -> "已完成"
+                !record.error.isNullOrBlank() -> "失败"
+                else -> "待执行"
+            },
+            note = record?.error?.takeIf { !record.signed && it.isNotBlank() },
+            trailing = null,
+        )
+    }
+}
+
+/** vivo 社区：每天一次签到，领积分。 */
+@Composable
+private fun VivoTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()

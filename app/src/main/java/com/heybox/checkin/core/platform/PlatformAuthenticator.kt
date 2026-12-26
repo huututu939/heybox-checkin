@@ -16,6 +16,7 @@ import com.heybox.checkin.core.platform.skland.SklandClient
 import com.heybox.checkin.core.platform.skland.SklandDevice
 import com.heybox.checkin.core.platform.smzdm.SmzdmClient
 import com.heybox.checkin.core.platform.tieba.TiebaClient
+import com.heybox.checkin.core.platform.vivo.VivoClient
 import com.heybox.checkin.core.platform.weibo.WeiboClient
 import com.heybox.checkin.data.Platform
 import kotlinx.coroutines.Dispatchers
@@ -128,6 +129,12 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.HEYBOX -> "https://www.xiaoheihe.cn/"
         // 夸克只走扫码（见 QuarkAuth），这里给的地址不会被界面用到
         Platform.QUARK -> "https://pan.quark.cn/"
+        // vivo 社区：vivo 通行证登录页。带上 redirect_uri，登录完会跳回社区页，
+        // 社区自己的会话 Cookie 也会随这一跳落到 bbs.vivo.com.cn 上；
+        // 不带 redirect_uri 就会停在「账号中心」，社区凭据永远读不到。
+        Platform.VIVO ->
+            "https://passport.vivo.com.cn/v3/web/login/authorize?client_id=10" +
+                "&response_type=code&redirect_uri=https%3A%2F%2Fbbs.vivo.com.cn%2Fnewbbs%2F"
     }
 
     /** 网页登录会把凭据写在主域或登录域上，两处都要查。 */
@@ -153,6 +160,7 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.CLOUD189 -> emptyList()
         Platform.HEYBOX -> emptyList()
         Platform.QUARK -> emptyList()
+        Platform.VIVO -> listOf("https://bbs.vivo.com.cn/", "https://passport.vivo.com.cn/")
     }
 
     /**
@@ -194,6 +202,10 @@ internal class PlatformAuthenticator(private val context: Context) {
             Platform.HEYBOX -> null
             // 夸克的凭据是扫码换来的票据，不在浏览器 Cookie 里
             Platform.QUARK -> null
+            // vivo 社区的登录态是 HttpOnly 的 refresh_token（可见的 sessionId/cookieId
+            // 单独拿来调接口仍是「未登录」）；BBS-CSRF-TOKEN 登录后才有，作为兜底识别。
+            Platform.VIVO -> main["refresh_token"]?.takeIf { it.isNotBlank() }
+                ?: main["BBS-CSRF-TOKEN"]?.takeIf { it.isNotBlank() }
         } ?: return null
 
         val cookies = linkedMapOf<String, String>()
@@ -308,6 +320,14 @@ internal class PlatformAuthenticator(private val context: Context) {
                 Platform.CLOUD189 -> null
                 // 夸克同理：uid 与昵称在扫码成功时就带回来了
                 Platform.QUARK -> null
+                // vivo 社区的 uid / 昵称不在 Cookie 里，要用 auth/auth 查一次
+                Platform.VIVO -> VivoClient(http).profile(cookies)?.let {
+                    PlatformAuth(
+                        cookies = it.cookies,
+                        accountId = it.uid,
+                        displayName = it.name,
+                    )
+                }
             }
         }
 
@@ -329,6 +349,7 @@ internal class PlatformAuthenticator(private val context: Context) {
                     Platform.CLOUD189 -> null
                     Platform.HEYBOX -> null
                     Platform.QUARK -> cookies[QuarkAuth.KEY_NICKNAME]?.takeIf { it.isNotBlank() }
+                    Platform.VIVO -> VivoClient(http).profile(cookies)?.name
                 }
             }.getOrNull()
         }

@@ -1,0 +1,45 @@
+{
+  "code": 0,
+  "msg": "成功",
+  "toast": null,
+  "data": {
+    "code": 0,
+    "memberAssets": {
+      "goldBean": 0,
+      "points": 1,
+      "prizeNumber": 0
+    },
+    "msg": "",
+    "signIn": {
+      "signInActivity": {
+        "id": 1,
+        "activityName": "签到抽奖活动",
+        "period": 14,
+        "signInIndex": 1,
+        "startTime": 1578844800000
+      },
+      "signInResult": {
+        "code": 0,
+        "createTime": 1798272727289,
+        "msg": "",
+        "nowSignInFlag": 1,
+        "prizes": {
+          "lotteryTime": {
+            "lotteryTimes": 3,
+            "prizeType": 6
+          },
+          "point": {
+            "points": 1,
+            "prizeType": 4
+          },
+          "surprisePackage": null
+        },
+        "schedulingFlag": 6,
+        "signInDay": 20261226,
+        "signInIndex": 1,
+        "todaySignInFlag": 1
+      }
+    }
+  },
+  "serverTime": "1798272727304"
+}

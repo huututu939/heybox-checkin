@@ -192,6 +192,28 @@ class AppLogRedactTest {
     }
 
     @Test
+    fun `vivo 社区的会话 Cookie 与 openId 也要脱敏`() {
+        val text = """{"sessionId":"sid-secret","cookieId":"cid-secret","openId":"abcdef0123456789","refresh_token":"rt-secret","bbsName":"玩家昵称"}"""
+        val redacted = AppLog.redact(text)
+
+        listOf("sid-secret", "cid-secret", "abcdef0123456789", "rt-secret")
+            .forEach { assertFalse(it, redacted.contains(it)) }
+        assertTrue(redacted.contains("\"bbsName\":\"玩家昵称\""))
+        assertTrue(redacted.contains("<脱敏>"))
+    }
+
+    @Test
+    fun `vivo 社区登录回跳 URL 里的 openid 与 sessionId 查询参数被替换`() {
+        val text = "https://bbs.vivo.com.cn/newbbs/?openid=abcdef0123456789&sessionId=sid-secret&refresh_token=rt-secret"
+        val redacted = AppLog.redact(text)
+
+        listOf("abcdef0123456789", "sid-secret", "rt-secret")
+            .forEach { assertFalse(it, redacted.contains(it)) }
+        assertTrue(redacted.contains("openid="))
+        assertTrue(redacted.contains("<脱敏>"))
+    }
+
+    @Test
     fun `短响应体原样保留但仍脱敏`() {
         val summary = AppLog.summarizeBody("""{"pkey":"secret","status":"ok"}""")
         assertFalse(summary.contains("secret"))

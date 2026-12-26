@@ -31,8 +31,9 @@
 | 天翼云盘 | 扫码 | 每日签到，领取随机的网盘空间 |
 | 什么值得买 | 网页登录 | 每日签到，得积分与连签（金币 / 碎银为账户余额） |
 | 夸克网盘 | 扫码 | 每日签到，领网盘空间（连签第 7 天翻十倍） |
+| vivo 社区 | 网页登录 | 每日签到领积分 |
 
-每个平台最多 2 个账号，共 24 个位置。只做每日签到与上面列出的日常，不发帖、不评论、不做任何社区行为。
+每个平台最多 2 个账号，共 26 个位置。只做每日签到与上面列出的日常，不发帖、不评论、不做任何社区行为。
 
 ## 截图
 
@@ -94,6 +95,7 @@
 | 天翼云盘 | 用天翼云盘 App 扫码，小翼管家、支付宝也能扫；不走账号密码，新设备用密码登录会被设备锁拦下 |
 | 什么值得买 | 什么值得买官方网页登录；账号密码或手机验证码 |
 | 夸克网盘 | 用夸克 App 扫一次码；登录态过期会自己续，续不动才需要重扫 |
+| vivo 社区 | 在 vivo 官方登录页扫码、手机号短信或账号密码登录 |
 
 登录带「新设备」标记，会把手机端对应 App 挤下线一次，重新登录手机端即可。
 
@@ -231,6 +233,6 @@ keyPassword=密钥密码
 
 本项目以 **MIT License** 发布，完整文本见 [LICENSE](LICENSE)。
 
-小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）；米游社社区打卡的 BBS 接口与 DS 参考 [`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；杉果的签到接口按官网任务中心的公开请求实现；微博的超话列表与签到按网页端公开请求实现；天翼云盘的扫码登录、换会话与续期参考并移植自 [`wes-lin/cloud189-sdk`](https://github.com/wes-lin/cloud189-sdk)（MIT）；什么值得买的 App 签到签名与 `sk` 生成参考并移植自 [`hex-ci/smzdm_script`](https://github.com/hex-ci/smzdm_script)（MIT）；夸克网盘的扫码登录与凭据计算参考并移植自 [`nircikt/magpie-kbot`](https://github.com/nircikt/magpie-kbot)（MIT）。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于 → 开源许可」展示同一份文本。
+小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）；米游社社区打卡的 BBS 接口与 DS 参考 [`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；杉果的签到接口按官网任务中心的公开请求实现；微博的超话列表与签到按网页端公开请求实现；天翼云盘的扫码登录、换会话与续期参考并移植自 [`wes-lin/cloud189-sdk`](https://github.com/wes-lin/cloud189-sdk)（MIT）；什么值得买的 App 签到签名与 `sk` 生成参考并移植自 [`hex-ci/smzdm_script`](https://github.com/hex-ci/smzdm_script)（MIT）；夸克网盘的扫码登录与凭据计算参考并移植自 [`nircikt/magpie-kbot`](https://github.com/nircikt/magpie-kbot)（MIT）；vivo 社区的签到接口按官网社区页的公开请求实现。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于 → 开源许可」展示同一份文本。
 
-> 本项目为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘官方均无任何关联或授权。因使用本工具产生的账号风险或数据异常，由使用者自行承担。
+> 本项目为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘、vivo 官方均无任何关联或授权。因使用本工具产生的账号风险或数据异常，由使用者自行承担。

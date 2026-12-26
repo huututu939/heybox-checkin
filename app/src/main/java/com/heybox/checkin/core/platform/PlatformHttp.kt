@@ -106,6 +106,22 @@ internal class PlatformHttp(
         ),
     )
 
+    /** JSON 提交并保留响应头：vivo 社区要从 Set-Cookie 里看会话有没有轮换。 */
+    fun postJsonWithHeaders(
+        url: String,
+        body: String,
+        cookies: Map<String, String> = emptyMap(),
+        headers: Map<String, String> = emptyMap(),
+    ): TransportResponse = transport.executeWithHeaders(
+        PreparedRequest(
+            url = url,
+            headers = headers + cookieHeader(cookies) + mapOf(
+                "Content-Type" to "application/json;charset=utf-8",
+            ),
+            body = body,
+        ),
+    )
+
     /**
      * 纯文本提交：body 原样发出去，内容类型由调用方给。
      *

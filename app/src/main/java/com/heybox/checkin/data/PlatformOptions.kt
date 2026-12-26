@@ -89,7 +89,7 @@ data class PlatformOptions(
             Platform.TIEBA -> PlatformOptions(maxForums = 30)
             // 这些平台没有账号级选项
             Platform.HEYBOX, Platform.NETEASE, Platform.SONKWO, Platform.WEIBO,
-            Platform.CLOUD189, Platform.SMZDM, Platform.QUARK -> PlatformOptions()
+            Platform.CLOUD189, Platform.SMZDM, Platform.QUARK, Platform.VIVO -> PlatformOptions()
             Platform.MIHOYO -> PlatformOptions(games = MIHOYO_GAMES)
             Platform.SKLAND -> PlatformOptions(games = SKLAND_GAMES)
             Platform.KURO -> PlatformOptions(games = KURO_GAMES)

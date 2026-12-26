@@ -367,6 +367,15 @@ private fun previewAccountEntries(): List<AccountEntry> = listOf(
         hasCredentials = true,
     ),
     AccountEntry(
+        ref = AccountRef(Platform.VIVO, 0),
+        label = "社区玩家",
+        platform = Platform.VIVO,
+        slot = 0,
+        expired = false,
+        paused = false,
+        hasCredentials = true,
+    ),
+    AccountEntry(
         ref = AccountRef(Platform.HEYBOX, 1),
         label = "备用号",
         platform = Platform.HEYBOX,
@@ -537,6 +546,10 @@ private fun platformPreview(
             )
             summary = "什么值得买 签到成功 · 积分 +5 · 连签 6 天"
         }
+        Platform.VIVO -> {
+            rewards = mapOf("signed" to 1L, "points" to 5L, "days" to 3L)
+            summary = "vivo社区 签到成功 · 积分 +5 · 连签 3 天"
+        }
     }
     return (40 downTo 0).map { daysAgo ->
         if (missed && daysAgo <= 2) {
@@ -602,7 +615,7 @@ private fun previewInboxMessages(): List<InboxMessage> {
         InboxMessage(
             id = "preview-disclaimer",
             title = "使用声明与免责声明",
-            body = "一、身份\n盒签是非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘官方均无任何关联、合作或授权。名称与图标仅为说明用途，不代表官方认可。\n\n" +
+            body = "一、身份\n盒签是非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘、vivo 官方均无任何关联、合作或授权。名称与图标仅为说明用途，不代表官方认可。\n\n" +
                 "二、用途限制\n仅供个人学习与自用。请勿用于代签、售卖、批量养号等商业行为，也不要以任何形式对外分发修改版或收取费用。\n\n" +
                 "三、账号风险\n平台可能对自动化行为做风控。签到奖励异常、账号受限或封禁的风险由使用者自行承担；" +
                 "同一设备登录多个账号也可能被平台关联。使用前请自行评估平台协议与当地法规。\n\n" +

@@ -680,6 +680,29 @@ internal fun PlatformIcon(
                         StrokeCap.Round,
                     )
                 }
+                // vivo 社区：对话气泡里一个 V
+                Platform.VIVO -> {
+                    drawRoundRect(
+                        color = tint,
+                        topLeft = Offset(w * 0.08f, w * 0.10f),
+                        size = Size(w * 0.84f, w * 0.66f),
+                        cornerRadius = CornerRadius(w * 0.22f),
+                        style = stroke,
+                    )
+                    drawLine(
+                        tint,
+                        Offset(w * 0.28f, w * 0.74f),
+                        Offset(w * 0.22f, w * 0.92f),
+                        stroke.width,
+                        StrokeCap.Round,
+                    )
+                    val v = Path().apply {
+                        moveTo(w * 0.30f, w * 0.28f)
+                        lineTo(w * 0.50f, w * 0.58f)
+                        lineTo(w * 0.70f, w * 0.28f)
+                    }
+                    drawPath(v, tint, style = stroke)
+                }
             }
         }
     }
@@ -700,6 +723,7 @@ internal fun Platform.tint(): Color = when (this) {
     Platform.CLOUD189 -> Color(0xFF5C9FD6)
     Platform.SMZDM -> Color(0xFFC96F5E)
     Platform.QUARK -> Color(0xFF7A83D6)
+    Platform.VIVO -> Color(0xFF4C6FFF)
 }
 
 /**

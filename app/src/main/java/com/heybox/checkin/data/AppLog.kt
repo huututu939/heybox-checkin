@@ -248,6 +248,8 @@ object AppLog {
         "lt", "paramid", "reqid",
         // 夸克网盘：票据与现算出来的凭据
         "service_ticket", "kps", "sign", "vcode", "uid", "nickname",
+        // vivo 社区：登录态 Cookie、设备 Cookie 与登录回跳带的 openid
+        "refresh_token", "sessionid", "cookieid", "openid", "bbs-csrf-token",
     )
 
     private val SECRET_JSON_KEYS = listOf(
@@ -273,6 +275,8 @@ object AppLog {
         // 键名是精确匹配，四个都要单列。loginName 多半是手机号或邮箱
         "sessionkey", "sessionsecret", "familysessionkey", "familysessionsecret",
         "encryuuid", "uuid", "lt", "paramid", "reqid", "redirecturl", "loginname",
+        // vivo 社区：会话 Cookie、CSRF 令牌与用户 openId
+        "sessionid", "cookieid", "openid", "bbs-csrf-token",
     )
 
     /** 这些键在接口里可能是纯数字，字符串正则盖不住。 */

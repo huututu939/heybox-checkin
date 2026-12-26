@@ -75,6 +75,8 @@ internal object RewardRows {
             Platform.SMZDM -> if (rows.isEmpty()) note() else detail() + tail()
             // 首行是「签到成功 +N MB · 连续签到 N 天」，明细重复；明细为空时留着首行
             Platform.QUARK -> if (rows.isEmpty()) note() else detail() + tail()
+            // 首行是「签到成功 · 积分 +N · 连签 N 天」，明细重复；明细为空时留着首行
+            Platform.VIVO -> if (rows.isEmpty()) note() else detail() + tail()
         }
     }
 
@@ -141,6 +143,10 @@ internal object RewardRows {
                 rewards["gold"]?.let { out += "金币余额 $it" }
                 rewards["silver"]?.let { out += "碎银余额 $it" }
                 rewards["cards"]?.let { out += "补签卡 $it" }
+            }
+            Platform.VIVO -> {
+                rewards["points"]?.let { out += "积分 +$it" }
+                rewards["days"]?.let { out += "连签 $it 天" }
             }
         }
         return out

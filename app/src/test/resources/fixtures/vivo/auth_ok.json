@@ -1,0 +1,20 @@
+{
+  "code": 0,
+  "msg": "成功",
+  "toast": null,
+  "data": {
+    "user": {
+      "openId": "0123456789abcdef",
+      "bbsName": "测试用户",
+      "uid": 100000001,
+      "sex": 0,
+      "signature": "",
+      "userType": 0,
+      "officialSign": ""
+    },
+    "manageView": 0,
+    "privateLetterRight": 1,
+    "joinedGroup": false
+  },
+  "serverTime": "1798271003788"
+}
