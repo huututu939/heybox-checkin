@@ -47,23 +47,41 @@ object Notifications {
     /** 月报单独一条通道：一个月一次，不该混进每日签到结果。 */
     private const val REPORT_CHANNEL_ID = "checkin_report"
 
-    private const val SERVICE_ID = 10
-    private const val RESULT_ID = 11
-    private const val UPDATE_ALERT_ID = 12
+    /**
+     * 通知编号分段。
+     *
+     * 通知编号共用一个命名空间：撞了就是同一条通知，后发的把先发的盖掉。
+     * 每账号一类的编号是「基址 + [com.heybox.checkin.data.AccountRef.lockCode]」，
+     * lockCode = 平台序号 * 10 + 槽位，会随平台数量变长，
+     * 所以固定编号要整段避开，不能只躲开眼下这几个账号。
+     * NotificationIdsTest 会把全部分段算一遍重号。
+     */
+    internal const val SERVICE_ID = 10
+    internal const val RESULT_ID = 11
+    /** 版本更新提醒固定一条：必须在账号段（11 ~ 136）之外。 */
+    internal const val UPDATE_ALERT_ID = 400
     /** 登录态提醒的编号段：不能和结果通知撞，否则会覆盖当天的签到结果。 */
-    private const val SESSION_ID = 13
+    internal const val SESSION_ID = 13
     /** 奖励对账提醒的编号段：每个账号独立，不能和结果/登录态通知撞。 */
-    private const val REWARD_ID = 15
+    internal const val REWARD_ID = 15
     /** 未执行提醒固定一条，用独立段避开结果/登录态通知的编号。 */
-    private const val MISSED_ID = 300
+    internal const val MISSED_ID = 300
     /** 月报固定一条，避开每日结果通知的编号段。 */
-    private const val REPORT_ID = 500
-    private const val LOGIN_REQUEST = 43
-    private const val UPDATE_REQUEST = 44
-    private const val REPAIR_REQUEST = 45
-    private const val STATUS_REQUEST = 60
-    private const val REWARD_REQUEST = 61
-    private const val REPORT_REQUEST = 62
+    internal const val REPORT_ID = 500
+    /**
+     * PendingIntent 的 requestCode 分段。
+     *
+     * requestCode 撞了，两个 Intent 会被系统当成同一个（组件、action 都一样），
+     * 后建的把前面的 extras 盖掉：「重新登录」会弹成更新页。
+     * 账号段是 43 ~ 166，固定的那几条要避开。
+     */
+    internal const val LOGIN_REQUEST = 43
+    /** 版本更新提醒固定一条：在账号段之外。 */
+    internal const val UPDATE_REQUEST = 700
+    internal const val REPAIR_REQUEST = 45
+    internal const val STATUS_REQUEST = 60
+    internal const val REWARD_REQUEST = 61
+    internal const val REPORT_REQUEST = 62
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)

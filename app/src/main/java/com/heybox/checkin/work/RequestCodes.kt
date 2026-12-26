@@ -32,6 +32,24 @@ internal object RequestCodes {
      */
     const val OPEN_APP = 7000
 
+    /** 桌面小组件上的「打开盒签」。 */
+    const val WIDGET_OPEN = 1
+
+    /** 磁贴上的「打开盒签」。 */
+    const val TILE_OPEN = 0
+
+    /** 每日签到闹钟：每账号一条。 */
+    const val SCHEDULE_RUN = 1000
+
+    /** 当天截止时间闹钟：每账号一条。 */
+    const val SCHEDULE_DEADLINE = 2000
+
+    /** 汇总推送的兜底闹钟：全局一条。 */
+    const val DIGEST = 3000
+
+    /** 当晚未执行审计的闹钟：全局一条。 */
+    const val NIGHT_AUDIT = 4000
+
     fun notificationRetry(ref: AccountRef): Int = NOTIFICATION_RETRY + ref.lockCode
 
     fun widgetRun(ref: AccountRef): Int = WIDGET_RUN + ref.lockCode

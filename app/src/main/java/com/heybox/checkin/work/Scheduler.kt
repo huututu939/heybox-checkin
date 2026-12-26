@@ -38,10 +38,7 @@ object Scheduler {
     /** 审计通知携带的执行归属日（yyyyMMdd），跨午夜时不能按触发时刻的「今天」算。 */
     const val EXTRA_NIGHT_AUDIT_DAY = "night_audit_day"
 
-    private const val REQUEST_CODE = 1000
-    private const val REQUEST_CODE_DEADLINE = 2000
-    private const val REQUEST_CODE_DIGEST = 3000
-    private const val REQUEST_CODE_NIGHT_AUDIT = 4000
+    // 闹钟的 requestCode 统一在 [RequestCodes] 里分段，避免各处随手写数字撞上。
 
     /** 审计比迟到容差再晚 10 分钟：避开 22:00 的汇总兜底与当晚补签的收尾。 */
     private const val NIGHT_AUDIT_BUFFER_MS = 10 * 60_000L
@@ -254,7 +251,7 @@ object Scheduler {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pending = PendingIntent.getBroadcast(
             context,
-            REQUEST_CODE_DIGEST,
+            RequestCodes.DIGEST,
             Intent(context, CheckInReceiver::class.java).setAction(ACTION_DIGEST),
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -314,7 +311,7 @@ object Scheduler {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pending = PendingIntent.getBroadcast(
             context,
-            REQUEST_CODE_NIGHT_AUDIT,
+            RequestCodes.NIGHT_AUDIT,
             Intent(context, CheckInReceiver::class.java).setAction(ACTION_NIGHT_AUDIT),
             PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -467,7 +464,7 @@ object Scheduler {
 
     private fun pendingIntent(context: Context, ref: AccountRef): PendingIntent = PendingIntent.getBroadcast(
         context,
-        REQUEST_CODE + ref.lockCode,
+        RequestCodes.SCHEDULE_RUN + ref.lockCode,
         Intent(context, CheckInReceiver::class.java)
             .setAction(ACTION_RUN)
             .putExtra(EXTRA_ACCOUNT, ref.id)
@@ -477,7 +474,7 @@ object Scheduler {
 
     private fun deadlinePendingIntent(context: Context, ref: AccountRef): PendingIntent = PendingIntent.getBroadcast(
         context,
-        REQUEST_CODE_DEADLINE + ref.lockCode,
+        RequestCodes.SCHEDULE_DEADLINE + ref.lockCode,
         Intent(context, CheckInReceiver::class.java)
             .setAction(ACTION_DEADLINE)
             .putExtra(EXTRA_ACCOUNT, ref.id)
@@ -488,7 +485,7 @@ object Scheduler {
     /** 汇总推送的兜底闹钟：全局只有一个，不带账号。 */
     private fun digestPendingIntent(context: Context): PendingIntent = PendingIntent.getBroadcast(
         context,
-        REQUEST_CODE_DIGEST,
+        RequestCodes.DIGEST,
         Intent(context, CheckInReceiver::class.java).setAction(ACTION_DIGEST),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
@@ -496,7 +493,7 @@ object Scheduler {
     /** 当晚未执行审计：全局一个，带执行归属日。 */
     private fun nightAuditPendingIntent(context: Context, day: Int): PendingIntent = PendingIntent.getBroadcast(
         context,
-        REQUEST_CODE_NIGHT_AUDIT,
+        RequestCodes.NIGHT_AUDIT,
         Intent(context, CheckInReceiver::class.java)
             .setAction(ACTION_NIGHT_AUDIT)
             .putExtra(EXTRA_NIGHT_AUDIT_DAY, day),

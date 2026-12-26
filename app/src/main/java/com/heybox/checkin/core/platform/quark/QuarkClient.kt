@@ -228,8 +228,10 @@ internal class QuarkClient(private val http: PlatformHttp) {
                 PlatformRunResult.failure("夸克的响应看不懂", FailureKind.SERVER),
             )
         val code = json.optInt("code", -1)
-        // 44210 是「今天已经签过了」，按成功处理
-        if (code == CODE_ALREADY_SIGNED) return SignResult.Ok(0L)
+        // 44210 是「今天已经签过了」，按成功处理。
+        // 这条是 HTTP 200 的分支，得跟 4xx 分支一样标 alreadySigned，
+        // 否则明明是「今天已经签过」也会报成「刚签到」。
+        if (code == CODE_ALREADY_SIGNED) return SignResult.Ok(0L, alreadySigned = true)
         if (code != 0) return SignResult.Failed(failureFor(code, json.optString("message")))
         val reward = json.optJSONObject("data")?.optLong("sign_daily_reward", 0L) ?: 0L
         return SignResult.Ok(reward)

@@ -133,6 +133,9 @@ class QuarkContractTest {
 
         assertTrue(result.success)
         assertFalse("重复签到没有新奖励", result.rewards.containsKey("bonus"))
+        // 「本来就已经签过」不该说成「刚签到的」
+        // （HTTP 200 这条分支和 4xx 那条分支都要标 alreadySigned）
+        assertTrue(result.summary.startsWith("夸克网盘 今日已签到"))
         fake.assertAllRequestsMatched()
     }
 

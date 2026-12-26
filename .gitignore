@@ -6,6 +6,7 @@ local.properties
 captures/
 .externalNativeBuild/
 .cxx/
+.kotlin/
 
 # IDE
 .idea/
@@ -30,6 +31,7 @@ tools/
 # 开发侧笔记：仓库对外只放代码与使用者需要的内容
 PLAN.md
 docs/r8-checklist.md
+HANDOFF.md
 
 # OS
 .DS_Store

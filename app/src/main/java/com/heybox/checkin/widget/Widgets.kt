@@ -98,7 +98,7 @@ object Widgets {
     private fun openIntent(context: Context): PendingIntent {
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        return PendingIntent.getActivity(context, 1, intent, flags())
+        return PendingIntent.getActivity(context, RequestCodes.WIDGET_OPEN, intent, flags())
     }
 
     /** 只有一个待执行账号时，组件上的按钮直接拉起它的签到。 */
