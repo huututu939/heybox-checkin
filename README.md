@@ -11,7 +11,7 @@
 
 不跑 Docker、不用无障碍点击、没有中转服务器，登录凭据只加密存在这台手机上。
 
-**iOS 版**：另有一份原生 SwiftUI 移植 [heybox-ios](https://github.com/dzt4y8b8mm-rgb/heybox-ios)，协议与签到流程同源；仓库只提供未签名 IPA，需自行签名或用侧载工具安装。
+**iOS 版**：另有社区维护的原生 SwiftUI 移植 [heybox-ios](https://github.com/dzt4y8b8mm-rgb/heybox-ios)，协议与签到流程同源；该仓库只提供未签名 IPA，需自行签名或用侧载工具安装。
 
 > **非官方工具**：与各平台官方无关联或授权，仅供个人学习自用。请勿用于代签、售卖等商业行为；账号风险与平台协议请自行评估。
 
@@ -140,18 +140,18 @@
 | 需要 | 版本 |
 | --- | --- |
 | JDK | 17 |
-| Android SDK | Platform 37.2 与对应 build-tools（缺平台包时 Gradle 会自动下载） |
-| Gradle | 9.9.2 —— 用仓库自带的 wrapper 即可，不用自己装 |
+| Android SDK | Platform 37.2 及对应 build-tools（缺平台包时 Gradle 会自动下载） |
+| Gradle | 9.9.2（使用仓库自带的 wrapper，无需额外安装） |
 
-应用本身 `minSdk 26`、`targetSdk 36`，包名 `com.heybox.checkin`。用 Android Studio 直接打开仓库根目录、同步完就能跑。
+应用 `minSdk 26`、`targetSdk 36`，包名 `com.heybox.checkin`。使用 Android Studio 打开仓库根目录，同步完成后即可运行。
 
-SDK 路径写在 `local.properties` 里（用正斜杠，反斜杠会被当成转义）：
+在 `local.properties` 中指定 SDK 路径（Windows 下用正斜杠，反斜杠需转义）：
 
 ```properties
-sdk.dir=F:/dev-tools/android-sdk
+sdk.dir=/path/to/Android/Sdk
 ```
 
-### 先跑通
+### 常用命令
 
 ```bash
 ./gradlew testDebugUnitTest   # 单元测试
@@ -159,13 +159,13 @@ sdk.dir=F:/dev-tools/android-sdk
 ./gradlew lintDebug           # 静态检查
 ```
 
-- 调试包产物在 `app/build/outputs/apk/debug/app-debug.apk`
-- Windows 用 `gradlew.bat`
-- 首次运行会下载 Gradle 9.9.2；网络受限时可以本机装 Gradle 9.9.2+ 后执行同名任务
+- 调试包产物：`app/build/outputs/apk/debug/app-debug.apk`
+- Windows 下使用 `gradlew.bat`
+- 首次运行会下载 Gradle 9.9.2；网络受限时可改用本机已安装的 Gradle 9.9.2+ 执行同名任务
 
-### 调试包能直接看界面
+### 预览界面
 
-debug 包带预览参数，不用登录、不写会话就能打开指定界面（release 包里这些参数是关的）：
+debug 包支持预览参数，无需登录、不改动本地数据即可直接打开指定界面（release 包中这些参数关闭）：
 
 ```bash
 adb shell am start -n com.heybox.checkin/.ui.MainActivity --ez preview_home true
@@ -174,7 +174,7 @@ adb shell am start -n com.heybox.checkin/.ui.MainActivity --es preview_tab setti
 adb shell am start -n com.heybox.checkin/.ui.MainActivity --es preview_platform bilibili
 ```
 
-常用参数：`preview_home`、`preview_accounts`、`preview_running`、`preview_motion`、`preview_tab`（Today / Record / Settings）、`preview_platform`（bilibili / tieba / smzdm …）、`preview_login`、`preview_expired`、`preview_welcome`、`preview_ready`、`preview_glass`、`preview_inbox`、`preview_report`、`preview_audit`、`preview_migration`、`preview_keepalive`。
+可用的预览参数：`preview_home`、`preview_accounts`、`preview_running`、`preview_motion`、`preview_tab`（Today / Record / Settings）、`preview_platform`（bilibili / tieba / smzdm …）、`preview_login`、`preview_expired`、`preview_welcome`、`preview_ready`、`preview_glass`、`preview_inbox`、`preview_report`、`preview_audit`、`preview_migration`、`preview_keepalive`。
 
 ### 界面测试
 
@@ -182,39 +182,39 @@ adb shell am start -n com.heybox.checkin/.ui.MainActivity --es preview_platform 
 ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
 ```
 
-**只接模拟器**：`connected*` 任务会把调试测试包装到所有连着的设备上，签名和真机上的 release 包不一致时会先卸载它，账号、凭据、设置一起清空。仓库里有一道硬闸，检测到真机就直接失败，所以要跑模拟器就设 `ANDROID_SERIAL=<模拟器序列>`。界面断言主要在 `app/src/androidTest/`。
+`connected*` 任务只允许在模拟器上运行：它会把调试测试包安装到所有已连接的设备上，若与设备上已有 release 包的签名不一致，会先卸载原包并清除账号、凭据与设置。构建在检测到真机时会直接失败，可通过 `ANDROID_SERIAL=<模拟器序列>` 指定目标设备。界面断言位于 `app/src/androidTest/`。
 
 ### 出正式包
 
-签名材料不在仓库里（`.gitignore` 已排除）。在仓库根目录放两个东西。
+签名材料不入库（已在 `.gitignore` 中排除）。在仓库根目录放置：
 
 `keystore.properties`：
 
 ```properties
 storeFile=keystore/heybox-release.jks
-storePassword=你的库密码
-keyAlias=你的别名
-keyPassword=你的密钥密码
+storePassword=keystore 密码
+keyAlias=别名
+keyPassword=密钥密码
 ```
 
 `keystore/heybox-release.jks`：签名文件。
 
-然后：
+然后执行：
 
 ```bash
 ./gradlew assembleRelease
 ```
 
-- 产物在 `app/build/outputs/apk/release/app-release.apk`
-- 没有 `keystore.properties` 也能编译，但产出的是未签名包，装不上
-- release 开着 R8 压缩与资源裁剪；新增反射或 JS 桥时要补 keep 规则，并在真机回归登录与小组件
-- **keystore 丢了就无法给已安装的用户覆盖升级，务必备份**
+- 产物：`app/build/outputs/apk/release/app-release.apk`
+- 没有 `keystore.properties` 也能构建，但产出的是未签名包，无法安装
+- release 开启 R8 压缩与资源裁剪；新增反射或 JS 桥时需要补充 keep 规则，并在真机上验证登录与小组件
+- **keystore 丢失后将无法向已安装的用户覆盖升级，务必备份**
 
-### 改版本号
+### 版本号
 
-`app/build.gradle.kts` 里的 `versionCode` 与 `versionName`。`versionCode` 必须递增，否则已装的用户收不到更新。
+`app/build.gradle.kts` 中的 `versionCode` 与 `versionName`。`versionCode` 必须递增，否则已安装的用户无法收到更新。
 
-### 代码在哪
+### 目录结构
 
 | 目录 | 内容 |
 | --- | --- |
@@ -224,7 +224,7 @@ keyPassword=你的密钥密码
 | `app/src/main/java/com/heybox/checkin/work/` | 定时签到、通知与调度 |
 | `app/src/main/java/com/heybox/checkin/device/` | 设备指纹与官方 App 身份 |
 | `app/src/main/java/com/heybox/checkin/widget/` | 桌面小组件 |
-| `app/src/test/` | 单元测试（多是纯函数） |
+| `app/src/test/` | 单元测试（多为纯函数） |
 | `app/src/androidTest/` | 界面冒烟测试 |
 
 ## 许可
