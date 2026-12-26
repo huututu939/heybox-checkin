@@ -65,7 +65,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -138,7 +137,7 @@ internal fun DashboardTab(
     nextText: String,
     pendingCount: Int,
     inboxUnread: Int,
-    onOpenAccount: (AccountRef, Rect?) -> Unit,
+    onOpenAccount: (AccountRef) -> Unit,
     onAddPlatform: () -> Unit,
     onRunAll: () -> Unit,
     onRunAllForce: () -> Unit,
@@ -214,9 +213,9 @@ internal fun DashboardTab(
     }
     val haptic = LocalHapticFeedback.current
     val gapPx = with(LocalDensity.current) { 10.dp.toPx() }
-    val openAccountWithOrigin: (AccountRef, Rect?) -> Unit = { ref, bounds ->
+    val openAccount: (AccountRef) -> Unit = { ref ->
         swipedRef = null
-        onOpenAccount(ref, bounds)
+        onOpenAccount(ref)
     }
     val swipeOpenChange: (AccountRef, Boolean) -> Unit = { ref, open ->
         if (open) {
@@ -330,7 +329,7 @@ internal fun DashboardTab(
                     gapPx = gapPx,
                     haptic = haptic,
                     onDrag = { drag = it },
-                    onOpenAccount = openAccountWithOrigin,
+                    onOpenAccount = openAccount,
                                 onRunAccount = onRunAccount,
                                 onPause = onPause,
                                 swipeOpen = swipedRef == entry.ref,
@@ -378,7 +377,7 @@ internal fun DashboardTab(
                         gapPx = gapPx,
                         haptic = haptic,
                         onDrag = { drag = it },
-                        onOpenAccount = openAccountWithOrigin,
+                        onOpenAccount = openAccount,
                                 onRunAccount = onRunAccount,
                                 onPause = onPause,
                                 swipeOpen = swipedRef == entry.ref,
@@ -423,7 +422,7 @@ internal fun DashboardTab(
                         gapPx = gapPx,
                         haptic = haptic,
                         onDrag = { drag = it },
-                        onOpenAccount = openAccountWithOrigin,
+                        onOpenAccount = openAccount,
                                 onRunAccount = onRunAccount,
                                 onPause = onPause,
                                 swipeOpen = swipedRef == entry.ref,
@@ -470,7 +469,7 @@ internal fun DashboardTab(
                                 gapPx = gapPx,
                                 haptic = haptic,
                                 onDrag = { drag = it },
-                                onOpenAccount = openAccountWithOrigin,
+                                onOpenAccount = openAccount,
                                 onRunAccount = onRunAccount,
                                 onPause = onPause,
                                 swipeOpen = swipedRef == entry.ref,
@@ -519,7 +518,7 @@ internal fun DashboardTab(
                                 gapPx = gapPx,
                                 haptic = haptic,
                                 onDrag = { drag = it },
-                                onOpenAccount = openAccountWithOrigin,
+                                onOpenAccount = openAccount,
                                 onRunAccount = onRunAccount,
                                 onPause = onPause,
                                 swipeOpen = swipedRef == entry.ref,
@@ -667,7 +666,7 @@ private fun AccountItem(
     /** 调用方给的修饰符：animateItem 只能在列表的作用域里拿到。 */
     modifier: Modifier = Modifier,
     onDrag: (DragState?) -> Unit,
-    onOpenAccount: (AccountRef, Rect?) -> Unit,
+    onOpenAccount: (AccountRef) -> Unit,
     onRunAccount: (AccountRef) -> Unit,
     onPause: (AccountRef) -> Unit,
     onRelogin: (AccountRef) -> Unit,
@@ -779,7 +778,7 @@ private fun AccountItem(
             onOpenChange = onSwipeOpen,
             reorderActive = drag != null,
             onSwipingChange = { swiping.value = it },
-            onClick = { bounds -> onOpenAccount(entry.ref, bounds) },
+            onClick = { onOpenAccount(entry.ref) },
             onRelogin = { onRelogin(entry.ref) },
             onResume = { onResume(entry.ref) },
             onAction = { action ->
@@ -844,7 +843,7 @@ private fun SwipeableAccountCard(
     onOpenChange: (Boolean) -> Unit,
     reorderActive: Boolean,
     onSwipingChange: (Boolean) -> Unit,
-    onClick: (Rect?) -> Unit,
+    onClick: () -> Unit,
     onRelogin: () -> Unit,
     onResume: () -> Unit,
     onAction: (SwipeAction) -> Unit,
@@ -859,7 +858,6 @@ private fun SwipeableAccountCard(
     var openState by remember { mutableStateOf(open) }
     var dragging by remember { mutableStateOf(false) }
     val reorderNow by rememberUpdatedState(reorderActive)
-    var cardBounds by remember { mutableStateOf<Rect?>(null) }
     val actions = remember(state.kind) { swipeActionsFor(state.kind) }
     val revealFraction = (-offset.floatValue / revealPx).coerceIn(0f, 1f)
 
@@ -944,7 +942,6 @@ private fun SwipeableAccountCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(end = with(density) { (revealFraction * revealPx).toDp() })
-                .onGloballyPositioned { coords -> cardBounds = coords.boundsInRoot() }
                 .pointerInput(entry.ref.id, scale, revealPx) {
                     val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
@@ -1003,7 +1000,7 @@ private fun SwipeableAccountCard(
                         onOpenChange(false)
                         settleTo(0f)
                     } else {
-                        onClick(cardBounds)
+                        onClick()
                     }
                 },
                 onRelogin = onRelogin,

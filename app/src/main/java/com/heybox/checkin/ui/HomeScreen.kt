@@ -235,8 +235,6 @@ internal fun HomeScreen(
 ) {
     var tab by remember { mutableStateOf(previewTab ?: HomeTab.Today) }
     var detailRef by remember { mutableStateOf<AccountRef?>(null) }
-    /** 从今天页账号卡点进来时记下卡片在窗口里的矩形，详情页从那里原地展开。 */
-    var detailOrigin by remember { mutableStateOf<Rect?>(null) }
     var showInbox by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showFaq by remember { mutableStateOf(false) }
@@ -613,7 +611,6 @@ internal fun HomeScreen(
         showPicker = false
         showAccounts = false
         detailRef = null
-        detailOrigin = null
         if (ref.platform == Platform.HEYBOX) {
             onReloginAccount(ref)
         } else {
@@ -633,7 +630,6 @@ internal fun HomeScreen(
             showFaq = false
             showData = false
             showStatus = false
-            detailOrigin = null
             detailRef = ref
         }
     }
@@ -650,7 +646,6 @@ internal fun HomeScreen(
         showTransfer = false
         showAbout = false
         detailRef = null
-        detailOrigin = null
         showStatus = true
     }
 
@@ -667,7 +662,6 @@ internal fun HomeScreen(
         showAbout = false
         showStatus = false
         detailRef = null
-        detailOrigin = null
         showAudit = true
     }
 
@@ -684,7 +678,6 @@ internal fun HomeScreen(
         showAbout = false
         showStatus = false
         detailRef = null
-        detailOrigin = null
         showReport = true
     }
 
@@ -702,7 +695,6 @@ internal fun HomeScreen(
         showAudit = false
         showReport = false
         detailRef = null
-        detailOrigin = null
         when (action) {
             // 运行状态
             "status" -> showStatus = true
@@ -889,7 +881,6 @@ internal fun HomeScreen(
             }
             is HomePage.Detail -> {
                 detailRef = null
-                detailOrigin = null
             }
             HomePage.Accounts -> showAccounts = false
             HomePage.About -> showAbout = false
@@ -1002,8 +993,7 @@ internal fun HomeScreen(
                 running = previewDetailRunning || (running && runningRef == detail.ref),
                 busy = running,
                 stage = if (previewDetailRunning) "正在观看视频…" else stage,
-                onBack = { detailRef = null
-        detailOrigin = null },
+                onBack = { detailRef = null },
                 onRun = {
                     runCatching { CheckInService.start(context, detail.ref, force = true) }
                         .onSuccess { error = null }
@@ -1029,7 +1019,6 @@ internal fun HomeScreen(
                 onDelete = {
                     onLogoutAccount(detail.ref)
                     detailRef = null
-        detailOrigin = null
                 },
                 onToggleShare = { id ->
                     val shareStore = SessionStore(context, detail.slot)
@@ -1138,7 +1127,6 @@ internal fun HomeScreen(
                 onBack = { showStatus = false },
                 onOpenAccount = { ref ->
                     showStatus = false
-                    detailOrigin = null
                     detailRef = ref
                 },
             )
@@ -1160,7 +1148,6 @@ internal fun HomeScreen(
                     onBack = { showAudit = false },
                     onOpenAccount = { ref ->
                         showAudit = false
-                        detailOrigin = null
                         detailRef = ref
                     },
                 )
@@ -1200,8 +1187,7 @@ internal fun HomeScreen(
                             nextText = nextText,
                             pendingCount = pendingCount,
                             inboxUnread = inboxUnread,
-                            onOpenAccount = { ref, bounds ->
-                                detailOrigin = bounds
+                            onOpenAccount = { ref ->
                                 detailRef = ref
                             },
                             onAddPlatform = { reloginRef = null; showPicker = true },
@@ -1259,7 +1245,6 @@ internal fun HomeScreen(
                             refreshTick = dataTick,
                             previewHistory = previewHistory,
                             onOpenAccount = {
-                                detailOrigin = null
                                 detailRef = it
                             },
                             onOpenReport = { showReport = true },
@@ -1374,7 +1359,6 @@ internal fun HomeScreen(
         // 栈顶在前，主页永远在最后：下层页面留在组合里，返回时状态还在
         stack = pageStack + HomePage.Main,
         onDismiss = { p -> dismissPage(p) },
-        expandOrigin = detailOrigin,
         modifier = Modifier.fillMaxSize(),
     ) { p -> renderPage(p) }
     if (askHideRecent) {
@@ -1448,8 +1432,6 @@ private fun HomePageHost(
     /** 页面栈，栈顶在前，最底下永远是主页。 */
     stack: List<HomePage>,
     onDismiss: (HomePage) -> Unit,
-    /** 从今天页账号卡展开详情时的起点矩形（窗口坐标）；其它入口为 null。 */
-    expandOrigin: Rect? = null,
     modifier: Modifier = Modifier,
     content: @Composable (HomePage) -> Unit,
 ) {
@@ -1465,67 +1447,20 @@ private fun HomePageHost(
     val progress = remember { Animatable(1f) }
     var dragActive by remember { mutableStateOf(false) }
     val dragProgress = remember { mutableFloatStateOf(0f) }
-    // 卡片原地展开的状态
-    var hostRoot by remember { mutableStateOf(Offset.Zero) }
-    var hostSize by remember { mutableStateOf(IntSize.Zero) }
-    val expandProgress = remember { Animatable(0f) }
-    var expandFrom by remember { mutableStateOf<Rect?>(null) }
-    var expandPage by remember { mutableStateOf<HomePage?>(null) }
     val currentStack by rememberUpdatedState(stack)
     val currentDismiss by rememberUpdatedState(onDismiss)
     val dialogOpen = LocalDialogOverlay.current?.hasDialogs == true
 
-    // 程序化跳转：旧页滑出 / 新页滑入；从今天页卡片进详情时改为原地展开
+    // 程序化跳转：旧页滑出 / 新页滑入
     LaunchedEffect(top) {
         if (top == to) return@LaunchedEffect
         dragActive = false
         dragProgress.floatValue = 0f
         val old = to
-        // 详情页上面又盖了新页（比如详情里点重登）：展开状态作废，走普通滑动
-        if (expandPage != null && old == expandPage && top != old && currentStack.any { it == old }) {
-            expandPage = null
-            expandFrom = null
-            expandProgress.snapTo(0f)
-        }
         if (scale <= 0f) {
             from = null
             to = top
             progress.snapTo(1f)
-            expandPage = null
-            expandFrom = null
-            expandProgress.snapTo(0f)
-            return@LaunchedEffect
-        }
-        val origin = expandOrigin
-        if (top is HomePage.Detail && origin != null && expandPage == null &&
-            old == HomePage.Main && hostSize != IntSize.Zero
-        ) {
-            val local = Rect(
-                left = (origin.left - hostRoot.x).coerceIn(0f, hostSize.width.toFloat()),
-                top = (origin.top - hostRoot.y).coerceIn(0f, hostSize.height.toFloat()),
-                right = (origin.right - hostRoot.x).coerceIn(0f, hostSize.width.toFloat()),
-                bottom = (origin.bottom - hostRoot.y).coerceIn(0f, hostSize.height.toFloat()),
-            )
-            from = old
-            to = top
-            direction = 1
-            expandPage = top
-            expandFrom = local
-            expandProgress.snapTo(0f)
-            expandProgress.animateTo(1f, Motion.springSpec(0.50f, 0.76f, scale))
-            from = null
-            return@LaunchedEffect
-        }
-        if (old is HomePage.Detail && expandFrom != null && expandPage == old && top != old) {
-            // 返回：详情页收回卡片矩形
-            from = old
-            to = top
-            direction = -1
-            expandProgress.animateTo(0f, Motion.springSpec(0.50f, 0.76f, scale))
-            expandPage = null
-            expandFrom = null
-            from = null
-            expandProgress.snapTo(0f)
             return@LaunchedEffect
         }
         from = old
@@ -1544,16 +1479,12 @@ private fun HomePageHost(
     Box(
         modifier
             .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                hostRoot = coords.positionInRoot()
-                hostSize = coords.size
-            }
             .clipToBounds()
             .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (scale <= 0f || to == HomePage.Main || from != null || dialogOpen || expandFrom != null) {
+                    if (scale <= 0f || to == HomePage.Main || from != null || dialogOpen) {
                         return@awaitEachGesture
                     }
                     if (down.position.x > edgeZonePx) return@awaitEachGesture
@@ -1653,14 +1584,9 @@ private fun HomePageHost(
             dragProgress = dragProgress,
             progress = progress,
         )
-        val expandAnim = if (expandPage != null && expandFrom != null) {
-            ExpandAnim(expandPage!!, expandFrom!!, expandProgress)
-        } else {
-            null
-        }
         layers.forEach { layer ->
             key(layer.page.identity()) {
-                PageLayer(layer.page, layer.role, anim, expandAnim, content)
+                PageLayer(layer.page, layer.role, anim, content)
             }
         }
     }
@@ -1698,38 +1624,6 @@ private class LayerAnim(
     fun current(): Float = if (dragActive) dragProgress.floatValue else progress.value
 }
 
-/** 卡片展开的现场：从账号卡矩形长到整页，四边按远近错开。 */
-private class ExpandAnim(
-    val page: HomePage,
-    val from: Rect,
-    val progress: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
-) {
-    fun rectAt(size: Size): Rect {
-        val p = progress.value
-        val tl = edge(p, from.left, 0f)
-        val tt = edge(p, from.top, 0f)
-        val tr = edge(p, from.right, size.width)
-        val tb = edge(p, from.bottom, size.height)
-        return Rect(
-            left = from.left + (0f - from.left) * tl,
-            top = from.top + (0f - from.top) * tt,
-            right = from.right + (size.width - from.right) * tr,
-            bottom = from.bottom + (size.height - from.bottom) * tb,
-        )
-    }
-
-    private fun edge(p: Float, start: Float, end: Float): Float {
-        // 离目标远的边先走，锚定边晚一点才落定
-        val far = abs(end - start) > 60f
-        val lag = if (far) 0f else 0.12f
-        return ((p - lag) / (1f - lag)).coerceIn(0f, 1f)
-    }
-}
-
-private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
-    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
 
 /** 页面的稳定身份：转场时做 key，保证同一页的组合不会被拆掉重建。 */
 private fun HomePage.identity(): String = when (this) {
@@ -1761,51 +1655,19 @@ private fun PageLayer(
     page: HomePage,
     role: LayerRole,
     anim: LayerAnim,
-    expand: ExpandAnim?,
     content: @Composable (HomePage) -> Unit,
 ) {
     val bg = Ink.canvas
-    val exp = expand
-    val isExpandPage = exp != null && page == exp.page
     // 这一页的内容**永远**从下面那个 Box 里画出去。
     // Compose 按调用点分组：同一个页面的内容换个调用点画，这一层的组合就被拆掉重建，
     // remember 全丢——今天页的进场进度、滚动位置、列表状态全归零，
     // 从详情页返回时整页动画会重播一遍（2026-12-24 修过一次，别再破）。
-    // 所以转场只改修饰符里的数值，不改内容挂在哪里。
     Box(
         Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val e = exp
-                if (e != null) {
-                    if (isExpandPage) {
-                        // 整页从卡片位置放大淡入。
-                        // 以前是「裁一个窗口，页头从卡片位置长出来」：卡片又扁、页又高，
-                        // 裁出来永远是页头的一条碎片，真机 120Hz 下就是闪一下乱糟糟的东西。
-                        // 改成整页等比放大，起点钉在卡片的左上角——标题正好从卡片那儿冒出来。
-                        val p = e.progress.value
-                        val s = ExpandZoomStart + (1f - ExpandZoomStart) * p
-                        transformOrigin = TransformOrigin(
-                            (e.from.left / size.width).coerceIn(0f, 1f),
-                            (e.from.top / size.height).coerceIn(0f, 1f),
-                        )
-                        scaleX = s
-                        scaleY = s
-                        // 很快就不透明：半透明的两页叠着，看着像开了个浮窗
-                        alpha = smoothStep(0f, 0.18f, p)
-                    } else {
-                        // 底下那页快速退场。共享元素就是这么走的：
-                        // 旧页先淡掉，新页从卡片那儿长出来，中间不夹着两屏。
-                        // 以前旧页一直半透明地留着，上面是今天页的标题和汇总卡，
-                        // 下面浮着详情页——真机 120Hz 下就是两屏叠着。
-                        val p = e.progress.value.coerceIn(0f, 1f)
-                        scaleX = 1f + 0.02f * p
-                        scaleY = 1f + 0.02f * p
-                        alpha = (1f - 2.2f * p).coerceIn(0f, 1f)
-                        transformOrigin = TransformOrigin.Center
-                    }
-                } else if (role == LayerRole.Top && anim.active) {
-                    // 最上面那页整层滑动（含底色），推进时它从右边盖进来
+                // 最上面那页整层滑动（含底色），推进时它从右边盖进来
+                if (role == LayerRole.Top && anim.active) {
                     val p = anim.current()
                     translationX = if (anim.direction > 0) {
                         size.width * (1f - p)
@@ -1821,7 +1683,7 @@ private fun PageLayer(
                 .fillMaxSize()
                 .graphicsLayer {
                     // 下面那页只退 30%（视差），底色不跟着动
-                    if (exp == null && role == LayerRole.Static && anim.active) {
+                    if (role == LayerRole.Static && anim.active) {
                         val p = anim.current()
                         translationX = if (anim.direction > 0) {
                             -0.3f * size.width * p.coerceIn(0f, 1.1f)
@@ -1834,7 +1696,7 @@ private fun PageLayer(
             content(page)
         }
         // 遮罩：盖住下面那页，不跟着它动
-        if (exp == null && role == LayerRole.Static && anim.active) {
+        if (role == LayerRole.Static && anim.active) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -1850,8 +1712,6 @@ private fun PageLayer(
     }
 }
 
-/** 展开时详情页的初始大小：卡片那么小，整页先缩到这么一点再放大。 */
-private const val ExpandZoomStart = 0.22f
 
 /**
  * 页签内容层。
