@@ -135,16 +135,97 @@
 
 ## 自己编译
 
-需要 JDK 17、Android SDK 37：
+### 环境
 
-```bash
-./gradlew testDebugUnitTest
-./gradlew assembleDebug
+| 需要 | 版本 |
+| --- | --- |
+| JDK | 17 |
+| Android SDK | Platform 37.2 与对应 build-tools（缺平台包时 Gradle 会自动下载） |
+| Gradle | 9.9.2 —— 用仓库自带的 wrapper 即可，不用自己装 |
+
+应用本身 `minSdk 26`、`targetSdk 36`，包名 `com.heybox.checkin`。用 Android Studio 直接打开仓库根目录、同步完就能跑。
+
+SDK 路径写在 `local.properties` 里（用正斜杠，反斜杠会被当成转义）：
+
+```properties
+sdk.dir=F:/dev-tools/android-sdk
 ```
 
-Windows 用 `gradlew.bat`，或在 `local.properties` 里写 `sdk.dir=...`。首次运行会下载 Gradle 9.9.2，网络受限时可直接用本机 Gradle 9.9.2+ 执行同名任务。
+### 先跑通
 
-要出正式包，在仓库根目录放 `keystore.properties` 与 `keystore/`，再执行 `./gradlew assembleRelease`。**keystore 丢了就无法给已安装的用户覆盖升级，务必备份。**
+```bash
+./gradlew testDebugUnitTest   # 单元测试
+./gradlew assembleDebug       # 调试包
+./gradlew lintDebug           # 静态检查
+```
+
+- 调试包产物在 `app/build/outputs/apk/debug/app-debug.apk`
+- Windows 用 `gradlew.bat`
+- 首次运行会下载 Gradle 9.9.2；网络受限时可以本机装 Gradle 9.9.2+ 后执行同名任务
+
+### 调试包能直接看界面
+
+debug 包带预览参数，不用登录、不写会话就能打开指定界面（release 包里这些参数是关的）：
+
+```bash
+adb shell am start -n com.heybox.checkin/.ui.MainActivity --ez preview_home true
+adb shell am start -n com.heybox.checkin/.ui.MainActivity --ez preview_running true
+adb shell am start -n com.heybox.checkin/.ui.MainActivity --es preview_tab settings
+adb shell am start -n com.heybox.checkin/.ui.MainActivity --es preview_platform bilibili
+```
+
+常用参数：`preview_home`、`preview_accounts`、`preview_running`、`preview_motion`、`preview_tab`（Today / Record / Settings）、`preview_platform`（bilibili / tieba / smzdm …）、`preview_login`、`preview_expired`、`preview_welcome`、`preview_ready`、`preview_glass`、`preview_inbox`、`preview_report`、`preview_audit`、`preview_migration`、`preview_keepalive`。
+
+### 界面测试
+
+```bash
+ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest
+```
+
+**只接模拟器**：`connected*` 任务会把调试测试包装到所有连着的设备上，签名和真机上的 release 包不一致时会先卸载它，账号、凭据、设置一起清空。仓库里有一道硬闸，检测到真机就直接失败，所以要跑模拟器就设 `ANDROID_SERIAL=<模拟器序列>`。界面断言主要在 `app/src/androidTest/`。
+
+### 出正式包
+
+签名材料不在仓库里（`.gitignore` 已排除）。在仓库根目录放两个东西。
+
+`keystore.properties`：
+
+```properties
+storeFile=keystore/heybox-release.jks
+storePassword=你的库密码
+keyAlias=你的别名
+keyPassword=你的密钥密码
+```
+
+`keystore/heybox-release.jks`：签名文件。
+
+然后：
+
+```bash
+./gradlew assembleRelease
+```
+
+- 产物在 `app/build/outputs/apk/release/app-release.apk`
+- 没有 `keystore.properties` 也能编译，但产出的是未签名包，装不上
+- release 开着 R8 压缩与资源裁剪；新增反射或 JS 桥时要补 keep 规则，并在真机回归登录与小组件
+- **keystore 丢了就无法给已安装的用户覆盖升级，务必备份**
+
+### 改版本号
+
+`app/build.gradle.kts` 里的 `versionCode` 与 `versionName`。`versionCode` 必须递增，否则已装的用户收不到更新。
+
+### 代码在哪
+
+| 目录 | 内容 |
+| --- | --- |
+| `app/src/main/java/com/heybox/checkin/ui/` | 界面（Compose） |
+| `app/src/main/java/com/heybox/checkin/core/platform/` | 各平台的协议实现，一平台一目录 |
+| `app/src/main/java/com/heybox/checkin/data/` | 账号、平台、备份、公告、存储 |
+| `app/src/main/java/com/heybox/checkin/work/` | 定时签到、通知与调度 |
+| `app/src/main/java/com/heybox/checkin/device/` | 设备指纹与官方 App 身份 |
+| `app/src/main/java/com/heybox/checkin/widget/` | 桌面小组件 |
+| `app/src/test/` | 单元测试（多是纯函数） |
+| `app/src/androidTest/` | 界面冒烟测试 |
 
 ## 许可
 
