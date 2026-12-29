@@ -69,6 +69,7 @@ import com.heybox.checkin.core.platform.mihoyo.mihoyoGameNames
 import com.heybox.checkin.data.BackupRestore
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.AchievementCenter
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.ApkInstaller
 import com.heybox.checkin.data.AppLog
@@ -162,6 +163,8 @@ private sealed interface HomePage {
     data object RewardAudit : HomePage
     data object MonthlyReport : HomePage
     data object Gains : HomePage
+    data object Achievements : HomePage
+    data class AnnualReport(val year: Int) : HomePage
     data object Transfer : HomePage
     data object Picker : HomePage
     data class Login(val platform: Platform) : HomePage
@@ -172,8 +175,8 @@ private fun HomePage.order(): Int = when (this) {
     HomePage.Main -> 0
     HomePage.Inbox, is HomePage.Detail, HomePage.Accounts,
     HomePage.About, HomePage.Faq, HomePage.Data, HomePage.Status, HomePage.KeepAlive,
-    HomePage.RewardAudit, HomePage.MonthlyReport, HomePage.Gains -> 1
-    HomePage.Picker, HomePage.Transfer -> 2
+    HomePage.RewardAudit, HomePage.MonthlyReport, HomePage.Gains, HomePage.Achievements -> 1
+    HomePage.Picker, HomePage.Transfer, is HomePage.AnnualReport -> 2
     is HomePage.Login -> 3
 }
 
@@ -214,6 +217,10 @@ internal fun HomeScreen(
     previewAudit: Boolean = false,
     /** 走查用：直接打开月报页。 */
     previewReport: Boolean = false,
+    /** 走查用：直接打开成就页。 */
+    previewAchievements: Boolean = false,
+    /** 走查用：直接打开今年年度报告。 */
+    previewAnnual: Boolean = false,
     /** 走查用：直接打开换机迁移页；可指定 home/send/passphrase/scan/preview/result。 */
     previewMigration: String? = null,
     /** 从通知进来时打开奖励对账页一次。 */
@@ -249,6 +256,10 @@ internal fun HomeScreen(
     var showAudit by remember { mutableStateOf(previewAudit) }
     var showReport by remember { mutableStateOf(previewReport) }
     var showGains by remember { mutableStateOf(false) }
+    var showAchievements by remember { mutableStateOf(previewAchievements) }
+    var annualYear by remember {
+        mutableStateOf<Int?>(if (previewAnnual) java.time.LocalDate.now().year else null)
+    }
     var showTransfer by remember { mutableStateOf(previewMigration != null) }
     var showAccounts by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
@@ -530,6 +541,19 @@ internal fun HomeScreen(
             dataTick++
             // 执行可能把账号标成「登录已过期」：重读账号列表，卡片/详情才会出现「重登」
             onAccountsChanged()
+            val newly = withContext(Dispatchers.IO) { AchievementCenter.check(context) }
+            if (newly.isNotEmpty()) {
+                ToastCenter.show(context, "点亮 ${newly.size} 枚勋章", ToastKind.Achievement, holdMs = 2600)
+            }
+        }
+    }
+    // 回到前台时补一次成就检查：后台跑完但 App 当时没打开的，在这里补提示。
+    LaunchedEffect(resumeTick) {
+        if (previewHistory == null) {
+            val newly = withContext(Dispatchers.IO) { AchievementCenter.check(context) }
+            if (newly.isNotEmpty()) {
+                ToastCenter.show(context, "点亮 ${newly.size} 枚勋章", ToastKind.Achievement, holdMs = 2600)
+            }
         }
     }
     val todayScroll = rememberScrollState()
@@ -804,7 +828,7 @@ internal fun HomeScreen(
     // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
     val secondaryVisible = inboxOpen || showPicker || loginPlatform != null ||
         detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus || showKeepAlive ||
-        showAudit || showReport || showTransfer || showGains
+        showAudit || showReport || showTransfer || showGains || showAchievements || annualYear != null
 
     // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
     BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
@@ -891,6 +915,8 @@ internal fun HomeScreen(
         if (showAudit) add(HomePage.RewardAudit)
         if (showReport) add(HomePage.MonthlyReport)
         if (showGains) add(HomePage.Gains)
+        if (showAchievements) add(HomePage.Achievements)
+        if (annualYear != null) add(HomePage.AnnualReport(annualYear!!))
     }
     // 跟各页自己的 onBack 做同一件事：把这一页的开关关掉
     val dismissPage: (HomePage) -> Unit = { p ->
@@ -914,6 +940,11 @@ internal fun HomeScreen(
             HomePage.RewardAudit -> showAudit = false
             HomePage.MonthlyReport -> showReport = false
             HomePage.Gains -> showGains = false
+            HomePage.Achievements -> {
+                showAchievements = false
+                dataTick++
+            }
+            is HomePage.AnnualReport -> annualYear = null
             HomePage.Main -> Unit
         }
     }
@@ -1201,6 +1232,29 @@ internal fun HomeScreen(
                     onBack = { showGains = false },
                 )
             }
+            HomePage.Achievements -> {
+                AchievementScreen(
+                    accounts = accounts,
+                    dayStamp = dayTick,
+                    refreshTick = dataTick,
+                    previewHistory = previewHistory,
+                    onBack = {
+                        showAchievements = false
+                        dataTick++
+                    },
+                    onOpenAnnualReport = { year -> annualYear = year },
+                )
+            }
+            is HomePage.AnnualReport -> {
+                AnnualReportScreen(
+                    accounts = accounts,
+                    dayStamp = dayTick,
+                    refreshTick = dataTick,
+                    year = p.year,
+                    previewHistory = previewHistory,
+                    onBack = { annualYear = null },
+                )
+            }
             HomePage.Main -> {
         Box(modifier = Modifier.fillMaxSize()) {
             PageContentLayer(pageBackdrop) {
@@ -1287,6 +1341,7 @@ internal fun HomeScreen(
                             },
                             onOpenReport = { showReport = true },
                             onOpenAudit = { showAudit = true },
+                            onOpenAchievements = { showAchievements = true },
                         )
 
                         HomeTab.Settings -> SettingsTab(

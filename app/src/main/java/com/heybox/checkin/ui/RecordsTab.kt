@@ -51,8 +51,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
+import com.heybox.checkin.data.ACHIEVEMENTS
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.AchievementStore
+import com.heybox.checkin.data.AchievementStored
 import com.heybox.checkin.data.MonthDay
 import com.heybox.checkin.data.MonthlyReport
 import com.heybox.checkin.data.Platform
@@ -106,6 +109,7 @@ internal fun RecordsTab(
     onOpenReport: () -> Unit = {},
     /** 「奖励未到账」那一行点进去直接开对账页。 */
     onOpenAudit: () -> Unit = {},
+    onOpenAchievements: () -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember { mutableStateOf<com.heybox.checkin.data.AccountRef?>(null) }
@@ -135,6 +139,10 @@ internal fun RecordsTab(
                 accounts.associate { entry -> entry.ref to AccountRegistry.history(context, entry.ref) }
             }
         }
+    }
+    val achievementStore = remember { AchievementStore(context) }
+    val achievementStored by produceState<AchievementStored?>(null, refreshTick) {
+        value = withContext(Dispatchers.IO) { achievementStore.stored() }
     }
     val selectedEntry = selected?.let { ref -> accounts.firstOrNull { it.ref == ref } }
 
@@ -199,6 +207,20 @@ internal fun RecordsTab(
                 onOpenReport = onOpenReport,
             )
             Spacer(Modifier.height(6.dp))
+        }
+
+        item(key = "achievements") {
+            val data = achievementStored
+            val latest = data?.unlockedAt?.maxByOrNull { it.value }?.key
+                ?.let { id -> ACHIEVEMENTS.firstOrNull { it.id == id } }
+            AchievementEntryCard(
+                unlocked = data?.unlockedAt?.size ?: 0,
+                total = ACHIEVEMENTS.size,
+                latest = latest,
+                hasNew = data?.unlockedAt?.keys?.any { it !in data.seen } == true,
+                onClick = onOpenAchievements,
+            )
+            Spacer(Modifier.height(14.dp))
         }
 
         item(key = "chips") {

@@ -1039,6 +1039,16 @@ private fun App(
         val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
         previewsAllowed && activity?.intent?.getBooleanExtra("preview_report", false) == true
     }
+    val previewAchievements = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_achievements", false) == true
+    }
+    val previewAnnual = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_annual", false) == true
+    }
     // 设计走查用：直接打开换机迁移页；preview_migration 可指定 home/send/passphrase/scan/preview/result
     val previewMigration = remember {
         val activity = context as? ComponentActivity
@@ -1063,7 +1073,7 @@ private fun App(
     LaunchedEffect(previewToast) {
         if (previewToast) {
             delay(650L)
-            ToastCenter.show(context, "诊断信息已复制", ToastKind.Ok)
+            ToastCenter.show(context, "成就解锁 · 百日成钢", ToastKind.Achievement, holdMs = 120_000)
         }
     }
 
@@ -1239,6 +1249,8 @@ private fun App(
                     previewKeepAliveRom = previewKeepAliveRom,
                     previewAudit = previewAudit,
                     previewReport = previewReport,
+                    previewAchievements = previewAchievements,
+                    previewAnnual = previewAnnual,
                     previewMigration = previewMigration,
                     openAuditRequest = openAuditRequestState,
                     onOpenAuditConsumed = { openAuditRequestState = false },

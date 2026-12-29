@@ -202,6 +202,7 @@ internal object MigrationSnapshot {
             ),
             order = order,
             deviceIds = deviceIds,
+            achievements = AchievementStore(context).stored(),
         )
     }
 }
@@ -241,6 +242,7 @@ internal object MigrationImport {
             }
         }
         applySettings(context, payload.settings)
+        payload.achievements?.let { AchievementStore(context).merge(it) }
         if (payload.order.isNotEmpty()) {
             val refs = MigrationPlanner.order(localMigrationAccounts(context), payload, plan)
             if (refs.isNotEmpty()) AccountRegistry.setOrder(context, refs)

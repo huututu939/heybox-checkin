@@ -50,7 +50,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 顶部胶囊提示的种类：只影响左边的小图形和颜色。 */
-internal enum class ToastKind { Ok, Info, Error }
+internal enum class ToastKind { Ok, Info, Error, Achievement }
 
 internal data class ToastMessage(
     val id: Long,
@@ -179,6 +179,7 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
         ToastKind.Ok -> Ink.success
         ToastKind.Info -> Ink.accent
         ToastKind.Error -> Ink.error
+        ToastKind.Achievement -> Ink.accent
     }
     Row(
         modifier = Modifier
@@ -259,6 +260,16 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
                             strokeWidth = 1.7.dp.toPx(),
                             cap = StrokeCap.Round,
                         )
+                    }
+                    ToastKind.Achievement -> {
+                        drawCircle(tint, radius = 0.72f * size.minDimension / 2f, style = Stroke(width = 1.3.dp.toPx()))
+                        drawCircle(tint.copy(alpha = 0.42f), radius = 0.48f * size.minDimension / 2f, style = Stroke(width = 1.dp.toPx()))
+                        val path = Path().apply {
+                            moveTo(size.width * 0.33f, size.height * 0.51f)
+                            lineTo(size.width * 0.45f, size.height * 0.64f)
+                            lineTo(size.width * 0.69f, size.height * 0.37f)
+                        }
+                        drawPath(path, tint, style = stroke)
                     }
                 }
             }

@@ -67,6 +67,8 @@ internal data class MigrationPayload(
     val order: List<String>,
     /** 米游社 / 森空岛的随机设备 id；沿用它们才能和带过来的登录态对上。 */
     val deviceIds: Map<String, String>,
+    /** 成就进度与年度归档；旧版本迁移包没有这一项。 */
+    val achievements: AchievementStored? = null,
 )
 
 /**
@@ -205,6 +207,9 @@ internal object MigrationPackage {
                 payload.deviceIds.forEach { (key, value) -> put(key, value) }
             },
         )
+        payload.achievements?.let { achievements ->
+            put("achievements", JSONObject(AchievementCodec.encode(achievements)))
+        }
     }
 
     /* ------------------------------------------------------------ 解码 */
@@ -244,6 +249,9 @@ internal object MigrationPackage {
                 }
             }
         }.orEmpty()
+        val achievements = root.optJSONObject("achievements")?.let {
+            AchievementCodec.decode(it.toString())
+        }
         return MigrationPayload(
             version = version,
             createdAt = createdAt,
@@ -251,6 +259,7 @@ internal object MigrationPackage {
             settings = settings,
             order = order,
             deviceIds = deviceIds,
+            achievements = achievements,
         )
     }
 
