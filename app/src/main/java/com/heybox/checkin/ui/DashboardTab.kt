@@ -137,6 +137,10 @@ internal fun DashboardTab(
     nextText: String,
     pendingCount: Int,
     inboxUnread: Int,
+    /** 今天各平台的收益，按平台一行。 */
+    gains: List<TodayGain> = emptyList(),
+    /** 点开「查看全部」：进今日收益全屏页。 */
+    onOpenGains: () -> Unit = {},
     onOpenAccount: (AccountRef) -> Unit,
     onAddPlatform: () -> Unit,
     onRunAll: () -> Unit,
@@ -296,6 +300,20 @@ internal fun DashboardTab(
                     segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
                     running = running,
                     runningLabel = runningEntry?.let { "${it.platform.label} · ${it.label}" },
+                )
+                Spacer(Modifier.height(14.dp))
+            }
+        }
+
+        // 今日收益：进度卡说「签了几个」，这张卡说「领到了什么」。
+        // 只在真有收益时出现——今天还没跑的时候没有可说的。
+        if (gains.isNotEmpty()) {
+            item(key = "gains") {
+                val (shown, rest) = splitGains(gains, GainsVisiblePlatforms)
+                TodayGainCard(
+                    gains = shown,
+                    restCount = rest,
+                    onOpenAll = onOpenGains,
                 )
                 Spacer(Modifier.height(14.dp))
             }

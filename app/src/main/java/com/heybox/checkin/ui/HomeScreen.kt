@@ -161,6 +161,7 @@ private sealed interface HomePage {
     data object KeepAlive : HomePage
     data object RewardAudit : HomePage
     data object MonthlyReport : HomePage
+    data object Gains : HomePage
     data object Transfer : HomePage
     data object Picker : HomePage
     data class Login(val platform: Platform) : HomePage
@@ -171,7 +172,7 @@ private fun HomePage.order(): Int = when (this) {
     HomePage.Main -> 0
     HomePage.Inbox, is HomePage.Detail, HomePage.Accounts,
     HomePage.About, HomePage.Faq, HomePage.Data, HomePage.Status, HomePage.KeepAlive,
-    HomePage.RewardAudit, HomePage.MonthlyReport -> 1
+    HomePage.RewardAudit, HomePage.MonthlyReport, HomePage.Gains -> 1
     HomePage.Picker, HomePage.Transfer -> 2
     is HomePage.Login -> 3
 }
@@ -193,6 +194,8 @@ internal fun HomeScreen(
     /** 页面内容的后景，由 App 层创建：弹窗也要折射它，所以不在这儿另开一份。 */
     pageBackdrop: com.kyant.backdrop.backdrops.LayerBackdrop,
     previewHistory: Map<Platform, List<RunRecord>>? = null,
+    /** 走查用：今天每个账号各自的记录。收益按账号合并，不能按平台共用一份。 */
+    previewToday: Map<AccountRef, RunRecord>? = null,
     previewUpdate: UpdateInfo? = null,
     previewInbox: List<InboxMessage>? = null,
     /** 走查用：直接落在指定页签，不点也能看。 */
@@ -245,6 +248,7 @@ internal fun HomeScreen(
     var showKeepAlive by remember { mutableStateOf(previewKeepAlive) }
     var showAudit by remember { mutableStateOf(previewAudit) }
     var showReport by remember { mutableStateOf(previewReport) }
+    var showGains by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(previewMigration != null) }
     var showAccounts by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
@@ -387,6 +391,21 @@ internal fun HomeScreen(
                 }
             }
         }
+    }
+
+    // 今天各平台的收益：按平台一行，同平台的多个账号合并。
+    // 读的是今天那条记录（与上面算卡片状态是同一份，缓存里取，不会重复解析）。
+    val gains = remember(accounts, previewToday, previewHistory, dataTick, dayTick, runningRef) {
+        if (previewToday != null) {
+            previewToday
+        } else {
+            accounts.mapNotNull { entry ->
+                AccountRegistry.todayRecord(context, entry.ref)?.let { entry.ref to it }
+            }.toMap()
+        }
+    }.let { records ->
+        // 没签成的记录没有收益可言
+        todayGains(records.filterValues { it.signed && it.error == null })
     }
 
     val refreshInbox: () -> Unit = {
@@ -785,7 +804,7 @@ internal fun HomeScreen(
     // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
     val secondaryVisible = inboxOpen || showPicker || loginPlatform != null ||
         detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus || showKeepAlive ||
-        showAudit || showReport || showTransfer
+        showAudit || showReport || showTransfer || showGains
 
     // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
     BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
@@ -871,6 +890,7 @@ internal fun HomeScreen(
         if (showKeepAlive) add(HomePage.KeepAlive)
         if (showAudit) add(HomePage.RewardAudit)
         if (showReport) add(HomePage.MonthlyReport)
+        if (showGains) add(HomePage.Gains)
     }
     // 跟各页自己的 onBack 做同一件事：把这一页的开关关掉
     val dismissPage: (HomePage) -> Unit = { p ->
@@ -893,6 +913,7 @@ internal fun HomeScreen(
             HomePage.KeepAlive -> showKeepAlive = false
             HomePage.RewardAudit -> showAudit = false
             HomePage.MonthlyReport -> showReport = false
+            HomePage.Gains -> showGains = false
             HomePage.Main -> Unit
         }
     }
@@ -1174,6 +1195,12 @@ internal fun HomeScreen(
                     },
                 )
             }
+            HomePage.Gains -> {
+                TodayGainsScreen(
+                    gains = gains,
+                    onBack = { showGains = false },
+                )
+            }
             HomePage.Main -> {
         Box(modifier = Modifier.fillMaxSize()) {
             PageContentLayer(pageBackdrop) {
@@ -1196,6 +1223,8 @@ internal fun HomeScreen(
                             nextText = nextText,
                             pendingCount = pendingCount,
                             inboxUnread = inboxUnread,
+                            gains = gains,
+                            onOpenGains = { showGains = true },
                             onOpenAccount = { ref ->
                                 detailRef = ref
                             },

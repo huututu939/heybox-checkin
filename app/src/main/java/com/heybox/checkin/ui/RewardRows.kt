@@ -1,6 +1,7 @@
 package com.heybox.checkin.ui
 
 import com.heybox.checkin.data.Platform
+import com.heybox.checkin.data.RunRecord
 
 /**
  * 某条记录当天得了什么，按平台自己的口径。
@@ -10,12 +11,145 @@ import com.heybox.checkin.data.Platform
  * 做一张全局的 key→中文表一定会串。
  *
  * 数据从 [WeekCell] 里取：[WeekCell.rewards] 是平台自己的收益字典，
- * 小黑盒那三个顶层 delta 是另一套（见 [rows]）。
+ * 小黑盒那三个顶层 delta 是另一套（见 [values]）。
  */
 internal object RewardRows {
 
     /** 一行。`detail` 是明细行（界面用墨色），false 是摘要补充（灰）。 */
     data class Line(val text: String, val detail: Boolean)
+
+    /**
+     * 一个平台当天可能拿到的每一项。
+     *
+     * @param gain 是不是「今天新拿到的增量」。
+     *   余额（账户里有多少）和计数（签了几个）都不是——「金币余额 1234」说的是
+     *   账户里还剩多少，不是今天赚到的。今天页的「今日收益」只收增量。
+     * @param visible 值不满足条件就不显示（比如米游币只有大于 0 才有）。
+     */
+    private class Field(
+        val key: String,
+        val gain: Boolean,
+        /** 值不满足条件就不显示（比如米游币只有大于 0 才有）。 */
+        val visible: (Long) -> Boolean = { true },
+        /**
+         * 把数值变成一句人话。
+         *
+         * 放最后是为了让尾随 lambda 直接绑到它——这个参数后面没有别的了。
+         */
+        val text: (Long) -> String,
+    )
+
+    /**
+     * 每个平台的字段表，顺序就是显示顺序。
+     *
+     * key 的含义按平台走：HEYBOX 的 `coin` 是 H 币，BILIBILI 的 `coin` 是投币——
+     * 所以这张表必须按平台写，不能全局共用。
+     */
+    private fun fields(platform: Platform): List<Field> = when (platform) {
+        Platform.HEYBOX -> listOf(
+            Field("exp", gain = true) { v -> "经验 " + if (v >= 0) "+$v" else "$v" },
+            Field("coin", gain = true) { v -> "H币 " + if (v > 0) "+$v" else "$v" },
+            Field("battery", gain = true) { v -> "电池 +$v" },
+        )
+        Platform.BILIBILI -> listOf(
+            Field("exp", gain = true) { v -> "经验 +$v" },
+            // 投币是花出去的币，不是今天赚到的
+            Field("coin", gain = false) { v -> "投币 $v" },
+        )
+        Platform.TIEBA -> listOf(
+            Field("forums", gain = false) { v -> "签到 $v 个吧" },
+        )
+        Platform.NETEASE -> listOf(
+            Field("point", gain = true) { v -> "成长值 +$v" },
+            Field("yunbei", gain = true) { v -> "云贝 +$v" },
+            Field("vip_points", gain = true) { v -> "黑胶 +$v" },
+        )
+        Platform.MIHOYO -> listOf(
+            Field("signed", gain = false) { v -> "签到 $v 个角色" },
+            Field("roles", gain = false) { v -> "绑定 $v 个角色" },
+            Field("bbs_points", gain = true, visible = { it > 0 }) { v -> "米游币 +$v" },
+        )
+        Platform.SKLAND -> listOf(
+            Field("signed", gain = false) { v -> "签到 $v 个角色" },
+            Field("roles", gain = false) { v -> "绑定 $v 个角色" },
+        )
+        Platform.KURO -> listOf(
+            Field("signed", gain = false) { v -> "签到 $v 个游戏" },
+        )
+        Platform.SONKWO -> listOf(
+            Field("beans", gain = true) { v -> "果豆 +$v" },
+        )
+        Platform.WEIBO -> listOf(
+            Field("signed", gain = false) { v -> "签到 $v 个超话" },
+            Field("topics", gain = false) { v -> "关注 $v 个超话" },
+        )
+        Platform.CLOUD189 -> listOf(
+            // `signed` 恒为 1，写出来只是一句「签到 1 次」；有空间奖励才值得单列一行
+            Field("bonus", gain = true) { v -> "空间 +$v MB" },
+        )
+        Platform.QUARK -> listOf(
+            Field("bonus", gain = true) { v -> "空间 +$v MB" },
+            Field("days", gain = false) { v -> "连签 $v 天" },
+        )
+        Platform.SMZDM -> listOf(
+            Field("points_add", gain = true) { v -> "积分 +$v" },
+            Field("days", gain = false) { v -> "连签 $v 天" },
+            Field("gold", gain = false) { v -> "金币余额 $v" },
+            Field("silver", gain = false) { v -> "碎银余额 $v" },
+            Field("cards", gain = false) { v -> "补签卡 $v" },
+        )
+        Platform.VIVO -> listOf(
+            Field("points", gain = true) { v -> "积分 +$v" },
+            Field("days", gain = false) { v -> "连签 $v 天" },
+        )
+        Platform.ZAIMANHUA -> listOf(
+            Field("points", gain = true) { v -> "积分 +$v" },
+            Field("days", gain = false) { v -> "连签 $v 天" },
+        )
+        Platform.QIDIAN -> listOf(
+            Field("days", gain = false) { v -> "连签 $v 天" },
+            Field("week", gain = false) { v -> "本周签到 $v/7 天" },
+            Field("fragments", gain = false) { v -> "章节卡碎片余额 $v" },
+        )
+        Platform.BAIDUPAN -> listOf(
+            Field("growth", gain = true) { v -> "成长值 +$v" },
+            Field("days", gain = false) { v -> "连签 $v 天" },
+            Field("points", gain = false) { v -> "积分余额 $v" },
+        )
+        Platform.WORKBUDDY -> listOf(
+            Field("credit", gain = true) { v -> "积分 +$v" },
+            Field("growth", gain = true) { v -> "成长中心 +$v" },
+            Field("energy", gain = true) { v -> "能量 +$v" },
+            Field("days", gain = false) { v -> "连签 $v 天" },
+        )
+        Platform.OPPO -> listOf(
+            Field("points", gain = true) { v -> "积分 +$v" },
+            Field("days", gain = false) { v -> "累计 $v 天" },
+        )
+    }
+
+    /**
+     * 这个平台当天拿到的各项数值，key 按平台自己的口径。
+     *
+     * 小黑盒的收益不在 `rewards` 字典里，而是顶层的三个 delta（跨多级升级时
+     * `expDelta` 会是 null，那表示算不准而不是没有）。这里统一补成同样的 key，
+     * 两张表就能共用一套取值逻辑。
+     */
+    private fun values(
+        platform: Platform,
+        rewards: Map<String, Long>,
+        expDelta: Long?,
+        coinDelta: Long,
+        batteryDelta: Long?,
+    ): Map<String, Long> = if (platform == Platform.HEYBOX) {
+        buildMap {
+            expDelta?.let { put("exp", it) }
+            if (coinDelta != 0L) put("coin", coinDelta)
+            batteryDelta?.let { if (it > 0) put("battery", it) }
+        }
+    } else {
+        rewards
+    }
 
     /**
      * 这条记录当天得了什么，一行一项。
@@ -91,102 +225,59 @@ internal object RewardRows {
     }
 
     /**
-     * 明细行：结构化的奖励，一行一项。
+     * 这条记录当天得了什么，一行一项。
      *
      * 老记录没有 rewards（后加的字段），这里就是空的——
      * 界面会退回只显示摘要，不会崩。
      */
     fun rows(platform: Platform, cell: WeekCell): List<String> {
-        val rewards = cell.rewards
-        val out = mutableListOf<String>()
-        when (platform) {
-            // 小黑盒：收益走顶层三个 delta，不是 rewards 字典
-            Platform.HEYBOX -> {
-                cell.expDelta?.let { out += "经验 ${if (it >= 0) "+$it" else "$it"}" }
-                if (cell.coinDelta != 0L) {
-                    out += "H币 ${if (cell.coinDelta > 0) "+" else ""}${cell.coinDelta}"
-                }
-                cell.batteryDelta?.let { if (it > 0) out += "电池 +$it" }
-            }
-            Platform.BILIBILI -> {
-                rewards["exp"]?.let { out += "经验 +$it" }
-                rewards["coin"]?.let { out += "投币 $it" }
-            }
-            Platform.TIEBA -> {
-                rewards["forums"]?.let { out += "签到 $it 个吧" }
-            }
-            Platform.NETEASE -> {
-                rewards["point"]?.let { out += "成长值 +$it" }
-                rewards["yunbei"]?.let { out += "云贝 +$it" }
-                rewards["vip_points"]?.let { out += "黑胶 +$it" }
-            }
-            Platform.MIHOYO -> {
-                rewards["signed"]?.let { out += "签到 $it 个角色" }
-                rewards["roles"]?.let { out += "绑定 $it 个角色" }
-                rewards["bbs_points"]?.let { if (it > 0) out += "米游币 +$it" }
-            }
-            Platform.SKLAND -> {
-                rewards["signed"]?.let { out += "签到 $it 个角色" }
-                rewards["roles"]?.let { out += "绑定 $it 个角色" }
-            }
-            Platform.KURO -> {
-                rewards["signed"]?.let { out += "签到 $it 个游戏" }
-            }
-            Platform.SONKWO -> {
-                rewards["beans"]?.let { out += "果豆 +$it" }
-            }
-            Platform.WEIBO -> {
-                rewards["signed"]?.let { out += "签到 $it 个超话" }
-                rewards["topics"]?.let { out += "关注 $it 个超话" }
-            }
-            Platform.CLOUD189 -> {
-                // `signed` 恒为 1，写出来只是一句「签到 1 次」；有空间奖励才值得单列一行
-                rewards["bonus"]?.let { out += "空间 +$it MB" }
-            }
-            Platform.QUARK -> {
-                rewards["bonus"]?.let { out += "空间 +$it MB" }
-                rewards["days"]?.let { out += "连签 $it 天" }
-            }
-            Platform.SMZDM -> {
-                rewards["points_add"]?.let { out += "积分 +$it" }
-                rewards["days"]?.let { out += "连签 $it 天" }
-                rewards["gold"]?.let { out += "金币余额 $it" }
-                rewards["silver"]?.let { out += "碎银余额 $it" }
-                rewards["cards"]?.let { out += "补签卡 $it" }
-            }
-            Platform.VIVO -> {
-                rewards["points"]?.let { out += "积分 +$it" }
-                rewards["days"]?.let { out += "连签 $it 天" }
-            }
-            Platform.ZAIMANHUA -> {
-                rewards["points"]?.let { out += "积分 +$it" }
-                rewards["days"]?.let { out += "连签 $it 天" }
-            }
-            Platform.QIDIAN -> {
-                rewards["days"]?.let { out += "连签 $it 天" }
-                rewards["week"]?.let { out += "本周签到 $it/7 天" }
-                rewards["fragments"]?.let { out += "章节卡碎片余额 $it" }
-            }
-            Platform.BAIDUPAN -> {
-                rewards["growth"]?.let { out += "成长值 +$it" }
-                rewards["days"]?.let { out += "连签 $it 天" }
-                rewards["points"]?.let { out += "积分余额 $it" }
-            }
-            Platform.WORKBUDDY -> {
-                rewards["credit"]?.let { out += "积分 +$it" }
-                rewards["growth"]?.let { out += "成长中心 +$it" }
-                rewards["energy"]?.let { out += "能量 +$it" }
-                rewards["days"]?.let { out += "连签 $it 天" }
-            }
-            Platform.OPPO -> {
-                rewards["points"]?.let { out += "积分 +$it" }
-                rewards["days"]?.let { out += "累计 $it 天" }
-            }
-        }
-        return out
+        val values = values(platform, cell.rewards, cell.expDelta, cell.coinDelta, cell.batteryDelta)
+        return render(platform, values)
     }
+
+    /** 这个平台当天拿到的增量，一行一项。 */
+    fun gains(platform: Platform, values: Map<String, Long>): List<String> =
+        fields(platform).filter { it.gain }.mapNotNull { field ->
+            val value = values[field.key] ?: return@mapNotNull null
+            if (!field.visible(value)) return@mapNotNull null
+            field.text(value)
+        }
+
+    /** 某个账号当天拿到的增量。算不准的项单独标出来，不跟别的账号相加。 */
+    fun accountGains(platform: Platform, record: RunRecord): AccountGains {
+        val values = values(platform, record.rewards, record.expDelta, record.coinDelta, record.batteryDelta)
+        // 只收实际拿到的项：这个平台今天有的增量，没出现过的键不占位
+        val gained = LinkedHashMap<String, Long>()
+        fields(platform).filter { it.gain }.forEach { field ->
+            val value = values[field.key] ?: return@forEach
+            if (!field.visible(value)) return@forEach
+            gained[field.key] = value
+        }
+        // 小黑盒的经验跨多级升级时算不准（expDelta 为 null）：那种情况下不算它，
+        // 也不能跟另一个账号的经验相加——加起来是假的。
+        val unreliable = if (platform == Platform.HEYBOX && record.expDelta == null) setOf("exp") else emptySet()
+        return AccountGains(
+            values = gained.filterKeys { it !in unreliable },
+            unreliable = unreliable,
+        )
+    }
+
+    private fun render(platform: Platform, values: Map<String, Long>): List<String> =
+        fields(platform).mapNotNull { field ->
+            val value = values[field.key] ?: return@mapNotNull null
+            if (!field.visible(value)) return@mapNotNull null
+            field.text(value)
+        }
 
     /** 平台自己拼的那行话，按行拆开、空行去掉。 */
     private fun summaryLines(cell: WeekCell): List<String> =
         cell.summary?.lines()?.filter { it.isNotBlank() }.orEmpty()
 }
+
+/** 一个账号当天拿到的增量。 */
+internal data class AccountGains(
+    /** key → 数值。同一平台的多个账号会按 key 相加。 */
+    val values: Map<String, Long>,
+    /** 算不准的项：不显示，也不跟别的账号相加。 */
+    val unreliable: Set<String>,
+)

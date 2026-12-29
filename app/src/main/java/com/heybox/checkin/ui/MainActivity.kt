@@ -415,6 +415,72 @@ private fun previewAccountEntries(): List<AccountEntry> = listOf(
 )
 
 /**
+ * 走查用：今天每个账号各自的记录。
+ *
+ * 预览历史是按平台给的，同平台的两个槽位共用一份 —— 那是记录页那几屏的简化。
+ * 但「今日收益」是**按账号**合并的，同一份记录被两个账号各算一遍就会翻倍，
+ * 所以这里单独造一份按账号的：备用号给不同的数，正好能看出合并对不对。
+ */
+private fun previewTodayByRef(): Map<AccountRef, RunRecord> {
+    val now = System.currentTimeMillis()
+    val out = LinkedHashMap<AccountRef, RunRecord>()
+    previewAccountEntries().forEach { entry ->
+        val platform = entry.platform
+        val record = if (platform == Platform.HEYBOX) {
+            // 小黑盒走顶层 delta：两个号各给一份不同的
+            val exp = if (entry.slot == 0) 90L else 45L
+            val coin = if (entry.slot == 0) 300L else 120L
+            RunRecord(
+                at = now,
+                executed = true,
+                expDelta = exp,
+                coinDelta = coin,
+                batteryDelta = 1L,
+                exp = 170L,
+                coin = 700L,
+                battery = 5L,
+                level = 3L,
+                maxExp = 200L,
+                signed = true,
+                taskStates = mapOf("sign" to "finish"),
+            )
+        } else {
+            RunRecord.fromPlatform(
+                at = now,
+                platform = platform,
+                success = true,
+                summary = "",
+                rewards = previewTodayRewards(platform),
+            )
+        }
+        out[entry.ref] = record
+    }
+    return out
+}
+
+/** 走查用：各平台今天拿到的增量，与 [platformPreview] 的 rewards 同一套口径。 */
+private fun previewTodayRewards(platform: Platform): Map<String, Long> = when (platform) {
+    Platform.HEYBOX -> emptyMap()
+    Platform.BILIBILI -> mapOf("exp" to 15L)
+    Platform.TIEBA -> mapOf("forums" to 28L)
+    Platform.NETEASE -> mapOf("point" to 2L, "yunbei" to 100L, "vip_points" to 3L)
+    Platform.MIHOYO -> mapOf("signed" to 4L, "roles" to 6L, "bbs_points" to 50L)
+    Platform.SKLAND -> mapOf("signed" to 1L, "roles" to 3L)
+    Platform.KURO -> mapOf("signed" to 2L)
+    Platform.SONKWO -> mapOf("signed" to 1L, "beans" to 30L)
+    Platform.WEIBO -> mapOf("signed" to 3L, "topics" to 5L)
+    Platform.CLOUD189 -> mapOf("signed" to 1L, "bonus" to 30L, "capacity" to 10_240L)
+    Platform.SMZDM -> mapOf("signed" to 1L, "days" to 6L, "points_add" to 5L, "gold" to 1_234L, "silver" to 56L)
+    Platform.VIVO -> mapOf("signed" to 1L, "points" to 5L, "days" to 3L)
+    Platform.ZAIMANHUA -> mapOf("signed" to 1L, "points" to 5L, "days" to 3L)
+    Platform.QIDIAN -> mapOf("signed" to 1L, "days" to 3L, "week" to 5L, "fragments" to 2L)
+    Platform.BAIDUPAN -> mapOf("signed" to 1L, "growth" to 17L, "days" to 5L, "points" to 1_234L)
+    Platform.WORKBUDDY -> mapOf("signed" to 1L, "credit" to 100L, "growth" to 180L, "energy" to 3L, "days" to 3L)
+    Platform.QUARK -> mapOf("signed" to 1L, "bonus" to 100L, "capacity" to 6_291_456L, "days" to 8L)
+    Platform.OPPO -> mapOf("signed" to 1L, "points" to 5L, "days" to 12L)
+}
+
+/**
  * 登记一个新平台的账号：占一个空槽位，存下凭据，排上今天的闹钟。
  *
  * 平台满了就什么都不做——登录页会看到「2/2」，不该在这里才被拒绝。
@@ -919,6 +985,8 @@ private fun App(
         previewsAllowed && activity?.intent?.getBooleanExtra("preview_missed", false) == true
     }
     val previewHistory = remember { previewRunHistory(missed = previewMissed) }
+    // 走查用：今天每个账号各自的记录（收益按账号合并，不能按平台共用一份）
+    val previewToday = remember { previewTodayByRef() }
     // 设计走查用：直接弹一次更新弹窗，检查改动条目的排版
     val previewUpdate = remember {
         val activity = context as? ComponentActivity
@@ -1160,6 +1228,7 @@ private fun App(
                     resumeTick = resumeTick,
                     pageBackdrop = pageBackdrop,
                     previewHistory = if (previewHome) previewHistory else null,
+                    previewToday = if (previewHome) previewToday else null,
                     previewUpdate = if (previewUpdate) previewUpdateInfo() else null,
                     previewInbox = previewInboxData,
                     previewTab = previewTab,
