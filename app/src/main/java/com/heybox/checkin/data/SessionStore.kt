@@ -188,9 +188,14 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         return slot
     }
 
+    /**
+     * 给小黑盒账号起个名字。
+     *
+     * 空名字表示「不要备注」：显示时回落到「账号 N」。所以这里不能空串直接
+     * 返回——那会让用户没法把备注撤掉。
+     */
     fun setAccountAlias(slot: Int, alias: String) {
-        val trimmed = alias.trim().take(20)
-        if (trimmed.isEmpty()) return
+        val trimmed = normalizeAlias(alias).ifEmpty { defaultAccountAlias(slot) }
         val list = accounts().map { if (it.slot == slot) it.copy(alias = trimmed) else it }
         prefs.edit().putString(KEY_ACCOUNTS, encodeAccounts(list)).apply()
     }

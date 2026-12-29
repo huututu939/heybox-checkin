@@ -25,9 +25,7 @@ internal data class PlatformAccountSummary(
     val paused: Boolean,
 ) {
     val label: String
-        get() = alias.ifBlank {
-            displayName?.takeIf { it.isNotBlank() } ?: "${ref.platform.label} ${ref.slot + 1}"
-        }
+        get() = accountLabel(alias, displayName, "${ref.platform.label} ${ref.slot + 1}")
 }
 
 internal fun encodePlatformAccounts(accounts: List<PlatformAccountMeta>): String = JSONArray().apply {

@@ -92,9 +92,15 @@ internal class PlatformStore(context: Context) {
         return meta.ref
     }
 
+    /**
+     * 给账号起个名字。
+     *
+     * 空名字表示「不要备注」：显示时回落到平台给的昵称，昵称为空再回落到
+     * 「平台名 + 序号」。所以这里不能像以前那样空串直接返回——那会让用户
+     * 没法把备注撤掉。
+     */
     fun setAlias(ref: AccountRef, alias: String) {
-        val trimmed = alias.trim().take(20)
-        if (trimmed.isEmpty()) return
+        val trimmed = normalizeAlias(alias)
         val list = accounts().map { if (it.ref == ref) it.copy(alias = trimmed) else it }
         prefs.edit().putString(KEY_ACCOUNTS, encodePlatformAccounts(list)).apply()
     }

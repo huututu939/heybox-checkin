@@ -246,6 +246,17 @@ object AccountRegistry {
         else -> PlatformStore(context).setPaused(ref, paused)
     }
 
+    /**
+     * 给账号起个名字。
+     *
+     * 空名字表示「不要备注」：显示时回落到平台给的昵称（小黑盒没有昵称，
+     * 回落到「账号 N」）。
+     */
+    fun setAlias(context: Context, ref: AccountRef, alias: String) = when (ref.platform) {
+        Platform.HEYBOX -> SessionStore(context).setAccountAlias(ref.slot, alias)
+        else -> PlatformStore(context).setAlias(ref, alias)
+    }
+
     fun expired(context: Context, ref: AccountRef): Boolean = when (ref.platform) {
         Platform.HEYBOX -> SessionStore(context, ref.slot).sessionExpired()
         else -> PlatformStore(context).expired(ref)

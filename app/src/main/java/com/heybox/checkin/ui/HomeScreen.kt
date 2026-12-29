@@ -1083,6 +1083,13 @@ internal fun HomeScreen(
                     showAccounts = false
                     onLogoutAccount(ref)
                 },
+                onRename = { ref, name ->
+                    // 走查时账号是硬编码的假数据，不写存储：刷新后假数据会被真的空列表顶掉
+                    if (previewHistory == null) {
+                        AccountRegistry.setAlias(context, ref, name)
+                        onAccountsChanged()
+                    }
+                },
             )
             }
             HomePage.About -> {

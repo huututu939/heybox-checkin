@@ -3,9 +3,11 @@ package com.heybox.checkin.ui
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
@@ -55,9 +60,12 @@ internal fun AccountScreen(
     onRelogin: (com.heybox.checkin.data.AccountRef) -> Unit,
     onTogglePause: (com.heybox.checkin.data.AccountRef, Boolean) -> Unit,
     onLogout: (com.heybox.checkin.data.AccountRef) -> Unit,
+    /** 改名：保存后由外层刷新账号列表。 */
+    onRename: (com.heybox.checkin.data.AccountRef, String) -> Unit,
 ) {
     BackHandler { onBack() }
     var askLogout by remember { mutableStateOf<AccountEntry?>(null) }
+    var renameTarget by remember { mutableStateOf<AccountEntry?>(null) }
 
     Column(
         modifier = Modifier
@@ -81,6 +89,7 @@ internal fun AccountScreen(
                 onRelogin = { onRelogin(account.ref) },
                 onTogglePause = { paused -> onTogglePause(account.ref, paused) },
                 onLogout = { askLogout = account },
+                onRename = { renameTarget = account },
             )
             Spacer(Modifier.height(10.dp))
         }
@@ -129,6 +138,69 @@ internal fun AccountScreen(
             )
         }
     }
+
+    renameTarget?.let { target ->
+        RenameDialog(
+            platform = target.platform,
+            current = target.label,
+            onDismiss = { renameTarget = null },
+            onSave = { name ->
+                renameTarget = null
+                onRename(target.ref, name)
+            },
+        )
+    }
+}
+
+/**
+ * 改名的小铅笔。
+ *
+ * 图形说动作：铅笔只表示「可以改」，不表示状态。放在账号名后面，
+ * 挨着它作用的东西。
+ */
+@Composable
+private fun RenameButton(onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    // Ink 是 Composable getter，画布里取不到：先在外面拿出来
+    val tint = Ink.muted
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(RoundedCornerShape(7.dp))
+            .background(Ink.raised)
+            .clickable(onClick = onClick, role = Role.Button)
+            .semantics { contentDescription = "改名" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(13.dp)) {
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 1.7.dp.toPx(),
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round,
+            )
+            val w = size.width
+            val h = size.height
+            // 铅笔：一道斜笔身 + 一个笔尖
+            drawLine(
+                color = tint,
+                start = androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.78f),
+                end = androidx.compose.ui.geometry.Offset(w * 0.80f, h * 0.28f),
+                strokeWidth = stroke.width,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            drawPath(
+                path = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(w * 0.14f, h * 0.90f)
+                    lineTo(w * 0.26f, h * 0.86f)
+                    lineTo(w * 0.34f, h * 0.72f)
+                    lineTo(w * 0.22f, h * 0.76f)
+                    close()
+                },
+                color = tint,
+                style = androidx.compose.ui.graphics.drawscope.Fill,
+            )
+        }
+    }
 }
 
 @Composable
@@ -137,6 +209,7 @@ private fun AccountRow(
     onRelogin: () -> Unit,
     onTogglePause: (Boolean) -> Unit,
     onLogout: () -> Unit,
+    onRename: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -156,6 +229,9 @@ private fun AccountRow(
                         fontSize = 15.sp,
                         maxLines = 1,
                     )
+                    // 改名：铅笔是说动作的图形，和状态标签（对勾、圆点）不是一回事
+                    Spacer(Modifier.width(6.dp))
+                    RenameButton(onClick = onRename)
                     if (account.paused) {
                         Spacer(Modifier.width(6.dp))
                         AccountTag("已暂停", Ink.muted)
