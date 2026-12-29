@@ -709,17 +709,24 @@ class CheckInService : Service() {
         // 成功通知可关、夜间静音只压成功：失败与连续漏签始终要能叫到人
         val postResult = !success ||
             (SessionStore(this).successNotify() && !SessionStore.inQuietHours(System.currentTimeMillis()))
+        // 一次读取当天进度：成功汇总和下面的执行中通知都用它
+        val progress = currentProgress()?.takeIf { it.total > 0 }
         if (postResult) {
-            Notifications.result(
-                this,
-                ref = ref,
-                accountLabel = label,
-                success = success,
-                text = text,
-                hint = failure?.hint,
-                streak = streak,
-                kind = failure?.kind,
-            )
+            if (success) {
+                // 多账号时所有成功结果合并成一条通知，原地更新进度；单账号保持原来的奖励明细
+                Notifications.successSummary(this, progress, label, text)
+            } else {
+                Notifications.result(
+                    this,
+                    ref = ref,
+                    accountLabel = label,
+                    success = false,
+                    text = text,
+                    hint = failure?.hint,
+                    streak = streak,
+                    kind = failure?.kind,
+                )
+            }
         }
         // 任务归属日还是「今天」时才跳过今天：23:58 的任务 00:02 跑完，markRanToday 标的是
         // 昨天与新的一天都不再排主闹钟，整天只剩一个截止闹钟兜底——ROM 把它清掉就漏一天
@@ -765,7 +772,7 @@ class CheckInService : Service() {
         // 磁贴画在系统面板里，App 不在前台它不会自己变；执行完一个账号就让它重画一次
         CheckInTileService.requestRefresh(this)
         // 通知里带上当天进度：一个账号结束时重算一次，够准也不至于每个阶段都去翻记录
-        currentProgress()?.takeIf { it.total > 0 }?.let { progress ->
+        progress?.let { progress ->
             Notifications.updateService(
                 this,
                 null,

@@ -178,7 +178,7 @@ internal fun SettingsTab(
         Card {
             ToggleRow(
                 title = "签到成功后通知",
-                note = "关闭时只提醒失败和漏签",
+                note = "多个账号合并成一条；关闭时只提醒失败和漏签",
                 checked = successNotify,
                 onChange = onSuccessNotify,
             )

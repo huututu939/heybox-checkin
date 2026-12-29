@@ -69,6 +69,11 @@ object Notifications {
     /** 月报固定一条，避开每日结果通知的编号段。 */
     internal const val REPORT_ID = 500
     /**
+     * 成功汇总固定一条：多个账号的成功结果都更新这一条，不再每个账号各占一条。
+     * 编号必须在账号段（RESULT_ID / SESSION_ID / REWARD_ID + lockCode）之外。
+     */
+    internal const val SUMMARY_ID = 450
+    /**
      * PendingIntent 的 requestCode 分段。
      *
      * requestCode 撞了，两个 Intent 会被系统当成同一个（组件、action 都一样），
@@ -286,6 +291,72 @@ object Notifications {
                 .build(),
         )
     }
+
+    /**
+     * 成功汇总：同一个通知编号原地更新「已完成 X/Y」。
+     *
+     * 多账号时成功结果合并成一条，避免 36 个账号各弹一条；失败仍走 [result] 单独提醒。
+     * 只配了一个账号时保持原样：标题带账号名、正文是当次奖励明细，不显示进度。
+     */
+    fun successSummary(
+        context: Context,
+        progress: TodayProgress?,
+        accountLabel: String? = null,
+        text: String? = null,
+    ) {
+        ensureChannel(context)
+        val copy = successSummaryCopy(progress, accountLabel, text)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_checkin)
+            .setContentTitle(copy.title)
+            .setContentText(copy.body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(copy.body))
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(openApp(context))
+        copy.progress?.let { builder.setProgress(it.total, it.done, false) }
+        runCatching {
+            context.getSystemService(NotificationManager::class.java).notify(SUMMARY_ID, builder.build())
+        }
+    }
+
+    /** 成功汇总的标题与正文；纯函数方便单测。 */
+    internal fun successSummaryCopy(
+        progress: TodayProgress?,
+        accountLabel: String? = null,
+        text: String? = null,
+    ): SuccessSummary {
+        val label = accountLabel?.takeIf { it.isNotBlank() }
+        if (progress == null || progress.total <= 1) {
+            return SuccessSummary(
+                title = if (label == null) "今日签到完成" else "今日签到完成 · $label",
+                body = text?.trim().orEmpty(),
+                progress = null,
+            )
+        }
+        return if (progress.done >= progress.total) {
+            SuccessSummary(
+                title = "今日签到全部完成",
+                body = "${progress.total} 个账号都签好了 · 点开看今日收益",
+                progress = null,
+            )
+        } else {
+            SuccessSummary(
+                title = "今日签到 · 已完成 ${progress.done}/${progress.total}",
+                body = "点开看今日进度",
+                progress = progress,
+            )
+        }
+    }
+
+    /** [successSummaryCopy] 的结果。 */
+    internal data class SuccessSummary(
+        val title: String,
+        val body: String,
+        /** 非空时通知上显示进度条。 */
+        val progress: TodayProgress?,
+    )
 
     /**
      * 登录态体检的提醒：凭据快到期、或者服务端明确说已经失效。

@@ -32,6 +32,7 @@ class NotificationIdsTest {
         ids += Notifications.UPDATE_ALERT_ID
         ids += Notifications.MISSED_ID
         ids += Notifications.REPORT_ID
+        ids += Notifications.SUMMARY_ID
         lockCodes.forEach {
             ids += Notifications.RESULT_ID + it
             ids += Notifications.SESSION_ID + it
@@ -67,7 +68,7 @@ class NotificationIdsTest {
 
     @Test
     fun `固定通知编号不落在账号段里`() {
-        // 账号段是 11 ~ 176（基址 11/13/15 + lockCode）；
+        // 账号段是 11 ~ 186（基址 11/13/15 + lockCode）；
         // 固定编号一旦落进去，就会顶掉某个账号的签到结果通知。
         val accountIds = mutableListOf<Int>()
         lockCodes.forEach {
@@ -80,6 +81,7 @@ class NotificationIdsTest {
             Notifications.UPDATE_ALERT_ID,
             Notifications.MISSED_ID,
             Notifications.REPORT_ID,
+            Notifications.SUMMARY_ID,
         )
         fixed.forEach { id ->
             assertTrue(
