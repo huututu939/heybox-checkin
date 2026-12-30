@@ -211,6 +211,8 @@ class QuarkContractTest {
     fun `体检：凭据失效`() {
         val fake = FakeTransport().apply {
             on("growth/info", Fixtures.load("quark/growth_expired.json"))
+            // 与 runDaily 一致：票据失效会先走 UOP 续期，续不到才判过期
+            on("wsg_access", "{}")
         }
 
         val result = client(fake).probeSession(cookies)

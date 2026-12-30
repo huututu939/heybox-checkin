@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
@@ -145,7 +146,10 @@ class MainActivity : ComponentActivity() {
                 onDispose { ToastCenter.detach(toastHost) }
             }
             // 状态栏图标的深浅必须跟着主题，不然浅色下时间是白的、看不见。
-            SideEffect {
+            // 旋转/分屏走 configChanges 不重建 Activity，系统栏图标外观会被窗口配置变化重置一次，
+            // 所以把 configuration 也当 key，配置一变重新写一遍。
+            val configuration = LocalConfiguration.current
+            LaunchedEffect(dark, configuration) {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
                     isAppearanceLightNavigationBars = !dark
@@ -503,7 +507,10 @@ private fun registerPlatformAccount(
     store.saveCookies(ref, cookies, displayName)
     // 重新登录后，上一次记的到期时间不再作数
     store.clearExpiresAt(ref)
-    if (!AccountRegistry.ranToday(context, ref)) {
+    // 自动签到关着就别给新账号排闹钟：闹钟到点也会被接收器忽略，
+    // 只会在卡片上留下一个「下次」时间，和关闭状态对不上。
+    // 首个账号（就绪页流程）由调用方负责先排一次，就绪页确认开启后再保留。
+    if (SessionStore(context).scheduledEnabled() && !AccountRegistry.ranToday(context, ref)) {
         Scheduler.scheduleNext(context, ref)
     }
     return ref
@@ -1049,6 +1056,17 @@ private fun App(
         val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
         previewsAllowed && activity?.intent?.getBooleanExtra("preview_annual", false) == true
     }
+    // 设计走查用：直接打开全局搜索层；preview_search_query 可带初始关键词
+    val previewSearch = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_search", false) == true
+    }
+    val previewSearchQuery = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        if (previewsAllowed) activity?.intent?.getStringExtra("preview_search_query") else null
+    }
     // 设计走查用：直接打开换机迁移页；preview_migration 可指定 home/send/passphrase/scan/preview/result
     val previewMigration = remember {
         val activity = context as? ComponentActivity
@@ -1158,8 +1176,11 @@ private fun App(
                             addPlatform = null
                             // 重新登录补当天：过期当天 09:00 的闹钟已被排到次日，21:00 才重登的话
                             // 当天没有闹钟、截止检查也过了（当时还是过期态）——不补就静默丢一天。
-                            // 窗口内重抽今天的点；窗口已过（catchUp）1–3 分钟后立刻补跑
-                            if (!SessionStore(context, target).ranToday()) {
+                            // 窗口内重抽今天的点；窗口已过（catchUp）1–3 分钟后立刻补跑。
+                            // 自动签到关着时只有首个账号（就绪页流程）要排，其余别留下无用的下次时间。
+                            if ((firstAccount || store.scheduledEnabled()) &&
+                                !SessionStore(context, target).ranToday()
+                            ) {
                                 Scheduler.scheduleNext(context, AccountRef.heybox(target))
                             }
                             if (firstAccount && !store.onboardingDone()) {
@@ -1251,6 +1272,8 @@ private fun App(
                     previewReport = previewReport,
                     previewAchievements = previewAchievements,
                     previewAnnual = previewAnnual,
+                    previewSearch = previewSearch,
+                    previewSearchQuery = previewSearchQuery,
                     previewMigration = previewMigration,
                     openAuditRequest = openAuditRequestState,
                     onOpenAuditConsumed = { openAuditRequestState = false },

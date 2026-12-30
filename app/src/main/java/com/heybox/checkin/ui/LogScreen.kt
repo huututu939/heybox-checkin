@@ -9,7 +9,10 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -64,6 +67,7 @@ private const val MAX_LOG_LINES = 2_000
  * 日志只记 App 自己的事，账号凭据已在写入时脱敏——但它终究要发到外部，
  * 所以复制前再过一遍 [AppLog.redact]。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LogScreen(onBack: () -> Unit) {
     BackHandler { onBack() }
@@ -127,52 +131,56 @@ internal fun LogScreen(onBack: () -> Unit) {
         )
 
         Spacer(Modifier.height(14.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LogAction(
-                text = when {
-                    preparing -> "处理中…"
-                    copied -> "已复制"
-                    else -> "复制全部"
-                },
-                onClick = {
-                    withFull {
-                        copyToClipboard(context, it)
-                        copied = true
-                    }
-                },
-            )
-            LogAction(
-                text = if (shared) "已分享" else "分享文件",
-                onClick = {
-                    withFull {
-                        shared = shareLog(context, it)
-                    }
-                },
-            )
-            LogAction(
-                text = "清空",
-                muted = true,
-                onClick = {
-                    AppLog.clear(context)
-                    text = ""
-                    copied = false
-                    shared = false
-                },
-            )
-        }
+        if (text.isNotBlank()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                LogAction(
+                    text = when {
+                        preparing -> "处理中…"
+                        copied -> "已复制"
+                        else -> "复制全部"
+                    },
+                    enabled = !preparing,
+                    onClick = {
+                        withFull {
+                            copyToClipboard(context, it)
+                            copied = true
+                        }
+                    },
+                )
+                LogAction(
+                    text = if (shared) "已分享" else "分享文件",
+                    enabled = !preparing,
+                    onClick = {
+                        withFull {
+                            shared = shareLog(context, it)
+                        }
+                    },
+                )
+                LogAction(
+                    text = "清空",
+                    muted = true,
+                    enabled = !preparing,
+                    onClick = {
+                        AppLog.clear(context)
+                        text = ""
+                        copied = false
+                        shared = false
+                    },
+                )
+            }
 
-        Spacer(Modifier.height(6.dp))
-        Text(
-            "把这份日志发给我就能定位问题。它包含请求路径、返回内容和错误堆栈，不含账号密码。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.sp,
-        )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "把这份日志发给我就能定位问题。它包含请求路径、返回内容和错误堆栈，不含账号密码。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Ink.muted,
+                fontSize = 11.sp,
+            )
 
-        Spacer(Modifier.height(14.dp))
-        if (text.isBlank()) {
-            Boxed(text = "暂无日志")
-        } else {
+            Spacer(Modifier.height(14.dp))
             // 日志正文一行一个，只渲染看得见的那些。
             //
             // 以前是把两千行塞进一个 Text、再套一层 1dp 圆角描边：
@@ -240,40 +248,31 @@ internal fun LogScreen(onBack: () -> Unit) {
 }
 
 @Composable
-private fun Boxed(text: String) {
-    Column(
+private fun LogAction(
+    text: String,
+    muted: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val source = remember { MutableInteractionSource() }
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .glass(16.dp, raised = false)
-            .padding(14.dp),
+            .heightIn(min = 48.dp)
+            .pressScale(source, pressedScale = 0.94f, enabled = enabled)
+            .clickable(interactionSource = source, enabled = enabled, onClick = onClick, role = Role.Button),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
             style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.5.sp,
-            lineHeight = 16.sp,
+            color = (if (muted) Ink.muted else Ink.accent).let { if (enabled) it else Ink.muted.copy(alpha = 0.5f) },
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Ink.raised.copy(alpha = 0.5f))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         )
     }
-}
-
-@Composable
-private fun LogAction(text: String, muted: Boolean = false, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Text(
-        text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (muted) Ink.muted else Ink.accent,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier
-            .pressScale(source, pressedScale = 0.94f)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Ink.raised.copy(alpha = 0.5f))
-            .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    )
 }
 
 private fun formatSize(bytes: Long): String = when {
@@ -299,8 +298,9 @@ private fun shareLog(context: Context, text: String): Boolean = runCatching {
         clipData = ClipData.newRawUri("盒签日志", uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, "发送日志").apply {
+    val chooser = Intent.createChooser(intent, "发送日志").apply {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    })
-    true
+    }
+    // 和分享历史一样走 startActivityKept：不再让「最近任务隐藏」把任务连同分享一起结束
+    startActivityKept(context, chooser)
 }.getOrDefault(false)

@@ -94,11 +94,13 @@ internal object PushDigest {
      * 都不替换它，汇总里要留的是真正签到那一次的奖励。
      */
     fun merge(entries: List<PushEntry>, entry: PushEntry): List<PushEntry> {
-        val old = entries.firstOrNull { it.id == entry.id }
+        // 按「账号 + 归属日」去重：跨天残留的旧结果不能被今天的新结果盖掉，
+        // 也不能拿旧账号的成功条目压住新一天/新账号的失败。
+        val old = entries.firstOrNull { it.id == entry.id && it.runDay == entry.runDay }
         if (old != null && old.success && (!entry.success || entry.text.contains("今天已完成"))) {
             return entries
         }
-        return entries.filterNot { it.id == entry.id } + entry
+        return entries.filterNot { it.id == entry.id && it.runDay == entry.runDay } + entry
     }
 
     /** 汇总还要等的账号：今天该跑，而且要么还有排定没到点，要么还没有结果。 */

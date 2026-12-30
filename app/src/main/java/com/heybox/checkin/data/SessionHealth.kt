@@ -77,8 +77,13 @@ internal object SessionHealth {
     ): List<AccountHealth> = accounts.map { entry ->
         val expiresAt = entry.expiresAt
         val days = daysLeft(expiresAt, now)
-        val expiring = days != null && days <= EXPIRING_DAYS
-        val expiringText = "登录 $days 天后到期"
+        val expiredByTime = expiresAt != null && expiresAt <= now
+        val expiring = !expiredByTime && days != null && days <= EXPIRING_DAYS
+        val expiringText = when {
+            days == null -> "登录态已过期"
+            days <= 0 -> "登录态今天到期"
+            else -> "登录 $days 天后到期"
+        }
         val probe = probes[entry.ref]
         val state = when (probe) {
             is SessionProbeResult.Expired -> HealthState.EXPIRED
@@ -86,7 +91,7 @@ internal object SessionHealth {
             SessionProbeResult.Unsupported -> HealthState.UNSUPPORTED
             is SessionProbeResult.Ok -> if (expiring) HealthState.EXPIRING else HealthState.OK
             null -> when {
-                entry.expired -> HealthState.EXPIRED
+                entry.expired || expiredByTime -> HealthState.EXPIRED
                 expiring -> HealthState.EXPIRING
                 else -> HealthState.OK
             }
@@ -97,7 +102,7 @@ internal object SessionHealth {
             SessionProbeResult.Unsupported -> "这个平台暂时没有只读探测"
             is SessionProbeResult.Ok -> if (expiring) expiringText else "正常"
             null -> when {
-                entry.expired -> "登录已过期"
+                entry.expired || expiredByTime -> "登录已过期"
                 expiring -> expiringText
                 else -> "正常"
             }

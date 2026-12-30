@@ -58,24 +58,27 @@ internal fun RunStatusScreen(
     accounts: List<AccountEntry>,
     states: Map<AccountRef, AccountCardState>,
     resumeTick: Int,
+    /** 数据变化（一次执行结束、跨天等）；7 天统计与失败列表要跟着刷新。 */
+    refreshTick: Int = resumeTick,
     previewHistory: Map<com.heybox.checkin.data.Platform, List<RunRecord>>? = null,
     onBack: () -> Unit,
     onOpenAccount: (AccountRef) -> Unit,
 ) {
     val context = LocalContext.current
     val store = remember { SessionStore(context) }
-    val now = System.currentTimeMillis()
+    val now = remember(resumeTick, refreshTick) { System.currentTimeMillis() }
     val running by RunState.running.collectAsStateWithLifecycle()
     val runningRef by RunState.account.collectAsStateWithLifecycle()
     val stage by RunState.stage.collectAsStateWithLifecycle()
     val runningEntry = runningRef?.let { ref -> accounts.firstOrNull { it.ref == ref } }
     var activity by remember { mutableStateOf<RecentActivity?>(null) }
     var latestFailure by remember { mutableStateOf<Pair<AccountEntry, RunRecord>?>(null) }
-    val watchdogOk = remember(resumeTick) { watchdogRegistered(context) }
-    val watchdogLast = remember(resumeTick) { store.watchdogLastAt() }
+    val watchdogOk = remember(resumeTick, refreshTick) { watchdogRegistered(context) }
+    val watchdogLast = remember(resumeTick, refreshTick) { store.watchdogLastAt() }
 
     // 历史解析放 IO：一年 × 多账号不能在主线程扫。
-    LaunchedEffect(accounts, resumeTick, previewHistory) {
+    // refreshTick 变化（后台执行结束）也要重算，不能停在进页时的旧统计。
+    LaunchedEffect(accounts, resumeTick, refreshTick, previewHistory, running) {
         val result = withContext(Dispatchers.IO) {
             val histories = accounts.map { entry ->
                 previewHistory?.get(entry.platform) ?: AccountRegistry.history(context, entry.ref)
@@ -113,7 +116,12 @@ internal fun RunStatusScreen(
                 accounts.isEmpty() -> {
                     Text("还没有账号", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
                     Spacer(Modifier.height(4.dp))
-                    Text("先添加一个平台，登录后才会排定时。", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp)
+                    Text(
+                        "先到「今天」页添加一个平台，登录后才会排定时。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.5.sp,
+                    )
                 }
                 !plan.scheduled -> {
                     Text("自动签到已关闭", style = MaterialTheme.typography.titleMedium, color = Ink.ink)

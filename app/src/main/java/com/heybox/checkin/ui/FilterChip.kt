@@ -4,8 +4,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.ui.theme.Ink
@@ -49,12 +52,12 @@ internal fun FilterChip(
         MotionToken.Control.spec(scale),
         label = "chipBackground",
     )
-    Row(
+    // 外层 48dp 是触控区，里面的胶囊保持原来的视觉大小
+    Box(
         modifier = modifier
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .heightIn(min = 48.dp)
             .pressScale(source, pressedScale = 0.94f)
-            .clip(RoundedCornerShape(99.dp))
-            .background(bg)
             // 用 selectable 而不是 clickable：屏幕阅读器要能念出「已选中」
             .selectable(
                 selected = selected,
@@ -62,21 +65,29 @@ internal fun FilterChip(
                 indication = LocalIndication.current,
                 role = Role.RadioButton,
                 onClick = onClick,
-            )
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        if (leading != null) {
-            leading()
-            Spacer(Modifier.width(6.dp))
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(99.dp))
+                .background(bg)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (leading != null) {
+                leading()
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) Ink.ink else Ink.muted,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
-        Text(
-            label,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selected) Ink.ink else Ink.muted,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
     }
 }

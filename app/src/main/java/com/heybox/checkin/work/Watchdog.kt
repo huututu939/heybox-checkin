@@ -34,6 +34,40 @@ object Watchdog {
 
     internal const val JOB_ID = 7
     private const val INTERVAL_MS = 4 * 3600_000L
+    private const val DAY_MS = 86_400_000L
+
+    /** 常规重试排着时，截止检查往后挪到重试之后多久再看：够一次完整执行跑完。 */
+    private const val RETRY_SETTLE_MS = 7 * 60_000L
+
+    /**
+     * 一次执行对应的执行窗口。`endHour = 24` 时窗口跨到次日 0 点，
+     * 凌晨的迟到容差仍属于昨天那一轮，不能按「今天」的窗口算。
+     */
+    private data class WindowBounds(val start: Long, val end: Long, val anchor: Long)
+
+    private fun windowBounds(now: Long, startHour: Int, endHour: Int): WindowBounds {
+        val start = startHour.coerceIn(0, 23)
+        val end = endHour.coerceIn(start + 1, 24)
+        val todayStart = Calendar.getInstance().apply {
+            timeInMillis = now
+            set(Calendar.HOUR_OF_DAY, start)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        if (end == 24 && now < todayStart) {
+            return WindowBounds(
+                start = todayStart - DAY_MS,
+                end = todayStart,
+                anchor = todayStart - 1,
+            )
+        }
+        return WindowBounds(
+            start = todayStart,
+            end = todayStart + (end - start) * 3600_000L,
+            anchor = now,
+        )
+    }
 
     /**
      * 值得在当晚再试一次的失败：登录、验证码、限流再试也没用。
@@ -81,12 +115,16 @@ object Watchdog {
         hasRecordToday: Boolean,
         windowStartHour: Int,
         lateDeadline: Long = Long.MAX_VALUE,
+        /** 窗口起点；跨午夜窗口在次日凌晨检查时传昨天窗口的起点，默认按 [now] 当天算。 */
+        windowStartAt: Long? = null,
+        /** 窗口终点；传了就用它判断「还有闹钟没到点」，跨午夜时排到下一轮的不算。 */
+        windowEndAt: Long? = null,
     ): Boolean {
         if (ranToday || hasRecordToday) return false
         // 超过窗口结束 +2 小时的迟到容差就不再自动补：那个时间点应该由
         // 未执行提醒告诉用户，而不是在深夜突然跑一遍。
         if (now > lateDeadline) return false
-        val start = Calendar.getInstance().apply {
+        val start = windowStartAt ?: Calendar.getInstance().apply {
             timeInMillis = now
             set(Calendar.HOUR_OF_DAY, windowStartHour.coerceIn(0, 23))
             set(Calendar.MINUTE, 0)
@@ -95,8 +133,14 @@ object Watchdog {
         }.timeInMillis
         // 还没到窗口，不打扰用户设定的时段
         if (now < start) return false
-        // 今天还有闹钟没到点：别抢在随机时刻之前执行，否则随机窗口就白设了
-        if (nextTrigger > now && Scheduler.isSameLocalDay(nextTrigger, now)) return false
+        // 这轮窗口里还有闹钟没到点：别抢在随机时刻之前执行，否则随机窗口就白设了。
+        // 跨午夜的窗口要拿本轮窗口的终点比；按「同一天」比会把下一轮 22:00 当成本轮未到点。
+        val pending = if (windowEndAt != null) {
+            nextTrigger > now && nextTrigger < windowEndAt
+        } else {
+            nextTrigger > now && Scheduler.isSameLocalDay(nextTrigger, now)
+        }
+        if (pending) return false
         return true
     }
 
@@ -116,9 +160,11 @@ object Watchdog {
         hasNetwork: Boolean,
         pendingRetry: Boolean = false,
         lateDeadline: Long = Long.MAX_VALUE,
+        /** 判断「这条记录属于今天」用的执行日锚点；跨午夜窗口在次日凌晨检查时传昨天。 */
+        anchor: Long = now,
     ): Boolean {
         if (record == null || record.signed || !record.executed) return false
-        if (!Scheduler.isSameLocalDay(record.at, now)) return false
+        if (!Scheduler.isSameLocalDay(record.at, anchor)) return false
         if (now < windowEnd) return false
         if (now > lateDeadline) return false
         if (!hasNetwork) return false
@@ -144,7 +190,9 @@ object Watchdog {
         Decision.NONE -> false
     }
 
-    /** 周期任务用：不直接起服务，把下一次排到 1 分钟后，由闹钟去拉起。 */
+    /**
+     * 周期任务用：不直接起服务，把下一次排到 1 分钟后，由闹钟去拉起。
+     */
     fun repairAlarm(context: Context, now: Long = System.currentTimeMillis()) {
         SessionStore(context).setWatchdogLastAt(now)
         AccountRegistry.all(context).forEach { entry ->
@@ -153,21 +201,56 @@ object Watchdog {
                 Decision.CATCH_UP -> Scheduler.scheduleNext(context, ref, now = now)
                 Decision.LATE_RETRY -> {
                     if (!takeLateRetry(context, ref)) return@forEach
-                    // rearm 会把截止闹钟与看门狗一起补挂，幂等
-                    Scheduler.rearm(context, now + 60_000L, ref)
-                    // 这次是当晚补签，界面上要能看出来不是正常窗口
-                    AccountRegistry.setNextKind(context, ref, com.heybox.checkin.data.NextKind.CATCHUP)
+                    // rearm 会把截止闹钟与看门狗一起补挂，幂等。
+                    // rearm 失败时它已经把 nextKind 清成 NONE，不能再写回 CATCHUP。
+                    val ok = Scheduler.rearm(context, now + 60_000L, ref)
+                    if (ok) {
+                        // 这次是当晚补签，界面上要能看出来不是正常窗口
+                        AccountRegistry.setNextKind(context, ref, com.heybox.checkin.data.NextKind.CATCHUP)
+                    }
                 }
                 Decision.NONE -> Unit
             }
         }
-        // 汇总推送的兜底闹钟也可能被清掉：过了点还没发出去的，改排到一分钟后由闹钟拉起
+        // 汇总推送的兜底闹钟也可能被清掉：过了点还没发出去的，改排到一分钟后由闹钟拉起。
+        // 跨天的残留（昨天的结果还没推出去）不等今天的兜底时刻，立刻补排。
         val store = SessionStore(context)
-        if (store.pushDigest() && store.pushInbox().isNotEmpty() && now >= Scheduler.digestDeadline(context, now)) {
-            Scheduler.armDigest(context, now + 60_000L)
+        if (store.pushDigest() && store.pushInbox().isNotEmpty()) {
+            val today = AccountRegistry.todayKey(now)
+            val hasOldDay = store.pushInbox().any { it.runDay != today }
+            if (hasOldDay || now >= Scheduler.digestDeadline(context, now)) {
+                Scheduler.armDigest(context, now + 60_000L)
+            }
         }
         // 审计闹钟丢了也要补挂；计划时刻已过的由 MissedRun.checkDue 在 JobService 里补做。
         Scheduler.armNightAudit(context, now)
+    }
+
+    /**
+     * 截止检查当时还有常规重试排着 / 正有账号在跑，所以没动手：在重试之后重挂一次检查。
+     *
+     * 截止闹钟是一次性的；不重挂的话，失败发生在窗口末尾时当晚补签就再也轮不到。
+     * 只检查条件和排闹钟，不扣预算；超过迟到上界/已经是新一轮窗口时返回 false。
+     */
+    fun rearmAfterPendingRetry(
+        context: Context,
+        ref: AccountRef,
+        now: Long = System.currentTimeMillis(),
+    ): Boolean {
+        val store = SessionStore(context)
+        if (!store.scheduledEnabled() || !AccountRegistry.hasCredentials(context, ref)) return false
+        if (AccountRegistry.paused(context, ref) || AccountRegistry.expired(context, ref)) return false
+        val bounds = windowBounds(now, store.windowStart(), store.windowEnd())
+        val lateDeadline = bounds.end + Scheduler.LATE_GRACE_MS
+        val next = AccountRegistry.nextTrigger(context, ref)
+        val checkAt = when {
+            next > now && next <= lateDeadline -> minOf(next + RETRY_SETTLE_MS, lateDeadline)
+            // 重试正在跑（或别的账号占着锁）：过两分钟再看一眼
+            RunLock.isBusy() && now < lateDeadline -> minOf(now + 2 * 60_000L, lateDeadline)
+            else -> return false
+        }
+        if (checkAt <= now) return false
+        return Scheduler.armLateCheck(context, checkAt, ref)
     }
 
     /** 看门狗该做什么：正常补签 / 当晚补签 / 什么都不做。 */
@@ -214,10 +297,11 @@ object Watchdog {
         CheckInService.start(context, ref)
         true
     }.getOrElse {
+        val label = AccountRegistry.all(context).firstOrNull { it.ref == ref }?.label
         Notifications.result(
             context,
             ref = ref,
-            accountLabel = null,
+            accountLabel = label,
             success = false,
             text = "系统拒绝后台启动，补签没跑成；打开 App 手动执行一次",
         )
@@ -231,14 +315,19 @@ object Watchdog {
         if (AccountRegistry.paused(context, ref)) return false
         // 登录过期时补签也是空跑：等用户重新登录（首页会重排）
         if (AccountRegistry.expired(context, ref)) return false
-        val record = AccountRegistry.todayRecord(context, ref, now)
+        val startHour = store.windowStart()
+        val bounds = windowBounds(now, startHour, store.windowEnd())
+        val anchorDay = AccountRegistry.todayKey(bounds.anchor)
+        val record = AccountRegistry.todayRecord(context, ref, bounds.anchor)
         return shouldCatchUp(
             now = now,
             nextTrigger = AccountRegistry.nextTrigger(context, ref),
-            ranToday = AccountRegistry.ranToday(context, ref),
+            ranToday = AccountRegistry.ranToday(context, ref, anchorDay),
             hasRecordToday = record != null,
-            windowStartHour = store.windowStart(),
-            lateDeadline = Scheduler.lateDeadlineMillis(now, store.windowStart(), store.windowEnd()),
+            windowStartHour = startHour,
+            lateDeadline = bounds.end + Scheduler.LATE_GRACE_MS,
+            windowStartAt = bounds.start,
+            windowEndAt = bounds.end,
         )
     }
 
@@ -247,14 +336,21 @@ object Watchdog {
         if (!store.scheduledEnabled() || !AccountRegistry.hasCredentials(context, ref)) return false
         if (AccountRegistry.paused(context, ref)) return false
         if (AccountRegistry.expired(context, ref)) return false
+        val bounds = windowBounds(now, store.windowStart(), store.windowEnd())
+        val record = AccountRegistry.history(context, ref).firstOrNull {
+            Scheduler.isSameLocalDay(it.at, bounds.anchor)
+        }
+        val lateDeadline = bounds.end + Scheduler.LATE_GRACE_MS
         val next = AccountRegistry.nextTrigger(context, ref)
         return shouldLateRetry(
             now = now,
-            record = AccountRegistry.history(context, ref).firstOrNull(),
-            windowEnd = Scheduler.todayWindowEnd(now, store.windowStart(), store.windowEnd()),
+            record = record,
+            windowEnd = bounds.end,
             hasNetwork = hasNetwork(context),
-            pendingRetry = next > now && Scheduler.isSameLocalDay(next, now),
-            lateDeadline = Scheduler.lateDeadlineMillis(now, store.windowStart(), store.windowEnd()),
+            // 重试还在迟到容差内也算「排着」；排到下一轮窗口的闹钟不算
+            pendingRetry = next > now && next <= lateDeadline,
+            lateDeadline = lateDeadline,
+            anchor = bounds.anchor,
         )
     }
 

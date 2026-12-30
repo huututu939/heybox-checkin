@@ -188,7 +188,8 @@ internal object MigrationCrypto {
         val iterations = readInt(container, offset) ?: return null
         offset += 4
         val saltLen = container[offset++].toInt() and 0xFF
-        if (saltLen > 64 || offset + saltLen > container.size) return null
+        // salt 后面至少还要有 nonceLen 这一个字节，offset + saltLen == size 时不能放行
+        if (saltLen > 64 || offset + saltLen >= container.size) return null
         val salt = container.copyOfRange(offset, offset + saltLen)
         offset += saltLen
         val nonceLen = container[offset++].toInt() and 0xFF

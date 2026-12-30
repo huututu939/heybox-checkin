@@ -120,10 +120,19 @@ internal object Platforms {
             // 全部塞进 OTHER 会让平台账号永远不触发补签。
             val kind = when {
                 e is IOException -> FailureKind.NETWORK
-                e is HttpStatusException && e.status >= 500 -> FailureKind.SERVER
+                e is HttpStatusException -> when {
+                    e.status == 401 || e.status == 403 -> FailureKind.SESSION
+                    e.status == 429 -> FailureKind.RATE_LIMIT
+                    e.status >= 500 -> FailureKind.SERVER
+                    else -> FailureKind.OTHER
+                }
                 else -> FailureKind.OTHER
             }
-            PlatformRunResult.failure(message, kind)
+            PlatformRunResult.failure(
+                message,
+                kind,
+                sessionExpired = kind == FailureKind.SESSION,
+            )
         }
     }
 
@@ -242,8 +251,15 @@ internal object Platforms {
         val config = com.heybox.checkin.data.SessionStore(context, slot).load()
             ?: return SessionProbeResult.Expired("小黑盒没有登录")
         return try {
+            val store = com.heybox.checkin.data.SessionStore(context, slot)
             val client = com.heybox.checkin.core.HeyboxClient(config, transport)
-            com.heybox.checkin.core.TaskRunner(client, config.session.heyboxId).inspect()
+            // 必须传入该账号实际开启的分享任务：默认值为全部三个，
+            // 用户关了某个分享后服务端可能不再下发该任务，默认值会把有效账号误判成「无法确认」
+            com.heybox.checkin.core.TaskRunner(
+                client = client,
+                account = config.session.heyboxId,
+                enabledShares = store.enabledShares(),
+            ).inspect()
             SessionProbeResult.Ok()
         } catch (e: com.heybox.checkin.core.SessionExpiredException) {
             SessionProbeResult.Expired(e.message ?: "小黑盒登录已过期")

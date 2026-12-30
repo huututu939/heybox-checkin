@@ -157,6 +157,18 @@ internal fun pendingTimeText(nextAt: Long, now: Long): String = when {
 
 internal fun formatDay(millis: Long): String = DayFormatter.format(localDateTime(millis))
 
+/**
+ * 距到期还有几天：不足一天按 1 天算，已到期返回 0。
+ *
+ * 直接用「毫秒差 / 一天的毫秒数」会截成 0：还剩 12 小时会被当成「0 天后到期」
+ * 甚至「已过期」。这里向上取整，界面上的「N 天后到期」才和真实有效期对得上。
+ */
+internal fun daysUntilExpiry(expiresAt: Long, now: Long): Int {
+    val diff = expiresAt - now
+    if (diff <= 0L) return 0
+    return ((diff + 86_399_999L) / 86_400_000L).toInt()
+}
+
 internal fun formatMonthDay(millis: Long): String = MonthDayFormatter.format(localDateTime(millis))
 
 internal fun hourLabel(hour: Int): String = String.format(Locale.CHINA, "%02d:00", hour)

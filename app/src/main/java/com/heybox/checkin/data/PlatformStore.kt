@@ -119,6 +119,8 @@ internal class PlatformStore(context: Context) {
         val remaining = accounts().filterNot { it.ref == ref }
         prefs.edit().putString(KEY_ACCOUNTS, encodePlatformAccounts(remaining)).apply()
         if (activeRef() == ref) setActiveRef(remaining.firstOrNull()?.ref)
+        // 槽位被删后可能换号：清掉旧账号攒着的汇总结果，别让同槽位的新账号继承它
+        SessionStore(appContext).clearPushEntry(ref.id)
     }
 
     fun activeRef(): AccountRef? = AccountRef.parse(prefs.getString(KEY_ACTIVE, null))
@@ -348,10 +350,28 @@ internal class PlatformStore(context: Context) {
     /** 重登换了账号时更新元数据，避免列表里一直挂着旧昵称/旧 ID。 */
     fun updateIdentity(ref: AccountRef, accountId: String, displayName: String?) {
         if (accountId.isBlank()) return
+        val newId = accountId.take(80)
         val name = displayName?.trim()?.take(40)?.takeIf { it.isNotEmpty() }
-        val list = accounts().map { meta ->
+        val current = accounts()
+        val old = current.firstOrNull { it.ref == ref }
+        if (old != null && old.accountId != newId) {
+            // 同一槽位重登成了另一个账号：历史、今日记录、重试/排程/风控状态都属于旧账号，
+            // 不清掉会被新账号继承（今天可能直接显示「已完成」、连签和年报也会串）。
+            // 选项保留（平台级偏好），暂停状态也清掉——暂停是旧账号的选择。
+            val editor = prefs.edit()
+            val historyEditor = historyPrefs.edit()
+            IDENTITY_RESET_KEYS.forEach { base ->
+                editor.remove(key(ref, base))
+                historyEditor.remove(key(ref, base))
+            }
+            editor.apply()
+            historyEditor.apply()
+            HistoryCache.invalidate(key(ref, KEY_RUN_HISTORY))
+            SessionStore(appContext).clearPushEntry(ref.id)
+        }
+        val list = current.map { meta ->
             if (meta.ref == ref) {
-                meta.copy(accountId = accountId.take(80), displayName = name ?: meta.displayName)
+                meta.copy(accountId = newId, displayName = name ?: meta.displayName)
             } else {
                 meta
             }
@@ -461,7 +481,7 @@ internal class PlatformStore(context: Context) {
     private fun writeToday(ref: AccountRef, record: RunRecord) {
         val day = dayKey(record.at)
         val stored = historyPrefs.getInt(key(ref, KEY_TODAY_DAY), 0)
-        if (!shouldReplaceToday(stored, day)) return
+        if (!shouldReplaceToday(stored, day, todayKey())) return
         historyPrefs.edit()
             .putInt(key(ref, KEY_TODAY_DAY), day)
             .putString(key(ref, KEY_TODAY_RECORD), record.toJsonObject().toString())
@@ -483,6 +503,16 @@ internal class PlatformStore(context: Context) {
         // 备份里带了今天的记录，「今天那条」要跟着更新
         list.firstOrNull { dayKey(it.at) == dayKey(System.currentTimeMillis()) }?.let { writeToday(ref, it) }
         HistoryCache.invalidate(key(ref, KEY_RUN_HISTORY))
+    }
+
+    /** 历史数据解析失败过，原文留在 broken key 里；自检与备份写入据此提示/暂停。 */
+    fun historyCorrupted(ref: AccountRef): Boolean =
+        historyPrefs.contains(key(ref, KEY_RUN_HISTORY_BROKEN)) ||
+            prefs.contains(key(ref, KEY_RUN_HISTORY_BROKEN))
+
+    fun clearHistoryCorrupted(ref: AccountRef) {
+        historyPrefs.edit().remove(key(ref, KEY_RUN_HISTORY_BROKEN)).apply()
+        prefs.edit().remove(key(ref, KEY_RUN_HISTORY_BROKEN)).apply()
     }
 
     fun saveRun(ref: AccountRef, record: RunRecord) {
@@ -598,6 +628,25 @@ internal class PlatformStore(context: Context) {
         val ACCOUNT_KEYS = listOf(
             KEY_COOKIE, KEY_DISPLAY_NAME, KEY_EXPIRED, KEY_PAUSED, KEY_EXPIRES_AT,
             KEY_LAST_RESULT, KEY_LAST_STAGE, KEY_OPTIONS,
+            KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
+            KEY_TODAY_DAY, KEY_TODAY_RECORD,
+            KEY_NEXT_TRIGGER, KEY_NEXT_KIND, KEY_LAST_RUN_DAY,
+            KEY_RETRY_DAY, KEY_RETRY_COUNT,
+            KEY_LATE_RETRY_DAY, KEY_LATE_RETRY_COUNT,
+            KEY_PARTIAL_DAY, KEY_PARTIAL_COUNT,
+            KEY_COIN_BLOCKED_DAY, KEY_FINGERPRINT_REFRESH, KEY_FINGERPRINT_REFRESH_DAY,
+            KEY_SHARE_BLOCKED_UNTIL,
+        )
+
+        /**
+         * 同槽位换成另一个账号时要清掉的 key。
+         *
+         * 与 [ACCOUNT_KEYS] 不同：选项与昵称由登录流程另写、保留平台级偏好，
+         * 只清属于旧账号的历史与运行状态。
+         */
+        val IDENTITY_RESET_KEYS = listOf(
+            KEY_COOKIE, KEY_DISPLAY_NAME, KEY_EXPIRED, KEY_PAUSED, KEY_EXPIRES_AT,
+            KEY_LAST_RESULT, KEY_LAST_STAGE,
             KEY_RUN_RECORD, KEY_RUN_HISTORY, KEY_RUN_HISTORY_BROKEN,
             KEY_TODAY_DAY, KEY_TODAY_RECORD,
             KEY_NEXT_TRIGGER, KEY_NEXT_KIND, KEY_LAST_RUN_DAY,

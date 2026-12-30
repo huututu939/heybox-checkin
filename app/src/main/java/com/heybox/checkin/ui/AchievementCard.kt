@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -154,18 +155,20 @@ internal fun AchievementSeal(
                     .border(1.5.dp, surface, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
+                // 对勾要跟着明暗主题反色：深色主题的成功色是亮绿，白对勾对比度不够
+                val checkColor = Ink.onInk
                 Canvas(Modifier.size(size * 0.13f)) {
                     val w = this.size.width
                     val h = this.size.height
                     drawLine(
-                        color = Color.White,
+                        color = checkColor,
                         start = androidx.compose.ui.geometry.Offset(0f, h * 0.55f),
                         end = androidx.compose.ui.geometry.Offset(w * 0.42f, h),
                         strokeWidth = 1.8.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
                     drawLine(
-                        color = Color.White,
+                        color = checkColor,
                         start = androidx.compose.ui.geometry.Offset(w * 0.42f, h),
                         end = androidx.compose.ui.geometry.Offset(w, h * 0.18f),
                         strokeWidth = 1.8.dp.toPx(),
@@ -200,9 +203,11 @@ internal fun AchievementCard(
         else -> "未开始"
     }
     val dateText = if (state.unlocked) formatAchievementDate(state.achievedAt) else null
+    val source = remember { MutableInteractionSource() }
 
     Column(
         modifier = modifier
+            .pressScale(source, pressedScale = 0.97f)
             .clip(RoundedCornerShape(18.dp))
             .background(
                 Brush.verticalGradient(
@@ -219,7 +224,7 @@ internal fun AchievementCard(
                 )
             }
             .border(1.dp, Ink.line.copy(alpha = 0.85f), RoundedCornerShape(18.dp))
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
             .padding(11.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -237,21 +242,24 @@ internal fun AchievementCard(
                 letterSpacing = 0.6.sp,
             )
             Spacer(Modifier.weight(1f))
-            if (isNew) {
-                Box(
-                    Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(Ink.accent)
-                        .border(1.5.dp, Ink.surface, CircleShape),
-                )
-            } else {
+            // 「新解锁」小点与编号共用同一行高度：点不占字高，
+            // 直接换成一个 6dp 的盒子会让这张卡比同排矮一截。
+            Box(contentAlignment = Alignment.CenterEnd) {
                 Text(
                     text = "No.${(index + 1).toString().padStart(2, '0')}",
-                    color = Ink.muted.copy(alpha = 0.78f),
+                    color = if (isNew) Color.Transparent else Ink.muted.copy(alpha = 0.78f),
                     fontSize = 8.sp,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 )
+                if (isNew) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(Ink.accent)
+                            .border(1.5.dp, Ink.surface, CircleShape),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(3.dp))
@@ -322,15 +330,15 @@ internal fun AchievementCard(
                 maxLines = 1,
             )
         }
-        if (dateText != null) {
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = dateText,
-                color = Ink.muted,
-                fontSize = 8.sp,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-            )
-        }
+        // 日期行始终占位：未解锁卡没有日期，但也要留出这一行，
+        // 否则同一排卡片会一高一矮（已解锁的比未解锁的多一行）。
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = dateText ?: "\u00A0",
+            color = if (dateText != null) Ink.muted else Color.Transparent,
+            fontSize = 8.sp,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+        )
     }
 }
 
@@ -345,14 +353,18 @@ internal fun AchievementEntryCard(
     onClick: () -> Unit,
 ) {
     val displayDef = latest ?: com.heybox.checkin.data.ACHIEVEMENTS.firstOrNull()
-    val latestState = remember(displayDef) {
+    // latest 从 null 异步变成某个成就时，displayDef 可能仍是同一个（如 first）；
+    // 必须把 latest 也当输入，否则会停在首次的「未解锁」状态
+    val latestState = remember(displayDef, latest) {
         displayDef?.let { def ->
-            if (def.id == latest?.id) AchievementState(def, def.target, true, null)
+            if (latest != null && def.id == latest.id) AchievementState(def, def.target, true, null)
             else AchievementState(def, 0, false, null)
         }
     }
+    val source = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
+            .pressScale(source, pressedScale = 0.975f)
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(
@@ -368,7 +380,7 @@ internal fun AchievementEntryCard(
                 Ink.accent.copy(alpha = 0.22f),
                 RoundedCornerShape(20.dp),
             )
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

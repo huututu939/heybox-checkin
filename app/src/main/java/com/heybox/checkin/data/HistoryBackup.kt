@@ -53,6 +53,10 @@ object HistoryBackup {
     /** B 站 / 贴吧的每日备份：key 用「平台:账号 id」，换机后按同一个 id 认领。 */
     fun writeAccount(context: Context, platform: Platform, accountId: String, history: List<RunRecord>) {
         if (history.isEmpty() || accountId.isBlank()) return
+        val ref = PlatformStore(context).accounts()
+            .firstOrNull { it.platform == platform && it.accountId == accountId }?.ref
+        // 历史损坏待恢复时别写：现在这一条会把备份里的长期记录压掉
+        if (ref != null && PlatformStore(context).historyCorrupted(ref)) return
         writeGroup(context, accountKey(platform, accountId), history, claimLegacy = false)
     }
 
@@ -62,7 +66,14 @@ object HistoryBackup {
         history: List<RunRecord>,
         claimLegacy: Boolean,
     ) {
-        val groups = readGroups(context).toMutableMap()
+        // 读不到现有备份（MediaStore 查询/读行失败、文件损坏）时不能拿空 map 覆盖：
+        // 那会把备份里别的平台/账号分组和 legacy 历史一起抹掉。放弃这次写入，下次再试。
+        val existing = readGroupsForWrite(context)
+        if (existing == null) {
+            AppLog.warn(context, "backup", "现有备份读取失败，跳过本次写入以免覆盖其它账号的备份")
+            return
+        }
+        val groups = existing.toMutableMap()
         val legacy = if (claimLegacy) groups.remove(LEGACY).orEmpty() else emptyList()
         // v2 早期格式用裸 heyboxId 当 key：迁移到带平台前缀的新 key，别留两份
         val bareId = key.substringAfter(':', "")
@@ -127,26 +138,36 @@ object HistoryBackup {
     }.toString(2)
 
     /** 解析备份文件；schema 1（以及 schema 2 里暂存的 `legacy`）归到 [LEGACY]，等槽位 0 认领。 */
-    internal fun parseGroups(text: String): Map<String, List<RunRecord>> = runCatching {
+    internal fun parseGroups(text: String): Map<String, List<RunRecord>> =
+        parseGroupsChecked(text) ?: emptyMap()
+
+    /** 与 [parseGroups] 相同，但格式不对/损坏时返回 null（写入方据此决定不要覆盖）。 */
+    private fun parseGroupsChecked(text: String): Map<String, List<RunRecord>>? = runCatching {
         val root = JSONObject(text)
-        if (root.optString("app") != "heybox-checkin") return emptyMap()
+        if (root.optString("app") != "heybox-checkin") return@runCatching null
         if (root.optInt("schema", 1) >= 2) {
-            val array = root.optJSONArray("accounts") ?: return emptyMap()
-            val groups = (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
+            val array = root.optJSONArray("accounts") ?: return@runCatching null
+            val groups = mutableMapOf<String, List<RunRecord>>()
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
                 val id = item.optString("id").trim()
-                if (id.isEmpty()) return@mapNotNull null
-                val records = recordsOf(item.optJSONArray("records")) ?: return@mapNotNull null
-                id to records
-            }.toMap().toMutableMap()
-            val legacy = root.optJSONArray("legacy")?.let { recordsOf(it) }.orEmpty()
+                if (id.isEmpty()) continue
+                val records = recordsOf(item.optJSONArray("records")) ?: return@runCatching null
+                groups[id] = records
+            }
+            val legacyArray = root.optJSONArray("legacy")
+            val legacy = if (legacyArray != null) {
+                recordsOf(legacyArray) ?: return@runCatching null
+            } else {
+                emptyList()
+            }
             if (legacy.isNotEmpty()) groups[LEGACY] = legacy
             groups
         } else {
-            val records = recordsOf(root.optJSONArray("records")) ?: return emptyMap()
+            val records = recordsOf(root.optJSONArray("records")) ?: return@runCatching null
             mapOf(LEGACY to records)
         }
-    }.getOrDefault(emptyMap())
+    }.getOrNull()
 
     private fun recordsOf(array: JSONArray?): List<RunRecord>? {
         if (array == null || array.length() > MAX_IMPORT_RECORDS) return null
@@ -162,6 +183,30 @@ object HistoryBackup {
 
     private fun readGroups(context: Context): Map<String, List<RunRecord>> =
         parseGroups(readRaw(context).orEmpty())
+
+    /**
+     * 供合并写入读取现有备份；没有备份返回空 map，读取/解析失败返回 null。
+     * 只要有一份自己的备份读不出来就返回 null——后面会删掉别的备份行，不能丢内容。
+     */
+    private fun readGroupsForWrite(context: Context): Map<String, List<RunRecord>>? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            val file = File(File(context.getExternalFilesDir(null), "backup"), FILE_NAME)
+            if (!file.exists()) return emptyMap()
+            val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
+            return parseGroupsChecked(raw)
+        }
+        val rows = runCatching { ownedBackups(context) }.getOrNull() ?: return null
+        if (rows.isEmpty()) return emptyMap()
+        val merged = linkedMapOf<String, List<RunRecord>>()
+        rows.forEach { row ->
+            val text = readRow(context, row) ?: return null
+            val parsed = parseGroupsChecked(text) ?: return null
+            parsed.forEach { (key, records) ->
+                merged[key] = mergeByDay(merged[key].orEmpty(), records)
+            }
+        }
+        return merged
+    }
 
     /** 备份文件原文；恢复提示与导入都从这里读。 */
     internal fun readRaw(context: Context): String? = runCatching {

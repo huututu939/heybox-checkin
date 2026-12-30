@@ -127,11 +127,11 @@ internal fun RunRecord.isAchievementSuccess(): Boolean = signed || !executed
 internal fun RunRecord.isAchievementFailure(): Boolean =
     executed && !signed && errorKind != FailureKind.RATE_LIMIT.key
 
-/** 只把真正拿到手的增量算奖励；平台上报的连签天数/角色数等不是奖励。 */
+/** 只把真正拿到手的增量算奖励；平台上报的连签天数/角色数/余额等不是奖励。 */
 internal fun RunRecord.hasAchievementReward(): Boolean {
     if (coinDelta > 0L || (expDelta ?: 0L) > 0L || (batteryDelta ?: 0L) > 0L) return true
-    val nonGain = setOf("days", "week", "signed", "level", "max", "total", "balance", "count")
-    return rewards.any { (key, value) -> value > 0L && key !in nonGain }
+    val gains = platformGainKeys(Platform.fromId(platform))
+    return rewards.any { (key, value) -> value > 0L && key in gains }
 }
 
 /** 一个 dayKey（yyyyMMdd）→ 本地日期。 */

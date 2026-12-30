@@ -91,6 +91,8 @@ class CheckInService : Service() {
                     // 发汇总的这几秒里可能有账号到点被排进了等待队列，顺手接着跑完
                     drainQueue()
                 } finally {
+                    // 汇总期间错过的当晚审计在这里补做
+                    runCatching { MissedRun.checkDue(this@CheckInService) }
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -101,12 +103,12 @@ class CheckInService : Service() {
         if (intent?.action == Scheduler.ACTION_NIGHT_AUDIT) {
             val day = intent.getIntExtra(Scheduler.EXTRA_NIGHT_AUDIT_DAY, 0)
             val busy = job?.isActive == true
-            startForeground(SERVICE_ID, Notifications.serviceNotification(this, null, "正在核对今晚执行…"))
             if (busy) {
-                // 有账号正在跑，说明今天不是「完全没跑」；交给正在跑的那次收尾即可。
-                // 不要在这里 stopForeground，否则会把正在跑的进度通知一起撤掉。
+                // 有账号正在跑：不要在这里 startForeground（会把进度通知刷成审计文案），
+                // 也不 stopForeground（会把进度通知撤掉）；交给正在跑的那次收尾时 checkDue 补做。
                 return START_NOT_STICKY
             }
+            startForeground(SERVICE_ID, Notifications.serviceNotification(this, null, "正在核对今晚执行…"))
             job = scope.launch {
                 try {
                     MissedRun.checkAndNotify(this@CheckInService, day)
@@ -142,6 +144,8 @@ class CheckInService : Service() {
             pending.drop(1).forEach { RunLock.enqueue(it, force = true) }
             job = scope.launch {
                 try {
+                    // 队列里若已有同一个账号（上次残留），直接跑完不要再被 drainQueue 跑第二遍
+                    RunLock.remove(first)
                     val acquired = RunLock.acquire(first)
                     if (acquired == null) {
                         // 锁被别的任务占着：这次也排队，等它跑完
@@ -151,6 +155,7 @@ class CheckInService : Service() {
                         drainQueue()
                     }
                 } finally {
+                    runCatching { MissedRun.checkDue(this@CheckInService) }
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -168,6 +173,9 @@ class CheckInService : Service() {
             defer(ref, force)
             return START_NOT_STICKY
         }
+        // 这个账号可能还留在等待队列里（短闹钟叫醒的就是它自己）：直接启动前先摘掉，
+        // 否则它跑完后 drainQueue 还会把它再取出来跑第二遍。
+        RunLock.remove(ref)
         val acquired = RunLock.acquire(ref)
         if (acquired == null) {
             defer(ref, force)
@@ -185,6 +193,8 @@ class CheckInService : Service() {
                 // 队列里还有就接着跑完，不要等下一个闹钟
                 drainQueue()
             } finally {
+                // 忙时错过的当晚未执行审计在这里补做（执行锁已释放）
+                runCatching { MissedRun.checkDue(this@CheckInService) }
                 // 等队列跑完再停服务。finish() 里停会把 drainQueue 一起取消，
                 // 多账号同时到点时剩下的人只能各自绕一次短闹钟。
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -203,6 +213,12 @@ class CheckInService : Service() {
     private suspend fun drainQueue() {
         while (true) {
             val next = RunLock.pollNextRequest() ?: return
+            // 排队期间账号可能被暂停、删掉、登录过期，或用户关掉了自动签到：
+            // 入队时检查过的条件要再核对一遍，不能凭旧队列继续发签到请求。
+            if (!canRunQueued(next.ref, next.force)) {
+                AppLog.info(this, "run", "跳过等待队列 账号=${next.ref.id} 手动=${next.force}")
+                continue
+            }
             // 锁可能刚被别人抢走（用户手动点了一次执行）：抢不到就放回队列，
             // 等下一个闹钟再试，不能把这个账号丢掉。
             val acquired = RunLock.acquire(next.ref)
@@ -225,12 +241,46 @@ class CheckInService : Service() {
         }
     }
 
+    /**
+     * 等待队列里的账号现在还能不能跑。
+     *
+     * 手动执行（force）不受「每天自动签到」总开关影响；暂停、删除、无凭据、登录过期
+     * 对两种来源都不该再跑。过期账号顺手把下一次排到明天，和闹钟入口的维持周期一致。
+     */
+    private fun canRunQueued(ref: AccountRef, force: Boolean): Boolean {
+        val scheduled = SessionStore(this).scheduledEnabled()
+        if (!force && !scheduled) return false
+        val entry = AccountRegistry.all(this).firstOrNull { it.ref == ref } ?: return false
+        if (entry.paused || !entry.hasCredentials) return false
+        if (entry.expired) {
+            if (!force && scheduled) Scheduler.scheduleNext(this, ref, skipToday = true)
+            return false
+        }
+        return true
+    }
+
+    /** 执行被取消时给当前账号补一个短闹钟（只对仍有效且开着自动签到的账号）。 */
+    private fun requeueCancelled(ref: AccountRef) {
+        val store = SessionStore(this)
+        if (!store.scheduledEnabled()) return
+        val entry = AccountRegistry.all(this).firstOrNull { it.ref == ref } ?: return
+        if (entry.paused || entry.expired || !entry.hasCredentials) return
+        val at = System.currentTimeMillis() + Random.nextLong(60_000L, 120_000L)
+        Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.DEFERRED)
+    }
+
     /** 把队列里剩下的账号各自排一个短闹钟，等下次被叫醒时重新排队。 */
     private fun requeueRest() {
+        // 自动签到关着时，短闹钟到点也会被接收器忽略：别留下一个不会再执行的时间
+        if (!SessionStore(this).scheduledEnabled()) {
+            RunLock.clearQueue()
+            return
+        }
         while (true) {
-            val ref = RunLock.pollNext() ?: return
+            val next = RunLock.pollNextRequest() ?: return
+            if (!canRunQueued(next.ref, next.force)) continue
             val at = System.currentTimeMillis() + Random.nextLong(60_000L, 120_000L)
-            Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.DEFERRED)
+            Scheduler.scheduleWithKind(this, at, next.ref, com.heybox.checkin.data.NextKind.DEFERRED)
         }
     }
 
@@ -257,10 +307,14 @@ class CheckInService : Service() {
     /** 另一个账号占用执行锁：把本账号排进等待队列，等前一个跑完就接上。 */
     private fun defer(ref: AccountRef, force: Boolean = false) {
         val queued = RunLock.enqueue(ref, force)
-        // 队列只在进程内：进程被杀就丢了，靠这个短闹钟把它叫醒。
-        // 不是闹钟，而是「过一会儿再问一次锁空没空」。
-        val at = System.currentTimeMillis() + Random.nextLong(60_000L, 120_000L)
-        Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.DEFERRED)
+        // 自动签到开着才挂短闹钟；关着时短闹钟到点也会被接收器忽略，
+        // 只会给卡片留下一个不会执行的「下次」时间。队列里的账号由当前服务 drainQueue 接续。
+        if (SessionStore(this).scheduledEnabled()) {
+            // 队列只在进程内：进程被杀就丢了，靠这个短闹钟把它叫醒。
+            // 不是闹钟，而是「过一会儿再问一次锁空没空」。
+            val at = System.currentTimeMillis() + Random.nextLong(60_000L, 120_000L)
+            Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.DEFERRED)
+        }
         AppLog.info(this, "run", "账号=${ref.id} 排进等待队列 新排=$queued 队列长度=${RunLock.waitingCount()}")
     }
 
@@ -340,12 +394,15 @@ class CheckInService : Service() {
         val budget = RunBudget(idleLimitMs = IDLE_LIMIT_MS)
         try {
             if (ref.platform == Platform.HEYBOX) {
-                executeHeybox(ref, force, runDay, budget)
+                executeHeybox(ref, force, runDay, budget, lease)
             } else {
-                executePlatform(ref, force, runDay, budget)
+                executePlatform(ref, force, runDay, budget, lease)
             }
         } catch (e: CancellationException) {
             AppLog.warn(this, "run", "执行被取消 账号=$label")
+            // 服务被系统回收/配额超时取消：当前账号既没落记录、next_trigger 也已过期，
+            // 补一个短闹钟等下次叫醒重跑；账号被删/暂停/过期或关闭自动签到时不管。
+            runCatching { requeueCancelled(ref) }
             throw e
         } catch (e: RunTimeoutException) {
             // 被挂起导致超时。先查一次真实状态：超时往往发生在请求已经送达之后，
@@ -432,7 +489,13 @@ class CheckInService : Service() {
 
     /* ------------------------------------------------------------------ 新平台 */
 
-    private suspend fun executePlatform(ref: AccountRef, force: Boolean, runDay: Long, budget: RunBudget) {
+    private suspend fun executePlatform(
+        ref: AccountRef,
+        force: Boolean,
+        runDay: Long,
+        budget: RunBudget,
+        lease: RunLock.Lease,
+    ) {
         val cookies = AccountRegistry.cookies(this, ref)
         if (cookies.isNullOrEmpty()) {
             finish(
@@ -462,7 +525,7 @@ class CheckInService : Service() {
                 // 阶段回调是每次网络往返之后的天然检查点：被冻结后恢复，
                 // 这里会立刻发现「已经很久没进展了」，不至于继续傻等。
                 budget.check("${ref.platform.label} $stage")
-                RunLock.heartbeat()
+                RunLock.heartbeat(lease)
                 AccountRegistry.setLastStage(this, ref, stage)
                 RunState.stage(ref, stage)
                 Notifications.updateService(this, label, stage)
@@ -565,7 +628,13 @@ class CheckInService : Service() {
 
     /* ------------------------------------------------------------------ 小黑盒 */
 
-    private suspend fun executeHeybox(ref: AccountRef, force: Boolean, runDay: Long, budget: RunBudget) {
+    private suspend fun executeHeybox(
+        ref: AccountRef,
+        force: Boolean,
+        runDay: Long,
+        budget: RunBudget,
+        lease: RunLock.Lease,
+    ) {
         val slot = ref.slot
         val store = SessionStore(this, slot)
         // 官方 App 在同一台手机上登录时，用它的真实 device_id 和数美原生令牌。
@@ -609,11 +678,11 @@ class CheckInService : Service() {
                 store.setLastStage(text)
                 RunState.stage(ref, text)
                 Notifications.updateService(this, label, text)
-                RunLock.heartbeat()
+                RunLock.heartbeat(lease)
                 AppLog.info(this, "stage", "阶段=$text 账号=$label")
             },
             onLog = { text ->
-                RunLock.heartbeat()
+                RunLock.heartbeat(lease)
                 AppLog.info(this, "task", "$text 账号=$label")
             },
             enabledShares = store.enabledShares(),
@@ -711,6 +780,8 @@ class CheckInService : Service() {
             (SessionStore(this).successNotify() && !SessionStore.inQuietHours(System.currentTimeMillis()))
         // 一次读取当天进度：成功汇总和下面的执行中通知都用它
         val progress = currentProgress()?.takeIf { it.total > 0 }
+        // 之前失败留下的通知在成功时撤掉，别让通知栏一直劝用户「立即重试」
+        if (success) Notifications.clearResult(this, ref)
         if (postResult) {
             if (success) {
                 // 多账号时所有成功结果合并成一条通知，原地更新进度；单账号保持原来的奖励明细
@@ -731,6 +802,10 @@ class CheckInService : Service() {
         // 任务归属日还是「今天」时才跳过今天：23:58 的任务 00:02 跑完，markRanToday 标的是
         // 昨天与新的一天都不再排主闹钟，整天只剩一个截止闹钟兜底——ROM 把它清掉就漏一天
         val skipToday = Scheduler.isSameLocalDay(runDay, System.currentTimeMillis())
+        // 自动签到关着时（或执行途中被关掉）不排下一次：闹钟到点也会被接收器忽略，
+        // 留下 next_trigger 只会让卡片显示一个不会执行的「下次」时间，手动执行后
+        // 也可能在关闭状态下重新把闹钟挂起来。
+        val autoScheduled = SessionStore(this).scheduledEnabled()
         when {
             success -> {
                 // 奖励对账：连续两天「签到成功但奖励没到账」时提醒一次
@@ -750,19 +825,27 @@ class CheckInService : Service() {
                 }
                 // 断网漏项：这次算成功，但有的任务被断网打断，隔一会儿补跑一次把漏的补上。
                 // 预算单独算（一天一次），用完就按正常节奏排到明天。
-                if (partialRetry && takePartialRetry(ref)) {
-                    val at = System.currentTimeMillis() + Random.nextLong(600_000L, 1_500_000L)
-                    Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.RETRY)
-                    AppLog.info(this, "schedule", "断网漏项，稍后补跑 账号=${ref.id} 时间=$at")
-                } else {
-                    Scheduler.scheduleNext(this, ref, skipToday = skipToday)
+                when {
+                    partialRetry && autoScheduled && takePartialRetry(ref) -> {
+                        val at = System.currentTimeMillis() + Random.nextLong(600_000L, 1_500_000L)
+                        Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.RETRY)
+                        AppLog.info(this, "schedule", "断网漏项，稍后补跑 账号=${ref.id} 时间=$at")
+                    }
+                    autoScheduled -> Scheduler.scheduleNext(this, ref, skipToday = skipToday)
+                    else -> Scheduler.cancel(this, ref)
                 }
             }
-            retry && takeRetry(ref) -> {
+            retry && autoScheduled && takeRetry(ref) -> {
                 val at = System.currentTimeMillis() + Random.nextLong(600_000L, 1_500_000L)
                 Scheduler.scheduleWithKind(this, at, ref, com.heybox.checkin.data.NextKind.RETRY)
             }
-            else -> Scheduler.scheduleNext(this, ref, skipToday = skipToday)
+            else -> {
+                if (autoScheduled) {
+                    Scheduler.scheduleNext(this, ref, skipToday = skipToday)
+                } else {
+                    Scheduler.cancel(this, ref)
+                }
+            }
         }
         // 这里不停前台：队列里可能还有别的账号要跑，推送也还在后面。
         // 提前 stopForeground 会让服务退回后台态，系统随时可能把它收掉：
@@ -880,9 +963,8 @@ class CheckInService : Service() {
      * 独立于本地通知开关（成功通知/夜间静音只影响手机通知）。每个渠道各自失败互不影响，
      * 绝不影响签到、排程与备份。
      */
-    private suspend fun pushAll(message: PushMessage) {
+    private suspend fun pushAll(message: PushMessage): Int =
         com.heybox.checkin.data.PushSender.sendEnabled(this, message)
-    }
 
     /**
      * 汇总动作被触发时重新判断：还有人没结果就继续等，都齐了才发。
@@ -968,11 +1050,11 @@ class CheckInService : Service() {
     private suspend fun flushDigest(day: Int? = null, includeStuck: Boolean = true) {
         Scheduler.cancelDigest(this)
         val store = SessionStore(this)
-        // 账号在执行途中被删掉的，它的结果也不再推
+        // 账号在执行途中被删掉的，它的结果也不再推（也不留在 inbox 里占位/串号）
         val known = AccountRegistry.all(this).map { it.ref.id }.toSet()
         val all = store.pushInbox()
         val entries = all.filter { it.id in known && (day == null || it.runDay == day) }
-        store.setPushInbox(all.filterNot { it in entries })
+        store.setPushInbox(all.filter { it.id in known && it !in entries })
         val now = System.currentTimeMillis()
         val today = dayKey(now)
         val stuck = if (includeStuck && (day == null || day == today)) {
@@ -981,8 +1063,6 @@ class CheckInService : Service() {
         } else {
             emptyList()
         }
-        // 汇总已经带上「今天还没执行」：记下来，晚点的本地审计不要再提醒一遍
-        if (stuck.isNotEmpty()) store.markDigestStuck(day ?: today)
         if (entries.isEmpty() && stuck.isEmpty()) return
         val message = if (entries.size == 1 && stuck.isEmpty()) {
             val only = entries.first()
@@ -995,7 +1075,10 @@ class CheckInService : Service() {
             "push",
             "汇总推送 ${entries.size} 条${if (stuck.isNotEmpty()) " + ${stuck.size} 个未执行" else ""}：${message.title}",
         )
-        pushAll(message)
+        val delivered = pushAll(message)
+        // 只有真的推到至少一个渠道才算「汇总已带上未执行」；没有渠道或发送失败时
+        // 别压掉晚点的本地未执行提醒，否则两条提醒路径全静默。
+        if (stuck.isNotEmpty() && delivered > 0) store.markDigestStuck(day ?: today)
     }
 
     /**

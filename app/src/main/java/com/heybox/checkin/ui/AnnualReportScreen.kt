@@ -122,7 +122,7 @@ internal fun AnnualReportScreen(
         if (data == null) {
             Text("正在整理这一年…", color = Ink.muted, fontSize = 12.sp)
         } else {
-            AnnualHero(data)
+            AnnualHero(data, ongoing = selectedYear == currentYear)
             Spacer(Modifier.height(10.dp))
             AnnualStats(data)
             Spacer(Modifier.height(10.dp))
@@ -165,17 +165,19 @@ internal fun AnnualReportScreen(
 }
 
 @Composable
-private fun AnnualHero(summary: AnnualSummary) {
+private fun AnnualHero(summary: AnnualSummary, ongoing: Boolean) {
     val motion = rememberMotionScale()
     val density = LocalDensity.current
-    var flipped by remember { mutableStateOf(false) }
+    val daysInYear = remember(summary.year) { java.time.Year.of(summary.year).length() }
+    // 切换年份时重置勋章翻面状态：不然新年份一上来就直接显示背面
+    var flipped by remember(summary.year) { mutableStateOf(false) }
     val angle by animateFloatAsState(
         targetValue = if (flipped) 180f else 0f,
         animationSpec = MotionToken.Bounce.spec(motion),
         label = "annualMedal",
     )
-    val glint = remember { Animatable(0f) }
-    LaunchedEffect(flipped) {
+    val glint = remember(summary.year) { Animatable(0f) }
+    LaunchedEffect(flipped, summary.year) {
         if (flipped) {
             glint.snapTo(0f)
             glint.animateTo(1f, tween(700))
@@ -221,7 +223,11 @@ private fun AnnualHero(summary: AnnualSummary) {
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        if (summary.tier == AnnualTier.NONE) "进行中" else summary.tier.label + "章",
+                        when {
+                            ongoing -> "进行中"
+                            summary.tier == AnnualTier.NONE -> "未达铜章"
+                            else -> summary.tier.label + "章"
+                        },
                         color = annualGold(),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -273,8 +279,11 @@ private fun AnnualHero(summary: AnnualSummary) {
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         ) {
             Text(
-                if (summary.tier == AnnualTier.NONE) "进行中 · ${summary.signedDays} / 365 天"
-                else "${summary.tier.label}章 · ${summary.signedDays} / 365 天",
+                when {
+                    ongoing -> "进行中 · ${summary.signedDays} / $daysInYear 天"
+                    summary.tier == AnnualTier.NONE -> "未达铜章 · ${summary.signedDays} / $daysInYear 天"
+                    else -> "${summary.tier.label}章 · ${summary.signedDays} / $daysInYear 天"
+                },
                 color = annualGold(),
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,

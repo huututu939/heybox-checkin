@@ -405,19 +405,21 @@ internal class OppoClient(private val http: PlatformHttp) {
         val byId = dsl.optJSONObject("byId") ?: return emptyList()
         val names = mutableListOf<String>()
         for (index in 0 until cmps.length()) {
-            val name = cmps.opt(index)?.toString() ?: continue
+            // 字符串数组直接是组件名；对象数组不能拿整段 JSON 当 key，留给下面扫 byId
+            val name = cmps.opt(index) as? String ?: continue
             if (name.contains("SignIn")) names += name
         }
-        // 兜底：cmps 可能是对象数组（不同版本的活动页结构），直接扫 byId 的键
-        if (names.isEmpty()) {
-            for (key in byId.keys()) if (key.contains("SignIn")) names += key
-        }
-        return names.take(LEVELS).mapNotNull { name ->
+        fun resolve(keys: List<String>): List<String> = keys.take(LEVELS).mapNotNull { name ->
             byId.optJSONObject(name)
                 ?.optJSONObject("attr")
                 ?.optJSONObject("activityInfo")
                 ?.stringOrNull("activityId")
         }
+        val fromNames = resolve(names)
+        if (fromNames.isNotEmpty()) return fromNames
+        // 兜底：cmps 可能是对象数组（不同版本的活动页结构），这个名字解析不出来时
+        // 直接扫 byId 的键，别让一个都找不到
+        return resolve(byId.keys().asSequence().filter { it.contains("SignIn") }.toList())
     }
 
     /** 累计签到奖：只有当天的累计天数正好命中某一档奖励时才领。 */

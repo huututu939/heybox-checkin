@@ -72,5 +72,10 @@ internal object HistoryCache {
  *
  * 只有不早于已存的那天才覆盖：补签昨天（把昨天的记录写回来）不能把今天的挤掉。
  * 已存为空（0）时随便覆盖。
+ * 已存日期在未来（设备时钟曾被调快过）时，今天的真实记录要能把它顶掉，
+ * 否则 KEY_TODAY_DAY 卡在未来日期，今天记录永远读不到。
  */
-internal fun shouldReplaceToday(storedDay: Int, recordDay: Int): Boolean = storedDay <= recordDay
+internal fun shouldReplaceToday(storedDay: Int, recordDay: Int, todayDay: Int = 0): Boolean {
+    if (todayDay > 0 && storedDay > todayDay && recordDay <= todayDay) return true
+    return storedDay <= recordDay
+}

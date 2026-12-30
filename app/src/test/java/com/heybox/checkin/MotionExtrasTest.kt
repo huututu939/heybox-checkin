@@ -45,7 +45,7 @@ class MotionExtrasTest {
         assertEquals(listOf("resume"), swipeActionsFor(AccountState.PAUSED).map { it.key })
         assertEquals(listOf("relogin"), swipeActionsFor(AccountState.EXPIRED).map { it.key })
         assertEquals(listOf("relogin"), swipeActionsFor(AccountState.NONE).map { it.key })
-        assertEquals("重登", swipeActionsFor(AccountState.EXPIRED).first().label)
+        assertEquals("重新登录", swipeActionsFor(AccountState.EXPIRED).first().label)
         assertEquals("登录", swipeActionsFor(AccountState.NONE).first().label)
     }
 

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -125,29 +129,38 @@ private fun DialogCard(
                     onClick = onDismissRequest,
                 ),
         )
-        Column(
+        // 内容层单独处理键盘和手势条：遮罩仍铺满全屏，卡片在剩余区域内居中，
+        // 输入弹窗的框和保存按钮不会被键盘盖住。
+        Box(
             modifier = Modifier
-                .align(Alignment.Center)
-                .padding(horizontal = 26.dp)
-                .fillMaxWidth()
-                .widthIn(max = 420.dp)
-                .then(
-                    if (scrollable) {
-                        Modifier
-                            .heightIn(max = 560.dp)
-                            .verticalScroll(rememberScrollState())
-                    } else {
-                        Modifier
-                    },
-                )
-                .dialogGlass()
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) {}
-                .padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp),
-            content = content,
-        )
+                .fillMaxSize()
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 26.dp, vertical = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 420.dp)
+                    .then(
+                        if (scrollable) {
+                            Modifier
+                                .heightIn(max = 560.dp)
+                                .verticalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .dialogGlass()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {}
+                    .padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp),
+                content = content,
+            )
+        }
     }
 }
 
@@ -173,29 +186,36 @@ private fun WindowGlassDialog(
                         onClick = onDismissRequest,
                     ),
             )
-            Column(
+            Box(
                 modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 26.dp)
-                    .fillMaxWidth()
-                    .widthIn(max = 420.dp)
-                    .then(
-                        if (scrollable) {
-                            Modifier
-                                .heightIn(max = 560.dp)
-                                .verticalScroll(rememberScrollState())
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .dialogGlass()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) {}
-                    .padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp),
-                content = content,
-            )
+                    .fillMaxSize()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 26.dp, vertical = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 420.dp)
+                        .then(
+                            if (scrollable) {
+                                Modifier
+                                    .heightIn(max = 560.dp)
+                                    .verticalScroll(rememberScrollState())
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .dialogGlass()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {}
+                        .padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 16.dp),
+                    content = content,
+                )
+            }
         }
     }
 }
@@ -271,6 +291,7 @@ internal fun DialogBody(
  * 弹窗底部按钮：右边一个墨色主按钮，左边一个次要文字按钮。
  * [primaryEnabled] 关掉时主按钮变成灰底（下载中之类的状态）。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DialogActions(
     primary: String,
@@ -282,17 +303,19 @@ internal fun DialogActions(
 ) {
     val primarySource = remember { MutableInteractionSource() }
     val secondarySource = remember { MutableInteractionSource() }
-    Row(
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 18.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (secondary != null) {
             TextButton(
                 onClick = onSecondary,
-                modifier = Modifier.pressScale(secondarySource, pressedScale = 0.95f),
+                modifier = Modifier
+                    .pressScale(secondarySource, pressedScale = 0.95f)
+                    .heightIn(min = 48.dp),
                 interactionSource = secondarySource,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
@@ -304,7 +327,7 @@ internal fun DialogActions(
             onClick = onPrimary,
             modifier = Modifier
                 .pressScale(primarySource, pressedScale = 0.95f)
-                .height(42.dp),
+                .heightIn(min = 48.dp),
             enabled = primaryEnabled,
             shape = RoundedCornerShape(13.dp),
             colors = ButtonDefaults.buttonColors(

@@ -959,7 +959,7 @@ internal fun MihoyoStokenDialog(
     onDismiss: () -> Unit,
     onStoken: (cookies: Map<String, String>, accountId: String) -> Unit,
 ) {
-    GlassDialog(onDismissRequest = onDismiss) {
+    GlassDialog(onDismissRequest = onDismiss, scrollable = true) {
         DialogTitle("扫码补全社区凭据")
         Spacer(Modifier.height(8.dp))
         DialogBody("只用于酒馆打卡，不影响已有的游戏签到。")
@@ -1284,34 +1284,44 @@ private fun WebLoginPane(
         finished = true
         verifying = true
         scope.launch {
-            val cookies = found.first
-            val resolved = auth.resolve(platform, cookies)
-            // 网易云的 userId / 微博的 uid、什么值得买的 smzdm_id、vivo 社区的 uid
-            // 只能查接口拿；查不到就别把 Cookie 当账号 id 存进去
-            if (resolved == null &&
-                (platform == Platform.NETEASE || platform == Platform.WEIBO ||
-                    platform == Platform.SMZDM || platform == Platform.VIVO ||
-                    platform == Platform.ZAIMANHUA || platform == Platform.OPPO)
-            ) {
+            try {
+                val cookies = found.first
+                val resolved = auth.resolve(platform, cookies)
+                // 网易云的 userId / 微博的 uid、什么值得买的 smzdm_id、vivo 社区的 uid
+                // 只能查接口拿；查不到就别把 Cookie 当账号 id 存进去
+                if (resolved == null &&
+                    (platform == Platform.NETEASE || platform == Platform.WEIBO ||
+                        platform == Platform.SMZDM || platform == Platform.VIVO ||
+                        platform == Platform.ZAIMANHUA || platform == Platform.OPPO)
+                ) {
+                    verifying = false
+                    finished = false
+                    hint = when (platform) {
+                        Platform.WEIBO -> "还没读到微博登录态，先在网页里完成登录"
+                        Platform.SMZDM -> "还没读到什么值得买账号，确认已登录且网络正常后重试"
+                        Platform.VIVO -> "还没读到 vivo社区 账号，确认已登录且网络正常后重试"
+                        Platform.ZAIMANHUA -> "还没读到再漫画登录态，确认已登录且网络正常后重试"
+                        Platform.OPPO -> "还没读到 OPPO商城 账号，确认已登录且网络正常后重试"
+                        else -> "登录成功但读取账号失败，稍等再点「我已登录」"
+                    }
+                    return@launch
+                }
+                // resolve() 可能补出 smzdm_id、刷新 sess；必须把这份完整 Cookie 落盘
+                val finalCookies = resolved?.cookies ?: cookies
+                onLoggedIn(
+                    finalCookies,
+                    resolved?.accountId ?: auth.accountId(platform, cookies) ?: found.second,
+                    resolved?.displayName,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // 读取账号的接口可能超时/网络抖动/解析异常；不兜住的话遮罩会永远停在
+                // 「正在读取账号…」，自动轮询也因 finished=true 提前退出。
                 verifying = false
                 finished = false
-                hint = when (platform) {
-                    Platform.WEIBO -> "还没读到微博登录态，先在网页里完成登录"
-                    Platform.SMZDM -> "还没读到什么值得买账号，确认已登录且网络正常后重试"
-                    Platform.VIVO -> "还没读到 vivo社区 账号，确认已登录且网络正常后重试"
-                    Platform.ZAIMANHUA -> "还没读到再漫画登录态，确认已登录且网络正常后重试"
-                    Platform.OPPO -> "还没读到 OPPO商城 账号，确认已登录且网络正常后重试"
-                    else -> "登录成功但读取账号失败，稍等再点「我已登录」"
-                }
-                return@launch
+                hint = "读取账号失败，确认网络正常后再点「我已登录」"
             }
-            // resolve() 可能补出 smzdm_id、刷新 sess；必须把这份完整 Cookie 落盘
-            val finalCookies = resolved?.cookies ?: cookies
-            onLoggedIn(
-                finalCookies,
-                resolved?.accountId ?: auth.accountId(platform, cookies) ?: found.second,
-                resolved?.displayName,
-            )
         }
     }
 
@@ -1432,7 +1442,7 @@ private fun WebLoginPane(
 
     if (pasteOpen) {
         var pasteError by remember { mutableStateOf<String?>(null) }
-        GlassDialog(onDismissRequest = { pasteOpen = false }) {
+        GlassDialog(onDismissRequest = { pasteOpen = false }, scrollable = true) {
             DialogTitle("粘贴 Cookie")
             Spacer(Modifier.height(8.dp))
             DialogBody(
@@ -1446,6 +1456,7 @@ private fun WebLoginPane(
                         Platform.SMZDM -> "sess"
                         Platform.VIVO -> "refresh_token"
                         Platform.ZAIMANHUA -> "lginfo、addinfo 或 token"
+                        Platform.BAIDUPAN -> "BDUSS"
                         Platform.OPPO -> "opposhop.cn 域名下的登录 Cookie（整段复制即可）"
                         else -> "SESSDATA 和 DedeUserID"
                     } + " 就行。" +
@@ -1468,6 +1479,7 @@ private fun WebLoginPane(
                             Platform.SMZDM -> "sess=...; smzdm_id=..."
                             Platform.VIVO -> "refresh_token=...; BBS-CSRF-TOKEN=..."
                             Platform.ZAIMANHUA -> "lginfo=...; addinfo=...; token=..."
+                            Platform.BAIDUPAN -> "BDUSS=...=..."
                             Platform.OPPO -> "source_type=504; s_channel=h5_m; ..."
                             else -> "SESSDATA=...; bili_jct=...; DedeUserID=..."
                         },
@@ -1516,6 +1528,7 @@ private fun WebLoginPane(
                         Platform.ZAIMANHUA -> cookies.containsKey("lginfo") ||
                             cookies.containsKey("addinfo") ||
                             cookies.containsKey("token")
+                        Platform.BAIDUPAN -> cookies.containsKey("BDUSS")
                         Platform.OPPO -> cookies.isNotEmpty()
                         else -> cookies.containsKey("SESSDATA") && cookies.containsKey("DedeUserID")
                     }
@@ -1530,12 +1543,18 @@ private fun WebLoginPane(
                     ) {
                         // MUSIC_U / SUB / sess / vivo / 再漫画的会话 Cookie 不能当账号 id：先查账号信息，再交给上层落库
                         scope.launch {
-                            val resolved = auth.resolve(platform, cookies)
-                            if (resolved == null) {
-                                pasteError = "这个 Cookie 读不到账号，可能已经失效"
-                            } else {
-                                pasteOpen = false
-                                onLoggedIn(resolved.cookies, resolved.accountId, resolved.displayName)
+                            try {
+                                val resolved = auth.resolve(platform, cookies)
+                                if (resolved == null) {
+                                    pasteError = "这个 Cookie 读不到账号，可能已经失效"
+                                } else {
+                                    pasteOpen = false
+                                    onLoggedIn(resolved.cookies, resolved.accountId, resolved.displayName)
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                pasteError = "读取账号失败，检查网络后再试"
                             }
                         }
                     } else {

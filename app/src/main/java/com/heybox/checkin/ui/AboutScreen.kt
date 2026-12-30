@@ -88,12 +88,16 @@ private const val URL_REPO_GITEE = "https://gitee.com/hututu00/heybox-checkin"
  */
 @Composable
 fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
+    // 这几层的状态都必须在任何提前 return 之前声明：从许可页返回时要能回到参考项目页，
+    // 声明在后面的话提前 return 期间状态会被销毁、回来直接落到关于首页。
     var showLicenses by remember { mutableStateOf(false) }
+    var showReferences by remember { mutableStateOf(false) }
+    var showLog by remember { mutableStateOf(false) }
+    var showFaq by remember { mutableStateOf(false) }
     if (showLicenses) {
         LicensesScreen(onBack = { showLicenses = false })
         return
     }
-    var showReferences by remember { mutableStateOf(false) }
     if (showReferences) {
         ReferencesScreen(
             onBack = { showReferences = false },
@@ -101,12 +105,10 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         )
         return
     }
-    var showLog by remember { mutableStateOf(false) }
     if (showLog) {
         LogScreen(onBack = { showLog = false })
         return
     }
-    var showFaq by remember { mutableStateOf(false) }
     if (showFaq) {
         FaqScreen(onBack = { showFaq = false })
         return

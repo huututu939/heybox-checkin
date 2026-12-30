@@ -192,7 +192,7 @@ internal class QidianClient(private val http: PlatformHttp) {
             if (sign.risk) {
                 return PlatformRunResult.failure(
                     "起点读书 签到被风控拦截：需要在起点 App 里手动过一次验证码",
-                    FailureKind.OTHER,
+                    FailureKind.CAPTCHA,
                 )
             }
             if (sign.result != 0) {

@@ -101,7 +101,8 @@ internal object AchievementCodec {
 internal class AchievementStore(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("heybox_achievements", Context.MODE_PRIVATE)
-    private val lock = Any()
+    // 锁必须是进程级：调用方每次都会新建 AchievementStore，实例级锁等于没锁
+    private val lock: Any get() = LOCK
 
     fun read(): AchievementStored = synchronized(lock) {
         AchievementCodec.decode(prefs.getString(KEY, null))
@@ -182,5 +183,6 @@ internal class AchievementStore(context: Context) {
 
     private companion object {
         const val KEY = "state"
+        val LOCK = Any()
     }
 }

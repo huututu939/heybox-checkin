@@ -40,7 +40,7 @@ internal fun InboxButton(unread: Int, onClick: () -> Unit) {
     Box {
         Box(
             modifier = Modifier
-                .size(42.dp)
+                .size(48.dp)
                 .pressScale(source, pressedScale = 0.90f)
                 .liquidGlass(
                     spec = LiquidGlassSpecs.Regular,

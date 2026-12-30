@@ -113,6 +113,26 @@ class RunLockTest {
     }
 
     @Test
+    fun `已在队列的账号后来变成手动执行时标记升级`() {
+        RunLock.tryAcquire(heybox0)
+        RunLock.enqueue(heybox1) // 先被闹钟自动排进来
+        assertFalse(RunLock.enqueue(heybox1, force = true))
+        RunLock.release()
+        assertTrue("后一次手动执行不能丢掉 force 标记", RunLock.pollNextRequest()?.force == true)
+    }
+
+    @Test
+    fun `移除后不再从队列取到`() {
+        RunLock.tryAcquire(heybox0)
+        RunLock.enqueue(heybox1)
+        assertTrue(RunLock.remove(heybox1))
+        assertFalse(RunLock.remove(heybox1))
+        RunLock.release()
+        assertNull(RunLock.pollNextRequest())
+        assertEquals(0, RunLock.waitingCount())
+    }
+
+    @Test
     fun `清空队列后没有等待的账号`() {
         RunLock.tryAcquire(heybox0)
         RunLock.enqueue(heybox1)

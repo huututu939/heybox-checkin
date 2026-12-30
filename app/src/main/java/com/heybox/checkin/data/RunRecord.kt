@@ -146,10 +146,15 @@ data class RunRecord(
         // 平台账号每跑一次都会重做任务、重读账本（断网补跑、手动重跑都一样），
         // 以新结论为准——不然经验后来到账了，记录还一直挂着「未入账」。
         // 小黑盒第二次执行只是跳过签到再读余额，那次没有重新判定，保留原来的结论。
-        signUnpaid = if (later.platform == Platform.HEYBOX.id) {
-            signUnpaid || later.signUnpaid
-        } else {
-            later.signUnpaid
+        // 云盘/值得买/夸克按余额对账：同日重跑常只回「今日已签到」、不带奖励字段，
+        // 这次没有重新判定，别把早上记下的「未入账」清掉。
+        signUnpaid = when (later.platform) {
+            Platform.HEYBOX.id -> signUnpaid || later.signUnpaid
+            Platform.CLOUD189.id, Platform.QUARK.id ->
+                if (later.rewards.containsKey("bonus")) later.signUnpaid else signUnpaid || later.signUnpaid
+            Platform.SMZDM.id ->
+                if (later.rewards.containsKey("points_add")) later.signUnpaid else signUnpaid || later.signUnpaid
+            else -> later.signUnpaid
         },
         // 同日重跑经常只是「今天已完成，跳过」，接口不会再返回余额；
         // 不能把早上那次记下的余额快照清掉，否则奖励对账就失去了基线。

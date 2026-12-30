@@ -46,8 +46,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -248,7 +250,8 @@ private fun InboxCard(
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.98f)
             .glass(20.dp, raised = false)
-            .clickable(interactionSource = source, onClick = onToggle)
+            .clickable(interactionSource = source, role = Role.Button, onClick = onToggle)
+            .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
             .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -373,7 +376,7 @@ private fun EmptyInbox(syncing: Boolean, lastCheckOk: Boolean) {
     ) {
         EnvelopeGlyph(modifier = Modifier.size(46.dp), color = Ink.muted.copy(alpha = 0.65f))
         Spacer(Modifier.height(12.dp))
-        Text("暂时没有通知", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+        Text("还没有通知", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
         // 同步中的提示在标题下面已经有了；拉取失败才需要在空态里多一句指引
         if (!syncing && !lastCheckOk) {
             Spacer(Modifier.height(5.dp))

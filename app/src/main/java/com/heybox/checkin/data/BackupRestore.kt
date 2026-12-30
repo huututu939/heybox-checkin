@@ -27,6 +27,8 @@ internal object BackupRestore {
     ) {
         val accountCount: Int get() = matches.size
         val totalDays: Int get() = matches.sumOf { it.newDays }
+        /** 计划里涉及的全部备份记录天数（含覆盖同日）；手动导入完成后提示用。 */
+        val recordDays: Int get() = matches.sumOf { it.records.size }
         val isEmpty: Boolean get() = matches.isEmpty()
     }
 
@@ -46,7 +48,9 @@ internal object BackupRestore {
     fun planFromText(context: Context, text: String): Plan? {
         val groups = HistoryBackup.parseGroups(text)
         if (groups.isEmpty()) return null
-        return buildPlan(context, groups) { false }
+        // 手动导入是整段覆盖（overwrite=true）：即使本机已有同一天的记录，
+        // 也要让账号进入计划，否则「同一天已有记录会被备份里的版本覆盖」永远走不到。
+        return buildPlan(context, groups, includeOverlap = true) { false }
     }
 
     fun apply(context: Context, plan: Plan, overwrite: Boolean) {
@@ -65,6 +69,7 @@ internal object BackupRestore {
     private fun buildPlan(
         context: Context,
         groups: Map<String, List<RunRecord>>,
+        includeOverlap: Boolean = false,
         handled: (String) -> Boolean,
     ): Plan {
         val locals = localAccounts(context)
@@ -85,7 +90,7 @@ internal object BackupRestore {
                 .map { dayKey(it.at) }
                 .toSet()
             val newDays = records.count { dayKey(it.at) !in existingDays }
-            if (newDays <= 0) return@forEach
+            if (!includeOverlap && newDays <= 0) return@forEach
             matches += Match(
                 ref = local.local.ref,
                 key = local.key,

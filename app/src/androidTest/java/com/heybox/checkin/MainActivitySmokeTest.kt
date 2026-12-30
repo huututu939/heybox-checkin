@@ -3,6 +3,7 @@ package com.heybox.checkin
 import android.content.Intent
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -80,6 +81,32 @@ class MainActivitySmokeTest {
 
         // 2.9.0 把筛选胶囊换成分组：预览账号今天都完成了，应该能看到「已完成」组
         compose.onAllNodesWithText("已完成").fetchSemanticsNodes().isNotEmpty()
+    }
+
+    @Test
+    fun 全局搜索能直接打开并显示账号结果() {
+        launch(
+            "preview_home" to true,
+            "preview_accounts" to true,
+            "preview_search" to true,
+            "preview_search_query" to "夜航",
+        )
+
+        compose.onNodeWithTag("global_search_field").assertExists()
+        assertTrue(compose.onAllNodesWithText("夜航").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun 成就页点年度报告能打开() {
+        launch("preview_home" to true, "preview_achievements" to true)
+
+        // 年度报告是从成就页里点开的二级页：这里守的是页面栈的层级顺序，
+        // 曾经把成就页排在年度报告前面，点了卡片页面切不过去。
+        compose.onNodeWithText("2026 年度报告").performClick()
+        compose.mainClock.advanceTimeBy(1_500L)
+        compose.waitForIdle()
+
+        compose.onNodeWithText("这一年，签到留下的痕迹。").assertExists()
     }
 
     @Test
@@ -266,13 +293,13 @@ class MainActivitySmokeTest {
     fun 从账号卡进详情再返回不重播整页进场() {
         launch("preview_home" to true, "preview_accounts" to true)
 
-        // 头部汇总 + 折叠摘要行各一个 11（数字跟着预览账号数走：15 个账号里 11 个已完成）
+        // 头部汇总数字（数字跟着预览账号数走）。摘要行可能在首屏外，不把它当必要条件。
         val nines = compose.onAllNodesWithText("11").fetchSemanticsNodes().size
-        assertTrue("今天的汇总数字没出来（预览数据变了？）", nines >= 2)
+        assertTrue("今天的汇总数字没出来（预览数据变了？）", nines >= 1)
 
         // 点开账号卡 → 详情页从卡片矩形长出来
         // （点的是卡片里的名字：点击动作在卡片上，触摸落在文字上照样触发）
-        compose.onAllNodesWithText("备用号")[0].performClick()
+        compose.onAllNodesWithText("阿岚")[0].performClick()
         compose.mainClock.advanceTimeBy(1500L)
         compose.waitForIdle()
         compose.onNodeWithText("← 返回").assertExists()

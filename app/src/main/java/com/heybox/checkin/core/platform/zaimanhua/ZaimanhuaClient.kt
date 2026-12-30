@@ -195,8 +195,11 @@ internal class ZaimanhuaClient(private val http: PlatformHttp) {
             // 签到已经成功，任务列表只是拿积分/连签；不要因为读列表失败就记成签到失败
             claimNetworkIncomplete = true
         } catch (e: Exception) {
-            // 同样不吞签到成功；下次执行会再查状态
+            // 同样不吞签到成功；服务端/限流/解析错误也要标待补跑，不能静默把积分丢掉
+            claimNetworkIncomplete = true
         }
+        // 任务列表返回业务错误（如登录失效/风控）时同样拿不到可领取的积分，标成待补
+        if (tasks != null && tasks.errno != 0) claimNetworkIncomplete = true
 
         var claimedPoints: Long? = null
         val checkTask = tasks?.tasks?.firstOrNull { it.id == CHECKIN_TASK_ID }

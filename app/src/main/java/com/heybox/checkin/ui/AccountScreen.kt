@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
@@ -49,7 +51,7 @@ import com.heybox.checkin.ui.theme.glass
 /**
  * 账号管理二级页：所有平台的所有账号都在这里。
  *
- * 每个账号一行：平台图标、名字、状态。暂停、重登、退出在行内，
+ * 每个账号一行：平台图标、名字、状态。暂停、重新登录、删除在行内，
  * 不再跳二级页——账号多了以后跳转会让操作变长。
  */
 @Composable
@@ -83,6 +85,15 @@ internal fun AccountScreen(
         Text("账号与平台", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
 
         Spacer(Modifier.height(16.dp))
+        if (accounts.isEmpty()) {
+            Text(
+                "还没有账号，点下面添加平台开始。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink.muted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+        }
         accounts.forEach { account ->
             AccountRow(
                 account = account,
@@ -121,13 +132,13 @@ internal fun AccountScreen(
 
     askLogout?.let { target ->
         GlassDialog(onDismissRequest = { askLogout = null }) {
-            DialogTitle("退出「${target.label}」？")
+            DialogTitle("删除「${target.label}」？")
             Spacer(Modifier.height(10.dp))
             DialogBody(
-                "会清掉这个账号的登录态、签到历史和排程，其他账号继续自动签到。",
+                "会清掉这个账号的登录态、签到历史和定时，无法恢复；其他账号继续自动签到。",
             )
             DialogActions(
-                primary = "退出",
+                primary = "删除",
                 onPrimary = {
                     askLogout = null
                     onLogout(target.ref)
@@ -142,7 +153,8 @@ internal fun AccountScreen(
     renameTarget?.let { target ->
         RenameDialog(
             platform = target.platform,
-            current = target.label,
+            // 输入框用原始备注，不要把「平台昵称」误存成备注
+            current = target.alias,
             onDismiss = { renameTarget = null },
             onSave = { name ->
                 renameTarget = null
@@ -165,40 +177,47 @@ private fun RenameButton(onClick: () -> Unit) {
     val tint = Ink.muted
     Box(
         modifier = Modifier
-            .size(22.dp)
-            .clip(RoundedCornerShape(7.dp))
-            .background(Ink.raised)
-            .clickable(onClick = onClick, role = Role.Button)
+            .size(48.dp)
+            .pressScale(source, pressedScale = 0.90f)
+            .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "改名" },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(13.dp)) {
-            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = 1.7.dp.toPx(),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                join = androidx.compose.ui.graphics.StrokeJoin.Round,
-            )
-            val w = size.width
-            val h = size.height
-            // 铅笔：一道斜笔身 + 一个笔尖
-            drawLine(
-                color = tint,
-                start = androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.78f),
-                end = androidx.compose.ui.geometry.Offset(w * 0.80f, h * 0.28f),
-                strokeWidth = stroke.width,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-            )
-            drawPath(
-                path = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(w * 0.14f, h * 0.90f)
-                    lineTo(w * 0.26f, h * 0.86f)
-                    lineTo(w * 0.34f, h * 0.72f)
-                    lineTo(w * 0.22f, h * 0.76f)
-                    close()
-                },
-                color = tint,
-                style = androidx.compose.ui.graphics.drawscope.Fill,
-            )
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(Ink.raised),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(13.dp)) {
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 1.7.dp.toPx(),
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                )
+                val w = size.width
+                val h = size.height
+                // 铅笔：一道斜笔身 + 一个笔尖
+                drawLine(
+                    color = tint,
+                    start = androidx.compose.ui.geometry.Offset(w * 0.30f, h * 0.78f),
+                    end = androidx.compose.ui.geometry.Offset(w * 0.80f, h * 0.28f),
+                    strokeWidth = stroke.width,
+                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                )
+                drawPath(
+                    path = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w * 0.14f, h * 0.90f)
+                        lineTo(w * 0.26f, h * 0.86f)
+                        lineTo(w * 0.34f, h * 0.72f)
+                        lineTo(w * 0.22f, h * 0.76f)
+                        close()
+                    },
+                    color = tint,
+                    style = androidx.compose.ui.graphics.drawscope.Fill,
+                )
+            }
         }
     }
 }
@@ -218,7 +237,7 @@ private fun AccountRow(
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PlatformIcon(platform = account.platform, iconSize = 32, description = account.platform.label)
+            PlatformIcon(platform = account.platform, iconSize = 32, description = null)
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -228,6 +247,9 @@ private fun AccountRow(
                         color = Ink.ink,
                         fontSize = 15.sp,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        // 长名/大字号下先收名字，后面的改名与状态标签始终留在屏幕里
+                        modifier = Modifier.weight(1f, fill = false),
                     )
                     // 改名：铅笔是说动作的图形，和状态标签（对勾、圆点）不是一回事
                     Spacer(Modifier.width(6.dp))
@@ -246,8 +268,8 @@ private fun AccountRow(
                     // 登录快到期：到期后要重新登录，提前标出来比等签到失败强
                     val expiresAt = account.expiresAt
                     if (!account.expired && expiresAt != null) {
-                        val days = ((expiresAt - System.currentTimeMillis()) / 86_400_000L).toInt()
-                        if (days in 0..3) {
+                        val days = daysUntilExpiry(expiresAt, System.currentTimeMillis())
+                        if (days in 1..3) {
                             Spacer(Modifier.width(6.dp))
                             AccountTag("即将到期", Ink.accent)
                         }
@@ -264,35 +286,45 @@ private fun AccountRow(
         }
 
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (account.expired || !account.hasCredentials) {
                 val reloginSource = remember { MutableInteractionSource() }
-                Text(
-                    "重新登录",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.onAccent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+                Box(
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .pressScale(reloginSource, pressedScale = 0.92f)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(Ink.accent)
-                        .clickable(interactionSource = reloginSource, onClick = onRelogin, role = Role.Button)
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                )
+                        .clickable(interactionSource = reloginSource, onClick = onRelogin, role = Role.Button),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "重新登录",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.onAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Ink.accent)
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                    )
+                }
             }
             val logoutSource = remember { MutableInteractionSource() }
-            Text(
-                "退出",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.error,
-                fontSize = 12.sp,
+            Box(
                 modifier = Modifier
+                    .heightIn(min = 48.dp)
                     .pressScale(logoutSource, pressedScale = 0.92f)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(interactionSource = logoutSource, onClick = onLogout, role = Role.Button)
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-            )
+                    .clickable(interactionSource = logoutSource, onClick = onLogout, role = Role.Button),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "删除",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.error,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            }
         }
 
         Spacer(Modifier.height(10.dp))
@@ -316,6 +348,7 @@ private fun AccountRow(
                 onCheckedChange = { onTogglePause(!it) },
                 enabled = !account.expired,
                 colors = switchColors(),
+                modifier = Modifier.semantics { contentDescription = "自动签到" },
             )
         }
     }

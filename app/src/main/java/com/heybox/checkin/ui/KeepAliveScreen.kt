@@ -30,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.KeepAliveItem
@@ -194,7 +196,7 @@ internal fun KeepAliveScreen(
 
         GroupLabel("值守")
         Card {
-            val watchdog = remember(resumeTick) { com.heybox.checkin.data.watchdogRegistered(context) }
+            val watchdog = remember(resumeTick, revision) { com.heybox.checkin.data.watchdogRegistered(context) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -292,6 +294,7 @@ private fun KeepAliveManualRow(
             checked = confirmed,
             onCheckedChange = onToggle,
             colors = switchColors(),
+            modifier = Modifier.semantics { contentDescription = item.title },
         )
     }
 }

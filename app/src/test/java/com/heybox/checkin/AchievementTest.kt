@@ -182,10 +182,15 @@ class AchievementTest {
 
     @Test
     fun `奖励只数真正拿到的增量`() {
-        val withReward = done(2026, 12, 29, Platform.TIEBA, mapOf("forums" to 8))
+        val withReward = done(2026, 12, 29, Platform.SMZDM, mapOf("points_add" to 5))
         val onlyDays = done(2026, 12, 28, Platform.TIEBA, mapOf("days" to 9))
+        // 贴吧的「签到 N 个吧」、微博/森空岛的计数、值得买的余额都不是收益
+        val tiebaForums = done(2026, 12, 27, Platform.TIEBA, mapOf("forums" to 8))
+        val smzdmBalance = done(2026, 12, 26, Platform.SMZDM, mapOf("gold" to 1234))
         assertTrue(withReward.hasAchievementReward())
         assertFalse(onlyDays.hasAchievementReward())
+        assertFalse(tiebaForums.hasAchievementReward())
+        assertFalse(smzdmBalance.hasAchievementReward())
     }
 
     @Test

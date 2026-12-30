@@ -61,9 +61,18 @@ private const val READ_SECONDS = 5
 fun WelcomeScreen(onAccept: () -> Unit) {
     var agreed by remember { mutableStateOf(false) }
     var remaining by remember { mutableIntStateOf(READ_SECONDS) }
+    var visible by remember { mutableStateOf(true) }
 
     // 倒计时只在页面可见时走，退出再回来重新计时，避免「挂后台就跳过阅读」。
-    LaunchedEffect(Unit) {
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        visible = true
+        onPauseOrDispose {
+            visible = false
+            remaining = READ_SECONDS
+        }
+    }
+    LaunchedEffect(visible) {
+        if (!visible) return@LaunchedEffect
         while (remaining > 0) {
             delay(1000)
             remaining -= 1

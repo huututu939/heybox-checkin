@@ -33,6 +33,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -118,7 +120,12 @@ internal fun ToggleRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onChange, colors = switchColors())
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = switchColors(),
+            modifier = Modifier.semantics { contentDescription = title },
+        )
     }
 }
 
@@ -247,7 +254,7 @@ internal fun SegmentedOption(text: String, selected: Boolean, modifier: Modifier
     )
     Box(
         modifier = modifier
-            .height(34.dp)
+            .heightIn(min = 34.dp)
             .pressScale(source, pressedScale = 0.96f)
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
@@ -258,7 +265,8 @@ internal fun SegmentedOption(text: String, selected: Boolean, modifier: Modifier
                 indication = LocalIndication.current,
                 role = Role.RadioButton,
                 onClick = onClick,
-            ),
+            )
+            .padding(horizontal = 4.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -266,6 +274,7 @@ internal fun SegmentedOption(text: String, selected: Boolean, modifier: Modifier
             style = MaterialTheme.typography.bodySmall,
             color = if (selected) Ink.ink else Ink.muted,
             fontSize = 13.sp,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
     }
 }
@@ -293,7 +302,7 @@ internal fun HourStepper(
                 style = NumberSmall,
                 color = Ink.ink,
                 fontSize = 14.sp,
-                modifier = Modifier.height(20.dp),
+                modifier = Modifier.heightIn(min = 20.dp),
             )
             Text(label, style = MaterialTheme.typography.labelSmall, color = Ink.muted, fontSize = 9.sp)
         }
@@ -304,12 +313,11 @@ internal fun HourStepper(
 @Composable
 private fun StepButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
+    // 外层 48dp 可点区，里面仍是 30dp 的小方块，视觉尺寸不变
     Box(
         modifier = Modifier
-            .size(30.dp)
+            .size(48.dp)
             .pressScale(source, pressedScale = 0.90f, enabled = enabled)
-            .clip(RoundedCornerShape(9.dp))
-            .background(if (enabled) Ink.surface else Ink.raised)
             .clickable(
                 interactionSource = source,
                 enabled = enabled,
@@ -318,11 +326,19 @@ private fun StepButton(text: String, enabled: Boolean, onClick: () -> Unit) {
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text,
-            style = NumberSmall,
-            color = if (enabled) Ink.ink else Ink.muted.copy(alpha = 0.5f),
-        )
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (enabled) Ink.surface else Ink.raised),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text,
+                style = NumberSmall,
+                color = if (enabled) Ink.ink else Ink.muted.copy(alpha = 0.5f),
+            )
+        }
     }
 }
 
@@ -365,6 +381,16 @@ internal enum class RowGlyph {
     Scanner,
     /** 文档：月报。 */
     Document,
+    /** 奖章：成就与年度报告。 */
+    Award,
+    /** 柱状图：今日收益。 */
+    Chart,
+    /** 加号：添加平台。 */
+    Plus,
+    /** 信封：收件箱。 */
+    Inbox,
+    /** 齿轮：设置。 */
+    Settings,
 }
 
 /** 低频入口网格里的一项。 */
@@ -601,6 +627,58 @@ internal fun RowIcon(glyph: RowGlyph, iconSize: androidx.compose.ui.unit.Dp = 18
                 drawLine(color, Offset(w * 0.375f, h * 0.5f), Offset(w * 0.625f, h * 0.5f), 1.5.dp.toPx(), StrokeCap.Round)
                 drawLine(color, Offset(w * 0.375f, h * 0.667f), Offset(w * 0.583f, h * 0.667f), 1.5.dp.toPx(), StrokeCap.Round)
             }
+
+            RowGlyph.Award -> {
+                // 奖章：圆章 + 两条绶带
+                drawCircle(color, radius = w * 0.25f, center = Offset(w * 0.5f, h * 0.37f), style = stroke)
+                drawLine(color, Offset(w * 0.38f, h * 0.58f), Offset(w * 0.31f, h * 0.87f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.62f, h * 0.58f), Offset(w * 0.69f, h * 0.87f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.31f, h * 0.87f), Offset(w * 0.5f, h * 0.75f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.69f, h * 0.87f), Offset(w * 0.5f, h * 0.75f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+
+            RowGlyph.Chart -> {
+                // 柱状图：今日收益
+                drawLine(color, Offset(w * 0.17f, h * 0.17f), Offset(w * 0.17f, h * 0.83f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.17f, h * 0.83f), Offset(w * 0.86f, h * 0.83f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.34f, h * 0.67f), Offset(w * 0.34f, h * 0.53f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.5f, h * 0.67f), Offset(w * 0.5f, h * 0.35f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.66f, h * 0.67f), Offset(w * 0.66f, h * 0.44f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+
+            RowGlyph.Plus -> {
+                drawLine(color, Offset(w * 0.5f, h * 0.2f), Offset(w * 0.5f, h * 0.8f), 1.6.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.2f, h * 0.5f), Offset(w * 0.8f, h * 0.5f), 1.6.dp.toPx(), StrokeCap.Round)
+            }
+
+            RowGlyph.Inbox -> {
+                // 信封：收件箱
+                drawRoundRect(
+                    color = color,
+                    topLeft = Offset(w * 0.13f, h * 0.24f),
+                    size = Size(w * 0.74f, h * 0.52f),
+                    cornerRadius = CornerRadius(w * 0.08f),
+                    style = stroke,
+                )
+                drawLine(color, Offset(w * 0.17f, h * 0.3f), Offset(w * 0.5f, h * 0.55f), 1.5.dp.toPx(), StrokeCap.Round)
+                drawLine(color, Offset(w * 0.5f, h * 0.55f), Offset(w * 0.83f, h * 0.3f), 1.5.dp.toPx(), StrokeCap.Round)
+            }
+
+            RowGlyph.Settings -> {
+                // 齿轮：设置
+                drawCircle(color, radius = w * 0.13f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                drawCircle(color, radius = w * 0.31f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                listOf(0f, 90f, 180f, 270f).forEach { angle ->
+                    val rad = angle * kotlin.math.PI.toFloat() / 180f
+                    drawLine(
+                        color,
+                        Offset(w * 0.5f + kotlin.math.cos(rad) * w * 0.31f, h * 0.5f + kotlin.math.sin(rad) * h * 0.31f),
+                        Offset(w * 0.5f + kotlin.math.cos(rad) * w * 0.42f, h * 0.5f + kotlin.math.sin(rad) * h * 0.42f),
+                        1.5.dp.toPx(),
+                        StrokeCap.Round,
+                    )
+                }
+            }
         }
     }
 }
@@ -652,7 +730,8 @@ private fun EntryTile(
             style = MaterialTheme.typography.bodyMedium,
             color = Ink.ink,
             fontSize = 13.sp,
-            maxLines = 1,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }
@@ -731,7 +810,7 @@ internal fun SelfCheckDialog(context: Context, onClose: () -> Unit) {
     var items by remember { mutableStateOf<List<CheckItem>?>(null) }
     LaunchedEffect(Unit) { items = runSelfCheck(context) }
 
-    GlassDialog(onDismissRequest = onClose) {
+    GlassDialog(onDismissRequest = onClose, scrollable = true) {
         DialogTitle("运行自检")
         Spacer(Modifier.height(10.dp))
         val current = items

@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -344,6 +345,10 @@ internal fun AccountCard(
                     style = NumberTiny,
                     color = Ink.muted,
                     fontSize = (subSize * 0.85f).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // 平台名先收窄，把空间留给账号名：大字号下不能把账号名挤成 0 宽
+                    modifier = Modifier.widthIn(max = 88.dp),
                 )
             }
             if (state.subtitle.isNotBlank()) {
@@ -391,7 +396,7 @@ internal fun StatusMark(
             Spacer(Modifier.width(6.dp))
             Text(state.time, style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
         }
-        AccountState.EXPIRED -> SmallAction("重登", Ink.error, onRelogin)
+        AccountState.EXPIRED -> SmallAction("重新登录", Ink.error, onRelogin)
         AccountState.PAUSED -> SmallAction("继续", Ink.ink, onResume)
         AccountState.FAILED -> SmallAction("去修复", Ink.error, onOpen)
         AccountState.NONE -> SmallAction("登录", Ink.accent, onRelogin)
@@ -1140,7 +1145,7 @@ internal fun ProgressHeader(
             Row(verticalAlignment = Alignment.Bottom) {
                 Box(
                     modifier = Modifier
-                        .width(26.dp)
+                        .widthIn(min = 26.dp)
                         .drawBehind {
                             // 光晕垫在数字底下：数字越大越亮
                             val r = size.width * 0.5f

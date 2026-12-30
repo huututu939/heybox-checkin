@@ -220,6 +220,8 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
             prefs.edit().putStringSet(KEY_BACKUP_HANDLED, handled).apply()
         }
         if (currentSlot() == slot) setCurrentSlot(remaining.firstOrNull()?.slot ?: 0)
+        // 槽位被删后可能换号：清掉旧账号攒着的汇总结果，别让同槽位的新账号继承它
+        clearPushEntry(AccountRef.heybox(slot).id)
     }
 
     /** 旧版只有一份裸 key 的凭据：升级后登记为槽位 0，设置当前账号。 */
@@ -366,7 +368,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
     private fun writeToday(record: RunRecord) {
         val day = dayKey(record.at)
         val stored = historyPrefs.getInt(key(KEY_TODAY_DAY), 0)
-        if (!shouldReplaceToday(stored, day)) return
+        if (!shouldReplaceToday(stored, day, dayKey(System.currentTimeMillis()))) return
         historyPrefs.edit()
             .putInt(key(KEY_TODAY_DAY), day)
             .putString(key(KEY_TODAY_RECORD), record.toJsonObject().toString())
@@ -696,6 +698,13 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
 
     internal fun setPushInbox(entries: List<PushEntry>) =
         prefs.edit().putString(KEY_PUSH_INBOX, PushDigest.encode(entries)).apply()
+
+    /** 账号被删除（或换号）时清掉它攒着的汇总结果：账号 id 是槽位，换号后会撞上。 */
+    internal fun clearPushEntry(id: String) {
+        val entries = pushInbox()
+        if (entries.none { it.id == id }) return
+        setPushInbox(entries.filterNot { it.id == id })
+    }
 
     /**
      * 汇总动作撞上正在执行：记一个待冲刷标志，当前任务收尾时立刻重新判断。

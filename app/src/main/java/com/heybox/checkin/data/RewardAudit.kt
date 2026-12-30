@@ -74,7 +74,7 @@ internal fun rewardAuditReport(
                 label = entry.label,
                 platform = entry.platform,
                 // 只数真的由盒签签上的；「其它入口已完成」没有签到奖励可对账
-                signedDays = records.count { it.signed },
+                signedDays = records.count { it.signed && it.executed },
                 unpaidDays = records.count { it.signUnpaid },
                 lastUnpaidAt = records.filter { it.signUnpaid }.maxOfOrNull { it.at },
             )

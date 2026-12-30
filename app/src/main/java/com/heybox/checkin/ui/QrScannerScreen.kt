@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -100,6 +99,15 @@ internal fun QrScannerScreen(
         asked = true
         granted = ok
     }
+    // 去系统设置里把相机权限打开后返回，要立刻重新读权限，否则页面仍停在「被拒绝」。
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        if (!preview &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        ) {
+            granted = true
+        }
+        onPauseOrDispose {}
+    }
     LaunchedEffect(Unit) {
         if (!preview && !granted) {
             asked = true
@@ -115,7 +123,7 @@ internal fun QrScannerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFF0B0D0E))
-            .statusBarsPadding()
+            // 状态栏闪避由外层 App 统一处理，这里再加一层会空出双倍顶部留白
             .navigationBarsPadding(),
     ) {
         if (preview) {

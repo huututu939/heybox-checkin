@@ -222,7 +222,8 @@ object UpdateCheck {
             ?.takeIf { it.isNotEmpty() }
 
         val apk = assets.firstOrNull { it.optString("name").endsWith(".apk", ignoreCase = true) }
-        val body = json.optString("body")
+        // JSON null 用 optString 读出来会是字符串 "null"，弹窗会显示成一行 null
+        val body = if (json.isNull("body")) "" else json.optString("body")
         return UpdateInfo(
             tag = tag,
             url = url,

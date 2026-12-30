@@ -42,13 +42,27 @@ internal fun todayGains(records: Map<AccountRef, RunRecord>): List<TodayGain> {
         unreliable.getOrPut(platform) { mutableSetOf() } += gains.unreliable
     }
     return byPlatform.mapNotNull { (platform, values) ->
-        // 有一项算不准，这一项就不给数字：宁可少说，也不要说错
+        // 有一项算不准，这一项就不给数字：宁可少说，也不要说错。
+        // 0 增量也不占一行（如 B 站经验尚未结算时的「经验 +0」），否则会冒出一个
+        // 「0 个平台」口径对不上的收益平台。
         val unreliableKeys = unreliable[platform].orEmpty()
-        val usable = values.filterKeys { it !in unreliableKeys }
+        val usable = values.filter { (key, value) -> key !in unreliableKeys && value != 0L }
         val lines = RewardRows.gains(platform, usable)
         if (lines.isEmpty()) null else TodayGain(platform, lines)
     }
 }
+
+/**
+ * 今天真的拿到收益的账号。
+ *
+ * 搜索里的「只看今天有收益」按账号判断，不能拿 [todayGains] 的平台合并结果反推：
+ * 同一个平台可能一个账号有收益、另一个没有。
+ */
+internal fun todayGainRefs(records: Map<AccountRef, RunRecord>): Set<AccountRef> =
+    records.filter { (ref, record) ->
+        record.signed && record.error == null &&
+            RewardRows.accountGains(ref.platform, record).values.values.any { it > 0 }
+    }.keys
 
 /**
  * 今天页的收益卡上放几个平台。

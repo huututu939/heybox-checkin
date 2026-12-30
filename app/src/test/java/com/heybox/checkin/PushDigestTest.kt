@@ -69,6 +69,13 @@ class PushDigestTest {
     }
 
     @Test
+    fun `旧日期残留与今天的结果各留一条`() {
+        val old = entry("netease:0", at = 1L, runDay = 20261221)
+        val today = entry("netease:0", success = false, at = 2L, runDay = 20261222)
+        assertEquals(listOf(old, today), PushDigest.merge(listOf(old), today))
+    }
+
+    @Test
     fun `成功过的账号不被之后的失败或空跑替换`() {
         // 手动重试没成、或者再点一次只看到「今天已完成」，都不能把真正签到那次的奖励挤掉
         val ok = entry("netease:0", text = "成长值 +2 · 云贝 +50")

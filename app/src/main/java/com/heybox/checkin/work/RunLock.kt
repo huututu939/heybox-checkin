@@ -95,10 +95,13 @@ object RunLock {
      * 续租：持有者在每一步之后调用，表示「我还活着」。
      *
      * 被冻结时这个方法调不到——租约自然过期，这正是我们要的行为。
+     * 传入 [lease] 时只续自己那一代；锁被抢占后原持有者恢复继续跑，
+     * 它的心跳不能给新持有者续命。
      */
-    fun heartbeat() {
+    fun heartbeat(lease: Lease? = null) {
         while (true) {
             val current = holder.get() ?: return
+            if (lease != null && current.epoch != lease.epoch) return
             val renewed = current.copy(leaseUntil = clock() + LEASE_MS)
             if (holder.compareAndSet(current, renewed)) return
         }
@@ -156,9 +159,26 @@ object RunLock {
     fun enqueue(ref: AccountRef): Boolean = enqueue(ref, force = false)
 
     fun enqueue(ref: AccountRef, force: Boolean): Boolean = synchronized(queueLock) {
-        if (waiting.any { it.ref == ref }) return false
+        val index = waiting.indexOfFirst { it.ref == ref }
+        if (index >= 0) {
+            // 已在队里：后一次是手动执行（force）时把标记升上去，否则会被当成自动执行
+            // 走失败重试预算，和「手动执行失败不再自动重试」的约定相悖。
+            if (force && !waiting[index].force) waiting[index] = QueuedRun(ref, true)
+            return false
+        }
         waiting.addLast(QueuedRun(ref, force))
         true
+    }
+
+    /** 把某个账号从等待队列里拿走（直接启动它时），返回是否确实在队里。 */
+    fun remove(ref: AccountRef): Boolean = synchronized(queueLock) {
+        val index = waiting.indexOfFirst { it.ref == ref }
+        if (index < 0) {
+            false
+        } else {
+            waiting.removeAt(index)
+            true
+        }
     }
 
     /**

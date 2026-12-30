@@ -232,8 +232,18 @@ internal fun DataScreen(
             Spacer(Modifier.height(8.dp))
             DialogBody(
                 buildString {
-                    append("备份里有 ${plan.accountCount} 个账号、${plan.totalDays} 天本机还没有的记录：\n")
-                    plan.matches.forEach { append("· ${it.label} ${it.newDays} 天\n") }
+                    append("备份里有 ${plan.accountCount} 个账号、${plan.recordDays} 天记录")
+                    if (plan.totalDays > 0) {
+                        append("，其中 ${plan.totalDays} 天本机还没有")
+                    } else {
+                        append("（本机都有）")
+                    }
+                    append("：\n")
+                    plan.matches.forEach { match ->
+                        append("· ${match.label} ${match.records.size} 天")
+                        if (match.newDays > 0) append("（新增 ${match.newDays} 天）")
+                        append("\n")
+                    }
                     if (plan.skippedDays > 0) {
                         append("\n另有 ${plan.skippedDays} 天属于未登录的账号，登录后再导入。")
                     }
@@ -252,11 +262,15 @@ internal fun DataScreen(
                             }
                             onHistoryChanged()
                             importMessage = buildString {
-                                append("已恢复 ${plan.accountCount} 个账号、${plan.totalDays} 天记录。")
+                                append("已恢复 ${plan.accountCount} 个账号、${plan.recordDays} 天记录。")
                                 if (plan.skippedDays > 0) {
                                     append("\n另有 ${plan.skippedDays} 天属于未登录的账号，先登录再导入。")
                                 }
                             }
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            importMessage = "导入失败：${describe(e)}，原有记录未受影响。"
                         } finally {
                             importing = false
                         }

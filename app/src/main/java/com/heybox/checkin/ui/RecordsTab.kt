@@ -24,9 +24,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +53,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
 import com.heybox.checkin.data.ACHIEVEMENTS
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRegistry
@@ -145,6 +151,11 @@ internal fun RecordsTab(
         value = withContext(Dispatchers.IO) { achievementStore.stored() }
     }
     val selectedEntry = selected?.let { ref -> accounts.firstOrNull { it.ref == ref } }
+    // 选中的账号被删掉后清掉筛选，别让筛选条停在「没有选中项」、也别让同槽位新账号意外命中
+    LaunchedEffect(accounts) {
+        val ref = selected
+        if (ref != null && accounts.none { it.ref == ref }) selected = null
+    }
 
     // 本月汇总：完成率、热力、未到账天数，都从同一份历史算出来。
     // 以前这些只在月报页里，而月报入口只是记录页右上角一个 12sp 的小字。
@@ -286,7 +297,8 @@ internal fun RecordsTab(
                 )
                 OverviewRow(
                     entry = entry,
-                    done = summary.done,
+                    // 「由其它入口完成」的跳过也算完成，与月报/完成率口径一致
+                    done = summary.done + summary.skipped,
                     failed = summary.failed,
                     last = history.firstOrNull(),
                     onClick = { onOpenAccount(entry.ref) },
@@ -296,7 +308,7 @@ internal fun RecordsTab(
             if (accounts.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        "还没有账号",
+                        "还没有账号 · 到「今天」页底部添加平台",
                         style = MaterialTheme.typography.bodyMedium,
                         color = Ink.muted,
                         fontSize = 13.sp,
@@ -319,7 +331,7 @@ internal fun RecordsTab(
                             fontSize = 15.sp,
                         )
                         OdometerNumber(
-                            value = selectedSummary.done,
+                            value = selectedSummary.done + selectedSummary.skipped,
                             style = NumberSmall,
                             color = Ink.ink,
                             fontSize = 15.sp,
@@ -436,11 +448,12 @@ private fun MonthSummaryCard(
     val entryEnter = rememberEnter(key = "reportEntry", startMs = RecordsMotion.ReportEntryStartMs)
     val auditSource = remember { MutableInteractionSource() }
     val entrySource = remember { MutableInteractionSource() }
-    Card(
-        modifier = Modifier.enterReveal(cardEnter, distance = 22.dp, fromScale = 0.96f),
-    ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(modifier = Modifier.width(92.dp)) {
+        Card(
+            modifier = Modifier.enterReveal(cardEnter, distance = 22.dp, fromScale = 0.96f),
+        ) {
+            Row(verticalAlignment = Alignment.Top) {
+                // 最小宽度保持原布局；大字号下允许这列变宽，100% 和 % 才不会被右边裁掉
+                Column(modifier = Modifier.widthIn(min = 92.dp)) {
                 if (report.isEmpty) {
                     Text(
                         "—",
@@ -655,13 +668,20 @@ private fun MiniHeatDay(
         stepMs = RecordsMotion.HeatColStepMs,
         index = col,
     )
+    val desc = when {
+        day.failed > 0 -> "${day.day}日 失败"
+        day.done + day.skipped > 0 && day.missed == 0 -> "${day.day}日 已完成"
+        day.done + day.skipped > 0 -> "${day.day}日 部分完成"
+        else -> "${day.day}日 无记录"
+    }
     Box(
         modifier = modifier
             .padding(1.5.dp)
             .aspectRatio(1f)
             .enterReveal(enter, distance = 8.dp, fromScale = 0.25f)
             .clip(RoundedCornerShape(5.dp))
-            .background(fill),
+            .background(fill)
+            .semantics { contentDescription = desc },
     )
 }
 
@@ -916,19 +936,29 @@ private fun MonthWeekToggle(label: String, selected: Boolean, onClick: () -> Uni
     val source = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .pressScale(source, pressedScale = 0.92f)
-            .clip(RoundedCornerShape(7.dp))
-            .background(if (selected) Ink.surface else Color.Transparent)
-            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
+            .clickable(interactionSource = source, indication = null, role = Role.Tab, onClick = onClick)
+            .semantics {
+                this.selected = selected
+                stateDescription = if (selected) "已选中" else "未选中"
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (selected) Ink.ink else Ink.muted,
-            fontSize = 10.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        )
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(7.dp))
+                .background(if (selected) Ink.surface else Color.Transparent)
+                .padding(horizontal = 9.dp, vertical = 4.dp),
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) Ink.ink else Ink.muted,
+                fontSize = 10.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            )
+        }
     }
 }
 
@@ -950,7 +980,13 @@ private fun GridDay(
         DayState.DONE -> Ink.success
         DayState.SKIPPED -> Ink.ink.copy(alpha = 0.55f)
         DayState.FAILED -> Ink.error
-        DayState.NONE -> Ink.muted.copy(alpha = 0.45f)
+        DayState.NONE -> Ink.muted.copy(alpha = 0.65f)
+    }
+    val stateText = when (cell.state) {
+        DayState.DONE -> "已完成"
+        DayState.SKIPPED -> "已由其它入口完成"
+        DayState.FAILED -> "失败"
+        DayState.NONE -> "没有记录"
     }
     val source = remember { MutableInteractionSource() }
     Column(
@@ -969,8 +1005,10 @@ private fun GridDay(
             .clickable(
                 interactionSource = source,
                 enabled = cell.state != DayState.NONE,
+                role = Role.Button,
                 onClick = onClick,
             )
+            .semantics { stateDescription = stateText }
             .padding(vertical = if (big) 11.dp else 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

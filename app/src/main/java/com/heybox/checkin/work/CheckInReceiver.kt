@@ -32,7 +32,11 @@ class CheckInReceiver : BroadcastReceiver() {
         if (intent.action == Scheduler.ACTION_DEADLINE) {
             // 暂停的账号不补签；恢复时由界面重新排程。
             if (AccountRegistry.paused(context, ref)) return
-            Watchdog.catchUp(context, ref)
+            if (!Watchdog.catchUp(context, ref)) {
+                // 只是因为有常规重试还排着才没补：在重试之后再检查一次，
+                // 否则一次性截止闹钟就白等了，当晚补签会错过。
+                Watchdog.rearmAfterPendingRetry(context, ref)
+            }
             return
         }
 
@@ -61,15 +65,16 @@ class CheckInReceiver : BroadcastReceiver() {
             CheckInService.start(context, ref)
         } catch (e: Exception) {
             // Android 12+ 少数机型拒绝后台起前台服务：给明确提示并按预算稍后重试，不在接收器里执行任务。
+            val label = AccountRegistry.all(context).firstOrNull { it.ref == ref }?.label
             Notifications.result(
                 context,
                 ref = ref,
-                accountLabel = null,
+                accountLabel = label,
                 success = false,
                 text = "系统拒绝后台启动，稍后会再试一次；反复出现请打开 App 手动执行",
             )
             AccountRegistry.setLastResult(context, ref, "系统拒绝后台启动：${e.javaClass.simpleName}")
-            if (ref.platform == com.heybox.checkin.data.Platform.HEYBOX) {
+            val retryScheduled = if (ref.platform == com.heybox.checkin.data.Platform.HEYBOX) {
                 val store = com.heybox.checkin.data.SessionStore(context, ref.slot)
                 if (store.takeRetry()) {
                     val at = System.currentTimeMillis() + 10 * 60_000L
@@ -79,7 +84,8 @@ class CheckInReceiver : BroadcastReceiver() {
                         if (ok) com.heybox.checkin.data.NextKind.RETRY
                         else com.heybox.checkin.data.NextKind.NONE,
                     )
-                }
+                    ok
+                } else false
             } else {
                 // 平台账号同样要重排，否则 next_trigger 停在过期时间，当天不会再试
                 val platformStore = com.heybox.checkin.data.PlatformStore(context)
@@ -89,7 +95,12 @@ class CheckInReceiver : BroadcastReceiver() {
                     platformStore.setRetryCount(ref, day, used + 1)
                     val at = System.currentTimeMillis() + 10 * 60_000L
                     Scheduler.scheduleWithKind(context, at, ref, com.heybox.checkin.data.NextKind.RETRY)
-                }
+                } else false
+            }
+            if (!retryScheduled) {
+                // 重试预算用完且启动一直被拒：把主闹钟排到下一天，
+                // 别让 next_trigger 停在过去的那一刻、从此没有明天。
+                Scheduler.scheduleNext(context, ref, skipToday = true)
             }
         }
     }

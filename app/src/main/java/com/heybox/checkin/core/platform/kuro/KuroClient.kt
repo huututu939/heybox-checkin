@@ -295,7 +295,12 @@ internal class KuroClient(private val http: PlatformHttp) {
             cookies["devcode"].orEmpty(),
             cookies["distinct_id"].orEmpty(),
         )
-        checkCode(json)
+        // 登录失效在 checkCode 里是私有异常；不接住会冒泡成「探测失败」而不是登录过期
+        try {
+            checkCode(json)
+        } catch (e: SessionExpired) {
+            return SessionProbeResult.Expired("登录已过期")
+        }
         return SessionProbeResult.Ok()
     }
 

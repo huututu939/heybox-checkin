@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +45,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.heybox.checkin.core.platform.PlatformAuthenticator
 import com.heybox.checkin.core.platform.mihoyo.MihoyoGame
 import com.heybox.checkin.data.AccountEntry
@@ -153,7 +157,7 @@ internal fun AccountDetailScreen(
                 Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
             }
             Spacer(Modifier.weight(1f))
-            PlatformIcon(platform = entry.platform, iconSize = 30, description = entry.platform.label)
+            PlatformIcon(platform = entry.platform, iconSize = 30, description = null)
             Spacer(Modifier.width(6.dp))
             Text(
                 entry.platform.label,
@@ -175,7 +179,7 @@ internal fun AccountDetailScreen(
             Text(
                 when {
                     running -> "执行中"
-                    relogin -> "重登"
+                    relogin -> "重新登录"
                     entry.paused -> "继续"
                     busy -> "稍候"
                     else -> "执行"
@@ -437,7 +441,7 @@ internal fun AccountDetailScreen(
                         checked = entry.paused,
                         onCheckedChange = { onTogglePause(it) },
                         colors = switchColors(),
-                        modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                        modifier = Modifier.semantics { contentDescription = "暂停此账号" },
                     )
                 },
             )
@@ -459,9 +463,9 @@ internal fun AccountDetailScreen(
 
     if (askDelete) {
         GlassDialog(onDismissRequest = { askDelete = false }) {
-            DialogTitle("删除这个账号？")
+            DialogTitle("删除「${entry.label}」？")
             Spacer(Modifier.height(8.dp))
-            DialogBody("会清掉「${entry.label}」的登录凭据、历史记录和定时，无法恢复。")
+            DialogBody("会清掉这个账号的登录态、签到历史和定时，无法恢复。")
             DialogActions(
                 primary = "删除",
                 onPrimary = {
@@ -582,7 +586,7 @@ private fun SummaryCard(
     ) {
         // 凭据快到期：先提醒，别等签到失败才发现登录掉了
         val daysLeft = entry.expiresAt?.let {
-            ((it - System.currentTimeMillis()) / 86_400_000L).toInt()
+            daysUntilExpiry(it, System.currentTimeMillis())
         }
         if (daysLeft != null && daysLeft <= 3) {
             val reloginSource = remember { MutableInteractionSource() }
@@ -604,7 +608,7 @@ private fun SummaryCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (daysLeft > 0) "登录态 $daysLeft 天后到期" else "登录态已到期",
+                    if (daysLeft > 0) "登录态 $daysLeft 天后到期" else "登录态已过期",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.ink,
                     fontSize = 12.sp,
@@ -1360,7 +1364,7 @@ private fun ShareTaskRow(
                 checked = id in enabledShares,
                 onCheckedChange = { onToggleShare(id) },
                 colors = switchColors(),
-                modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                modifier = Modifier.semantics { contentDescription = label },
             )
         },
     )
@@ -1387,7 +1391,7 @@ private fun BilibiliTaskRows(
                     checked = options.watch,
                     onCheckedChange = { onToggle("watch", it) },
                     colors = switchColors(),
-                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                    modifier = Modifier.semantics { contentDescription = "观看视频" },
                 )
             },
         )
@@ -1407,7 +1411,7 @@ private fun BilibiliTaskRows(
                     checked = options.share,
                     onCheckedChange = { onToggle("share", it) },
                     colors = switchColors(),
-                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                    modifier = Modifier.semantics { contentDescription = "分享视频" },
                 )
             },
         )
@@ -1419,7 +1423,7 @@ private fun BilibiliTaskRows(
                     checked = options.manga,
                     onCheckedChange = { onToggle("manga", it) },
                     colors = switchColors(),
-                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                    modifier = Modifier.semantics { contentDescription = "漫画签到" },
                 )
             },
         )
@@ -1431,7 +1435,7 @@ private fun BilibiliTaskRows(
                     checked = options.vip,
                     onCheckedChange = { onToggle("vip", it) },
                     colors = switchColors(),
-                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                    modifier = Modifier.semantics { contentDescription = "大会员权益" },
                 )
             },
         )
@@ -1514,7 +1518,7 @@ private fun NeteaseTaskRows(
                     checked = options.vipSign,
                     onCheckedChange = { onToggle("vip_sign", it) },
                     colors = switchColors(),
-                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                    modifier = Modifier.semantics { contentDescription = "黑胶乐签" },
                 )
             },
         )
@@ -1527,7 +1531,7 @@ private fun NeteaseTaskRows(
                     checked = options.autoRenew,
                     onCheckedChange = { onToggle("auto_renew", it) },
                     colors = switchColors(),
-                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                    modifier = Modifier.semantics { contentDescription = "登录态续期" },
                 )
             },
         )
@@ -1597,7 +1601,7 @@ private fun MihoyoGameRow(
                 checked = enabled,
                 onCheckedChange = { onToggle(key, it) },
                 colors = switchColors(),
-                modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                modifier = Modifier.semantics { contentDescription = label },
             )
         },
     )
@@ -1650,7 +1654,7 @@ private fun MihoyoBbsRow(
                     onCheckedChange = onToggle,
                     enabled = !busy,
                     colors = switchColors(),
-                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                    modifier = Modifier.semantics { contentDescription = "酒馆打卡" },
                 )
             },
         )
@@ -1970,7 +1974,7 @@ private fun WorkBuddyTaskRows(
                     checked = options.growth,
                     onCheckedChange = { onToggle("growth", it) },
                     colors = switchColors(),
-                    modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                    modifier = Modifier.semantics { contentDescription = "成长中心" },
                 )
             },
         )
@@ -2003,7 +2007,8 @@ private fun growthState(record: RunRecord?): String? {
 
 /** 详情页里的一行任务：左标题右开关。 */
 @Composable
-private fun DetailTaskRow(    label: String,
+private fun DetailTaskRow(
+    label: String,
     state: String?,
     note: String? = null,
     trailing: (@Composable () -> Unit)? = null,
@@ -2011,29 +2016,51 @@ private fun DetailTaskRow(    label: String,
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .heightIn(min = 52.dp)
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = Ink.ink, fontSize = 14.sp)
             if (note != null) {
                 Spacer(Modifier.height(2.dp))
-                Text(note, style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
+                Text(
+                    note,
+                    style = NumberTiny,
+                    color = Ink.muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         if (state != null) {
-            Text(state, style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
+            Text(
+                state,
+                style = NumberTiny,
+                color = Ink.muted,
+                fontSize = 12.sp,
+                maxLines = 1,
+            )
             if (trailing != null) Spacer(Modifier.width(10.dp))
         }
         trailing?.invoke()
     }
 }
 
+/** 单次签多少个吧：贴在详情里的固定档位，从 30 兜底。 */
+internal val MaxForumSteps = listOf(10, 30, 50, 100)
+
+internal fun maxForumStepIndex(value: Int): Int {
+    val index = MaxForumSteps.indexOf(value)
+    return if (index >= 0) index else MaxForumSteps.indexOf(30)
+}
+
 /** 单次签多少个吧。 */
 @Composable
 private fun MaxForumsStepper(value: Int, onChange: (Int) -> Unit) {
-    val steps = listOf(10, 30, 50, 100)
-    val index = steps.indexOf(value).coerceAtLeast(1)
+    val steps = MaxForumSteps
+    val index = maxForumStepIndex(value)
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
@@ -2042,37 +2069,53 @@ private fun MaxForumsStepper(value: Int, onChange: (Int) -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val decSource = remember { MutableInteractionSource() }
-        Text(
-            "−",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (index == 0) Ink.muted else Ink.ink,
-            fontSize = 15.sp,
+        Box(
             modifier = Modifier
+                .size(48.dp)
                 .pressScale(decSource, pressedScale = 0.88f, enabled = index > 0)
                 .clip(CircleShape)
-                .clickable(interactionSource = decSource, enabled = index > 0) { onChange(steps[index - 1]) }
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-        )
+                .clickable(
+                    interactionSource = decSource,
+                    enabled = index > 0,
+                    role = Role.Button,
+                ) { onChange(steps[index - 1]) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "−",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (index == 0) Ink.muted else Ink.ink,
+                fontSize = 15.sp,
+            )
+        }
         SpringStepValue(
             value = "$value",
             style = NumberSmall,
             color = Ink.ink,
             fontSize = 13.sp,
             modifier = Modifier
-                .width(28.dp)
-                .height(20.dp),
+                .widthIn(min = 28.dp)
+                .heightIn(min = 20.dp),
         )
         val incSource = remember { MutableInteractionSource() }
-        Text(
-            "＋",
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (index == steps.lastIndex) Ink.muted else Ink.ink,
-            fontSize = 15.sp,
+        Box(
             modifier = Modifier
+                .size(48.dp)
                 .pressScale(incSource, pressedScale = 0.88f, enabled = index < steps.lastIndex)
                 .clip(CircleShape)
-                .clickable(interactionSource = incSource, enabled = index < steps.lastIndex) { onChange(steps[index + 1]) }
-                .padding(horizontal = 9.dp, vertical = 3.dp),
-        )
+                .clickable(
+                    interactionSource = incSource,
+                    enabled = index < steps.lastIndex,
+                    role = Role.Button,
+                ) { onChange(steps[index + 1]) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                "＋",
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (index == steps.lastIndex) Ink.muted else Ink.ink,
+                fontSize = 15.sp,
+            )
+        }
     }
 }

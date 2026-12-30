@@ -227,6 +227,43 @@ class WatchdogTest {
         assertEquals(at(2026, 11, 27, 14), Scheduler.lateDeadlineMillis(now, 8, 12))
     }
 
+    /* ------------------------------------------------------ 跨午夜窗口 */
+
+    @Test
+    fun `跨午夜窗口在次日凌晨仍能补签`() {
+        // 22:00–24:00 的截止检查落在次日 00:10，仍属于昨天窗口的迟到容差；
+        // 排到今天 22:00 的下一轮闹钟不能把这一轮补签挡掉
+        val now = at(2026, 11, 28, 0, 10)
+        assertTrue(
+            Watchdog.shouldCatchUp(
+                now = now,
+                nextTrigger = at(2026, 11, 28, 22, 0),
+                ranToday = false,
+                hasRecordToday = false,
+                windowStartHour = 22,
+                lateDeadline = at(2026, 11, 28, 2, 0),
+                windowStartAt = at(2026, 11, 27, 22, 0),
+                windowEndAt = at(2026, 11, 28, 0, 0),
+            ),
+        )
+    }
+
+    @Test
+    fun `跨午夜窗口的当晚补签按归属日判断记录`() {
+        val record = failed(at(2026, 11, 27, 23, 50), FailureKind.NETWORK)
+        assertTrue(
+            Watchdog.shouldLateRetry(
+                now = at(2026, 11, 28, 0, 10),
+                record = record,
+                windowEnd = at(2026, 11, 28, 0, 0),
+                hasNetwork = true,
+                pendingRetry = false,
+                lateDeadline = at(2026, 11, 28, 2, 0),
+                anchor = at(2026, 11, 27, 23, 59),
+            ),
+        )
+    }
+
     /* ------------------------------------------------------ 忙时防抖 */
 
     @Test

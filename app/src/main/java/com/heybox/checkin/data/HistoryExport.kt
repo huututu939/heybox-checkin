@@ -132,16 +132,16 @@ private fun stateText(record: RunRecord): String = when {
 }
 
 internal fun csvField(value: String): String {
-    val quoted =
-        if (value.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
-            "\"" + value.replace("\"", "\"\"") + "\""
-        } else {
-            value
-        }
-    // Excel 公式注入：文本以 = + - @ 开头时前置单引号；纯数字（如 -5）保持原样
+    // Excel 公式注入：文本以 = + - @ 开头时前置单引号；纯数字（如 -5）保持原样。
+    // 单引号要放在引号字段内部，不能加在整个引号字段外面——那会破坏 CSV 转义。
     val risky = value.isNotEmpty() && value[0] in charArrayOf('=', '+', '-', '@') &&
         value.toDoubleOrNull() == null
-    return if (risky) "'$quoted" else quoted
+    val safe = if (risky) "'$value" else value
+    return if (safe.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) {
+        "\"" + safe.replace("\"", "\"\"") + "\""
+    } else {
+        safe
+    }
 }
 
 /* ------------------------------------------------------------------ JSON 备份 */
@@ -248,13 +248,14 @@ internal fun runRecordFromJson(json: org.json.JSONObject, rejectFuture: Boolean 
  * 平台客户端会按自己的语义写这些值：`finish` 已完成、`executed` 跑过但没成、
  * `waiting` 没轮到、`failed` 这个任务失败（网易云云贝/乐签、米游社、森空岛、库街区、
  * 百度网盘、WorkBuddy）、`none` 没绑定角色、`already` 今日已签、`skipped` 跳过（小黑盒已签过、
- * 百度网盘非会员没有成长值任务、WorkBuddy 没有签到活动或企业账号）、`blocked` 被风控暂停。
+ * 百度网盘非会员没有成长值任务、WorkBuddy 没有签到活动或企业账号）、`blocked` 被风控暂停、
+ * `partial` 部分成功（微博超话部分失败）。
  *
  * 少列一个就会「写进去、读出来丢了」：记录页的任务行会从「未开放 / 失败」掉回「待执行」。
  * 新平台加新状态时同步加进来。
  */
 internal val TASK_STATES = setOf(
-    "waiting", "executed", "finish", "blocked", "failed", "none", "already", "skipped",
+    "waiting", "executed", "finish", "blocked", "failed", "none", "already", "skipped", "partial",
 )
 private const val TASK_ID_MAX = 24
 private const val TASK_DELTA_LIMIT = 10_000_000L

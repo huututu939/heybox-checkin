@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.ui.theme.Ink
@@ -56,7 +57,8 @@ internal fun TodayGainCard(
             )
             Spacer(Modifier.width(7.dp))
             Text(
-                "${gains.size} 个平台",
+                // 卡上只显示前几个平台，但这里说的是今天有收益的总数
+                "${gains.size + restCount} 个平台",
                 style = NumberSmall,
                 color = Ink.muted,
                 fontSize = 11.5.sp,
@@ -80,6 +82,7 @@ internal fun TodayGainCard(
                     color = Ink.ink,
                     fontSize = 13.sp,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
@@ -87,7 +90,8 @@ internal fun TodayGainCard(
                     style = NumberSmall,
                     color = Ink.muted,
                     fontSize = 12.sp,
-                    maxLines = 1,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -100,7 +104,11 @@ internal fun TodayGainCard(
                     .fillMaxWidth()
                     .padding(top = 8.dp)
                     .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenAll)
+                    .clickable(
+                        interactionSource = source,
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClick = onOpenAll,
+                    )
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

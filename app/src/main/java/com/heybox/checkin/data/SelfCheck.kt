@@ -97,8 +97,8 @@ suspend fun runSelfCheck(
             ),
         )
         // 历史解析失败时原文被抢救到 run_history_broken，备份写入同时暂停：
-        // 让用户在自检里看见，指引去导入备份恢复
-        val corrupted = store.historyCorrupted()
+        // 让用户在自检里看见，指引去导入备份恢复（所有账号/槽位都要查）
+        val corrupted = AccountRegistry.historyCorrupted(context)
         add(
             CheckItem(
                 label = "签到历史",

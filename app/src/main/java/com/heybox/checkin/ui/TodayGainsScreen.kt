@@ -60,7 +60,7 @@ internal fun TodayGainsScreen(
         Text("今日收益", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
         Spacer(Modifier.height(3.dp))
         Text(
-            if (gains.isEmpty()) "今天还没有签到记录" else "${gains.size} 个平台有收益",
+            if (gains.isEmpty()) "今天还没有可计入的收益" else "${gains.size} 个平台有收益",
             style = MaterialTheme.typography.bodySmall,
             color = Ink.muted,
             fontSize = 11.5.sp,
@@ -69,7 +69,7 @@ internal fun TodayGainsScreen(
 
         if (gains.isEmpty()) {
             Text(
-                "执行一次签到，这里会列出今天各平台领到的东西。",
+                "签到成功后这里会列出各平台领到的收益增量；只计签到次数、没有增量的平台不会出现。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Ink.muted,
                 fontSize = 12.5.sp,

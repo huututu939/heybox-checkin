@@ -32,7 +32,9 @@ internal object MonthlyReportPoster {
     fun render(report: MonthlyReport): Bitmap {
         val platformRows = report.platforms.size.coerceAtLeast(1)
         val calendarRows = ((report.days.size + firstWeekdayOffset(report) + 6) / 7).coerceAtLeast(1)
-        val height = PAD + 40 + 80 + 40 + 150 + calendarRows * 92 + 58 + platformRows * 92 + 150
+        // 排版累计：PAD + 60 + 80 + 62 + 150 + 34 + 52 + 34 = PAD + 472，
+        // 再加每行内容、页脚基线 56 与底边距；少算 10px 会把页脚裁到画布外。
+        val height = PAD + 472 + calendarRows * 92 + platformRows * 92 + 56 + 48
         val bitmap = Bitmap.createBitmap(WIDTH, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(canvasColor)

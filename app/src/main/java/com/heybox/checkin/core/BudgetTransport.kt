@@ -26,11 +26,16 @@ internal class BudgetTransport(
         budget.touch()
         try {
             val response = delegate.executeWithHeaders(request)
-            // 收到响应 = 有进展，重置空闲计时。
+            // 请求期间被系统冻结的话，这里才能发现「距上次进展已过了很久」；
+            // 只 touch 会把冻结时长一笔勾销，空闲预算就白设了。
+            budget.check("请求返回后")
             budget.touch()
             return response
+        } catch (e: RunTimeoutException) {
+            throw e
         } catch (e: Exception) {
-            // 抛异常也算一次尝试结束：否则一次超时重试会把空闲计时一直挂着。
+            // 抛异常也算一次尝试结束：先检查是否冻结超时，再重置空闲计时。
+            budget.check("请求异常后")
             budget.touch()
             throw e
         }

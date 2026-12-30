@@ -99,6 +99,9 @@ class HistoryExportTest {
         val failed = RunRecord.failure(at(2026, 11, 25), "服务异常,稍后重试", FailureKind.SERVER)
         val line = historyCsv(listOf(failed)).trim().lines()[1]
         assertTrue(line.contains("\"服务异常,稍后重试\""))
+        // 公式前缀 + 逗号：单引号要在引号字段内部，不能把双引号顶到第二位
+        assertEquals("\"'=1,2\"", csvField("=1,2"))
+        assertEquals("'=SUM(A1)", csvField("=SUM(A1)"))
     }
 
     @Test

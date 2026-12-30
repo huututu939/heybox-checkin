@@ -188,9 +188,13 @@ class TaskRunner(
             signReward = keepReward(signReward, sign.totalCoin)
             signExp = keepReward(signExp, sign.exp)
         }
+        // 收尾复查请求失败（网络/限流抖动）不能把已完成的签到判成失败：
+        // 签到步骤和分享步骤在各自轮询里都已经确认完成过，这里沿用过程结论。
+        val finalSigned = afterSign?.let { TaskParser.signedToday(it, dayAnchorMs) } ?: true
+        if (afterSign == null) onLog("最终校验请求失败，沿用过程中已确认的签到状态")
         val after = Inspection(
             snapshot = current,
-            signed = afterSign?.let { TaskParser.signedToday(it, dayAnchorMs) } ?: false,
+            signed = finalSigned,
             sign = afterSign,
         )
         if (!after.signed || TaskParser.SHARE_IDS.any { it in enabledShares && after.snapshot.stateOf(it) != "finish" }) {
@@ -285,9 +289,11 @@ class TaskRunner(
     private fun readLedger(): Ledger? = runCatching {
         val root = client.webResult("/store/hcoin/history/", mapOf("offset" to "0", "limit" to "30"))
         val history = root.optJSONArray("history") ?: return@runCatching null
+        // 按本次任务的归属日查流水：23:58 触发、00:01 才收尾时，流水里那笔记在
+        // 触发那天，用当前时间取「今天」会一条都匹配不上，误报奖励未入账。
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.CHINA).apply {
             timeZone = TimeZone.getTimeZone("Asia/Shanghai")
-        }.format(Date())
+        }.format(Date(dayAnchorMs))
         var total = 0L
         var hasInc = false
         val rows = ArrayList<String>()

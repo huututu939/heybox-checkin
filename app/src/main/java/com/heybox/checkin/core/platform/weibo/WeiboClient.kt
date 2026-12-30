@@ -220,6 +220,8 @@ internal class WeiboClient(
             http.get("$WEB/ajax/setting/getPrivacy", cookies = cookies, headers = ajaxHeaders(cookies))
         } catch (e: HeyboxHttpException) {
             if (e.status in 300..399 || e.status == 401 || e.status == 403) throw SessionExpired()
+            // 5xx/429 是服务端故障/限流，不能当作「登录有效」；其它不认识的 4xx 仍保守忽略
+            if (e.status == 429 || e.status >= 500) throw e
             return
         }
         val json = try {

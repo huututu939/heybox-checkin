@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.SessionStore
@@ -248,7 +250,7 @@ internal fun ReadyScreen(
                             if (!preview) store.setStartupConfirmed(it)
                         },
                         colors = switchColors(),
-                        modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                        modifier = Modifier.semantics { contentDescription = "自启动 / 后台运行" },
                     )
                 },
             )
@@ -262,7 +264,7 @@ internal fun ReadyScreen(
                         checked = autoSign,
                         onCheckedChange = { autoSign = it },
                         colors = switchColors(),
-                        modifier = Modifier.size(width = 40.dp, height = 24.dp),
+                        modifier = Modifier.semantics { contentDescription = "每天自动签到" },
                     )
                 },
             )

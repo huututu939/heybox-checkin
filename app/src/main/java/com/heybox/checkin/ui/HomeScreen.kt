@@ -221,6 +221,10 @@ internal fun HomeScreen(
     previewAchievements: Boolean = false,
     /** 走查用：直接打开今年年度报告。 */
     previewAnnual: Boolean = false,
+    /** 走查用：直接打开全局搜索层。 */
+    previewSearch: Boolean = false,
+    /** 走查用：全局搜索层的初始关键词。 */
+    previewSearchQuery: String? = null,
     /** 走查用：直接打开换机迁移页；可指定 home/send/passphrase/scan/preview/result。 */
     previewMigration: String? = null,
     /** 从通知进来时打开奖励对账页一次。 */
@@ -257,6 +261,7 @@ internal fun HomeScreen(
     var showReport by remember { mutableStateOf(previewReport) }
     var showGains by remember { mutableStateOf(false) }
     var showAchievements by remember { mutableStateOf(previewAchievements) }
+    var searchOpen by remember { mutableStateOf(previewSearch) }
     var annualYear by remember {
         mutableStateOf<Int?>(if (previewAnnual) java.time.LocalDate.now().year else null)
     }
@@ -404,9 +409,8 @@ internal fun HomeScreen(
         }
     }
 
-    // 今天各平台的收益：按平台一行，同平台的多个账号合并。
-    // 读的是今天那条记录（与上面算卡片状态是同一份，缓存里取，不会重复解析）。
-    val gains = remember(accounts, previewToday, previewHistory, dataTick, dayTick, runningRef) {
+    // 今天各账号的记录：收益卡和搜索里的「只看有收益」都从这一份取，避免两边口径不同。
+    val todayRecords = remember(accounts, previewToday, previewHistory, dataTick, dayTick, runningRef) {
         if (previewToday != null) {
             previewToday
         } else {
@@ -414,10 +418,13 @@ internal fun HomeScreen(
                 AccountRegistry.todayRecord(context, entry.ref)?.let { entry.ref to it }
             }.toMap()
         }
-    }.let { records ->
-        // 没签成的记录没有收益可言
-        todayGains(records.filterValues { it.signed && it.error == null })
     }
+    // 今天各平台的收益：按平台一行，同平台的多个账号合并。
+    // 没签成的记录没有收益可言。
+    val gains = remember(todayRecords) {
+        todayGains(todayRecords.filterValues { it.signed && it.error == null })
+    }
+    val gainRefs = remember(todayRecords) { todayGainRefs(todayRecords) }
 
     val refreshInbox: () -> Unit = {
         if (previewInbox == null && !inboxSyncing) {
@@ -563,7 +570,15 @@ internal fun HomeScreen(
     fun scheduleAll(): Pair<Long, String> {
         if (previewHistory != null) return plan.nextAt to plan.nextKind
         val list = AccountRegistry.all(context)
-        list.forEach { entry -> Scheduler.scheduleNext(context, entry.ref) }
+        list.forEach { entry ->
+            when {
+                // 没有凭据（登出/重登中）不排：闹钟到点会被跳过、next_trigger 还留着过期时间
+                !entry.hasCredentials -> Scheduler.cancel(context, entry.ref)
+                // 登录已过期只保留到明天的周期，不产生当天的无效唤醒
+                entry.expired -> Scheduler.scheduleNext(context, entry.ref, skipToday = true)
+                else -> Scheduler.scheduleNext(context, entry.ref)
+            }
+        }
         // 界面上要显示所有账号里最早的一次，而不是 detailRef 对应账号的时间
         return earliestNext(context, list)
     }
@@ -647,15 +662,39 @@ internal fun HomeScreen(
         }
     }
 
+    /**
+     * 收起所有二级页与搜索层。
+     *
+     * 通知/快捷方式要直接落到目标页；二级页是按固定优先级叠起来的，
+     * 只要还有任何一层没关，它就可能排在目标页前面，把用户挡在旧页面上。
+     */
+    fun closeSecondaryPages() {
+        inboxOpen = false
+        showPicker = false
+        loginPlatform = null
+        reloginRef = null
+        detailRef = null
+        showAccounts = false
+        showAbout = false
+        showFaq = false
+        showData = false
+        showStatus = false
+        showKeepAlive = false
+        showAudit = false
+        showReport = false
+        showGains = false
+        showAchievements = false
+        annualYear = null
+        showTransfer = false
+        searchOpen = false
+    }
+
     // 通知栏点「重新登录」带过来的账号：进页面后直接开对应登录流程，
     // 先收起其它二级页，否则它们排在 loginPlatform 之前 return，通知就到不了登录页
     LaunchedEffect(reloginRequest) {
         val ref = reloginRequest ?: return@LaunchedEffect
         onReloginRequestConsumed()
-        inboxOpen = false
-        showPicker = false
-        showAccounts = false
-        detailRef = null
+        closeSecondaryPages()
         if (ref.platform == Platform.HEYBOX) {
             onReloginAccount(ref)
         } else {
@@ -669,12 +708,7 @@ internal fun HomeScreen(
         val ref = repairRequest ?: return@LaunchedEffect
         onRepairRequestConsumed()
         if (accounts.any { it.ref == ref }) {
-            inboxOpen = false
-            showPicker = false
-            showAccounts = false
-            showFaq = false
-            showData = false
-            showStatus = false
+            closeSecondaryPages()
             detailRef = ref
         }
     }
@@ -683,14 +717,7 @@ internal fun HomeScreen(
     LaunchedEffect(openStatusRequest) {
         if (!openStatusRequest) return@LaunchedEffect
         onOpenStatusConsumed()
-        inboxOpen = false
-        showPicker = false
-        showAccounts = false
-        showFaq = false
-        showData = false
-        showTransfer = false
-        showAbout = false
-        detailRef = null
+        closeSecondaryPages()
         showStatus = true
     }
 
@@ -698,15 +725,7 @@ internal fun HomeScreen(
     LaunchedEffect(openAuditRequest) {
         if (!openAuditRequest) return@LaunchedEffect
         onOpenAuditConsumed()
-        inboxOpen = false
-        showPicker = false
-        showAccounts = false
-        showFaq = false
-        showData = false
-        showTransfer = false
-        showAbout = false
-        showStatus = false
-        detailRef = null
+        closeSecondaryPages()
         showAudit = true
     }
 
@@ -714,15 +733,7 @@ internal fun HomeScreen(
     LaunchedEffect(openReportRequest) {
         if (!openReportRequest) return@LaunchedEffect
         onOpenReportConsumed()
-        inboxOpen = false
-        showPicker = false
-        showAccounts = false
-        showFaq = false
-        showData = false
-        showTransfer = false
-        showAbout = false
-        showStatus = false
-        detailRef = null
+        closeSecondaryPages()
         showReport = true
     }
 
@@ -730,29 +741,14 @@ internal fun HomeScreen(
     LaunchedEffect(shortcutRequest) {
         val action = shortcutRequest ?: return@LaunchedEffect
         onShortcutConsumed()
-        inboxOpen = false
-        showPicker = false
-        showAccounts = false
-        showAbout = false
-        showFaq = false
-        showData = false
-        showTransfer = false
-        showAudit = false
-        showReport = false
-        detailRef = null
+        closeSecondaryPages()
         when (action) {
             // 运行状态
             "status" -> showStatus = true
             // 签到记录：切到记录页签
-            "record" -> {
-                showStatus = false
-                tab = HomeTab.Record
-            }
+            "record" -> tab = HomeTab.Record
             // 立即执行：执行由 MainActivity 触发，这里只把界面切回今天页
-            else -> {
-                showStatus = false
-                tab = HomeTab.Today
-            }
+            else -> tab = HomeTab.Today
         }
     }
 
@@ -828,7 +824,7 @@ internal fun HomeScreen(
     // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
     val secondaryVisible = inboxOpen || showPicker || loginPlatform != null ||
         detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus || showKeepAlive ||
-        showAudit || showReport || showTransfer || showGains || showAchievements || annualYear != null
+        showAudit || showReport || showTransfer || showGains || showAchievements || annualYear != null || searchOpen
 
     // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
     BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
@@ -915,8 +911,10 @@ internal fun HomeScreen(
         if (showAudit) add(HomePage.RewardAudit)
         if (showReport) add(HomePage.MonthlyReport)
         if (showGains) add(HomePage.Gains)
-        if (showAchievements) add(HomePage.Achievements)
+        // 年度报告是从成就页里点开的层，必须排在成就页前面（栈顶在前）；
+        // 否则 HomePageHost 会把成就页当成当前页，卡片点了没反应。
         if (annualYear != null) add(HomePage.AnnualReport(annualYear!!))
+        if (showAchievements) add(HomePage.Achievements)
     }
     // 跟各页自己的 onBack 做同一件事：把这一页的开关关掉
     val dismissPage: (HomePage) -> Unit = { p ->
@@ -996,14 +994,34 @@ internal fun HomeScreen(
                     if (target != null) {
                         // 重登：写回原账号，别新开一个槽位
                         val store = com.heybox.checkin.data.PlatformStore(context)
-                        // 重登可能换了账号：把元数据一起更新，别一直挂着旧昵称/旧 ID
-                        store.updateIdentity(target, accountId, displayName)
-                        store.saveCookies(target, cookies, displayName)
-                        store.clearExpired(target)
-                        // 重新登录后，上一次记的到期时间不再作数
-                        store.clearExpiresAt(target)
-                        if (!AccountRegistry.ranToday(context, target) && SessionStore(context).scheduledEnabled()) {
-                            Scheduler.scheduleNext(context, target)
+                        val existing = store.findRef(platform, accountId)
+                        if (existing != null && existing != target) {
+                            // 登录成了另一个槽位里已有的账号：合并到既有槽位，删掉当前槽位，避免同身份两份账号
+                            Scheduler.cancel(context, target)
+                            store.remove(target)
+                            store.saveCookies(existing, cookies, displayName)
+                            store.clearExpired(existing)
+                            store.clearExpiresAt(existing)
+                            if (!AccountRegistry.ranToday(context, existing) &&
+                                SessionStore(context).scheduledEnabled()
+                            ) {
+                                Scheduler.scheduleNext(context, existing)
+                            }
+                        } else {
+                            val oldId = store.accountSummaries().firstOrNull { it.ref == target }?.accountId
+                            // 重登可能换了账号：把元数据一起更新，别一直挂着旧昵称/旧 ID
+                            store.updateIdentity(target, accountId, displayName)
+                            if (oldId != null && oldId != accountId) {
+                                // 槽位换了账号：先撤掉旧账号的闹钟，再按新账号重排
+                                Scheduler.cancel(context, target)
+                            }
+                            store.saveCookies(target, cookies, displayName)
+                            store.clearExpired(target)
+                            // 重新登录后，上一次记的到期时间不再作数
+                            store.clearExpiresAt(target)
+                            if (!AccountRegistry.ranToday(context, target) && SessionStore(context).scheduledEnabled()) {
+                                Scheduler.scheduleNext(context, target)
+                            }
                         }
                         onAccountsChanged()
                     } else {
@@ -1184,6 +1202,7 @@ internal fun HomeScreen(
                 accounts = accounts,
                 states = states,
                 resumeTick = resumeTick,
+                refreshTick = dataTick,
                 previewHistory = previewHistory,
                 onBack = { showStatus = false },
                 onOpenAccount = { ref ->
@@ -1277,6 +1296,7 @@ internal fun HomeScreen(
                             nextText = nextText,
                             pendingCount = pendingCount,
                             inboxUnread = inboxUnread,
+                            onOpenSearch = { searchOpen = true },
                             gains = gains,
                             onOpenGains = { showGains = true },
                             onOpenAccount = { ref ->
@@ -1428,6 +1448,40 @@ internal fun HomeScreen(
                 tab = tab,
                 darkTheme = darkTheme,
                 onTab = { tab = it },
+            )
+
+            GlobalSearchOverlay(
+                visible = searchOpen,
+                accounts = accounts,
+                states = states,
+                gainRefs = gainRefs,
+                initialQuery = previewSearchQuery.orEmpty(),
+                onDismiss = { searchOpen = false },
+                onOpenAccount = { ref ->
+                    searchOpen = false
+                    detailRef = ref
+                },
+                onOpenAction = { action ->
+                    searchOpen = false
+                    when (action) {
+                        GlobalSearchAction.RECORDS -> tab = HomeTab.Record
+                        GlobalSearchAction.ACHIEVEMENTS -> showAchievements = true
+                        GlobalSearchAction.ANNUAL -> annualYear = java.time.LocalDate.now().year
+                        GlobalSearchAction.MONTHLY -> showReport = true
+                        GlobalSearchAction.AUDIT -> showAudit = true
+                        GlobalSearchAction.GAINS -> showGains = true
+                        GlobalSearchAction.ACCOUNTS -> showAccounts = true
+                        GlobalSearchAction.PICKER -> showPicker = true
+                        GlobalSearchAction.DATA -> showData = true
+                        GlobalSearchAction.TRANSFER -> showTransfer = true
+                        GlobalSearchAction.KEEPALIVE -> showKeepAlive = true
+                        GlobalSearchAction.STATUS -> showStatus = true
+                        GlobalSearchAction.FAQ -> showFaq = true
+                        GlobalSearchAction.ABOUT -> showAbout = true
+                        GlobalSearchAction.INBOX -> inboxOpen = true
+                        GlobalSearchAction.SETTINGS -> tab = HomeTab.Settings
+                    }
+                },
             )
 
             if (showPermissionHelp) {
@@ -1916,8 +1970,8 @@ internal fun accountState(context: Context, entry: AccountEntry): AccountCardSta
     // 登录快到期的账号要提前说一声：网易云这类会话过期后要重新登录，
     // 等签到失败才发现就晚了。
     val expiryNote = entry.expiresAt?.let { at ->
-        val days = ((at - now) / 86_400_000L).toInt()
-        if (days in 0..3) "登录 $days 天后到期" else null
+        val days = daysUntilExpiry(at, now)
+        if (days in 1..3) "登录 $days 天后到期" else null
     }
     val state = baseAccountState(context, entry, now)
     return if (expiryNote == null) {

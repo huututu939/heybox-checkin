@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.heybox.checkin.core.platform.mihoyo.mihoyoGameNames
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
@@ -129,7 +131,7 @@ private val SECTIONS = listOf(
         items = listOf(
             Faq(
                 "卡片显示「登录已过期」",
-                "点那张卡进详情，再点「重登」。定时、外观、历史都不会丢，只需要重新走一次登录。",
+                "点那张卡进详情，再点「重新登录」。定时、外观、历史都不会丢，只需要重新走一次登录。",
             ),
             Faq(
                 "B 站怎么登录",
@@ -466,6 +468,7 @@ private fun FaqRow(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.975f)
             .clickable(interactionSource = source, onClick = onToggle, role = Role.Button)
+            .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
             .padding(vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -44,6 +44,12 @@ data class AccountEntry(
     val hasCredentials: Boolean,
     /** 凭据什么时候到期（毫秒时间戳）；平台不给这个头就是 null。 */
     val expiresAt: Long? = null,
+    /** 用户备注原文；搜索时用，显示仍优先 [label]。 */
+    val alias: String = "",
+    /** 平台给的昵称；搜索时用，显示仍优先 [label]。 */
+    val displayName: String? = null,
+    /** 平台账号 id；只用于搜索，不在界面展示。 */
+    val accountId: String? = null,
 )
 
 /**
@@ -65,6 +71,8 @@ object AccountRegistry {
                 expired = store.sessionExpired(),
                 paused = store.paused(),
                 hasCredentials = store.hasCredentials(),
+                alias = meta.alias,
+                accountId = meta.heyboxId,
             )
         }
         val store = PlatformStore(context)
@@ -78,6 +86,9 @@ object AccountRegistry {
                 paused = summary.paused,
                 hasCredentials = store.hasCookies(summary.ref),
                 expiresAt = store.expiresAt(summary.ref),
+                alias = summary.alias,
+                displayName = summary.displayName,
+                accountId = summary.accountId,
             )
         }
         return applyOrder(SessionStore(context).accountOrder(), heybox + others)
@@ -155,6 +166,15 @@ object AccountRegistry {
         Platform.HEYBOX -> SessionStore(context, ref.slot).history()
         else -> PlatformStore(context).history(ref)
     }
+
+    /** 任何一个账号的历史数据损坏过（解析失败）就返回 true；自检要逐账号看，不只看当前槽位。 */
+    fun historyCorrupted(context: Context): Boolean =
+        all(context).any { entry ->
+            when (entry.platform) {
+                Platform.HEYBOX -> SessionStore(context, entry.slot).historyCorrupted()
+                else -> PlatformStore(context).historyCorrupted(entry.ref)
+            }
+        }
 
     /**
      * 当天那条记录。

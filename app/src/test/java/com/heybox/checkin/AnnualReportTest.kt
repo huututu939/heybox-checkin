@@ -25,7 +25,12 @@ class AnnualReportTest {
             platform = platform,
             success = true,
             summary = "签到成功",
-            rewards = if (platform == Platform.HEYBOX) emptyMap() else mapOf("points" to 5),
+            // 按平台真实的增量 key 造：B 站是 exp，其它平台用 points 代表有收益
+            rewards = when (platform) {
+                Platform.HEYBOX -> emptyMap()
+                Platform.BILIBILI -> mapOf("exp" to 15)
+                else -> mapOf("points" to 5)
+            },
         )
 
     private fun account(ref: AccountRef) = AccountEntry(

@@ -70,19 +70,31 @@ internal class QuarkClient(private val http: PlatformHttp) {
                 // 票据过期：先用 UOP 通道换一张新的，换不到才让用户重扫
                 val renewed = renew(creds) ?: return first.result
                 creds = renewed
+                // 续期换到的新票据必须写回存储：旧票据可能已被作废，下次再用会直接掉登录
+                val fresh = refreshedCookies(cookies, renewed)
                 when (val second = fetchInfo(creds)) {
-                    is InfoResult.Ok -> finish(second.info, creds, onStage)
-                    is InfoResult.Failed -> second.result
+                    is InfoResult.Ok -> finish(second.info, creds, onStage, fresh)
+                    is InfoResult.Failed -> second.result.copy(refreshedCookies = fresh)
                 }
             }
         }
     }
+
+    /** 续期后的完整 Cookie 表（写回时整份替换，别把其它字段丢了）。 */
+    private fun refreshedCookies(base: Map<String, String>, creds: Credentials): Map<String, String> =
+        base.toMutableMap().apply {
+            put(QuarkAuth.KEY_TICKET, creds.ticket)
+            put(QuarkAuth.KEY_UID, creds.uid)
+            if (creds.nickname.isNotBlank()) put(QuarkAuth.KEY_NICKNAME, creds.nickname)
+            put(QuarkAuth.KEY_UTDID, creds.utdid)
+        }
 
     /** 查完状态之后：已签就收工，没签就签。 */
     private fun finish(
         info: Info,
         creds: Credentials,
         onStage: (String) -> Unit,
+        refreshed: Map<String, String>? = null,
     ): PlatformRunResult {
         val rewards = linkedMapOf<String, Long>()
         rewards["signed"] = 1L
@@ -100,13 +112,14 @@ internal class QuarkClient(private val http: PlatformHttp) {
                 tasks = mapOf("sign" to "finish"),
                 rewards = rewards,
                 balance = toMb(info.usedBytes).takeIf { it > 0 },
+                refreshedCookies = refreshed,
             )
         }
 
         onStage("正在签到…")
         val signed = when (val outcome = sign(creds)) {
             is SignResult.Ok -> outcome
-            is SignResult.Failed -> return outcome.result
+            is SignResult.Failed -> return outcome.result.copy(refreshedCookies = refreshed)
         }
         val rewardBytes = signed.rewardBytes
 
@@ -136,6 +149,7 @@ internal class QuarkClient(private val http: PlatformHttp) {
             tasks = mapOf("sign" to "finish"),
             rewards = rewards,
             balance = toMb(after?.usedBytes ?: info.usedBytes).takeIf { it > 0 },
+            refreshedCookies = refreshed,
         )
     }
 
@@ -160,7 +174,7 @@ internal class QuarkClient(private val http: PlatformHttp) {
             )
         } catch (e: HeyboxHttpException) {
             // 夸克的业务错误会用 4xx 带着响应体回来，真实业务码就在 body 里
-            return InfoResult.Failed(failureOf(e.body, e.message))
+            return InfoResult.Failed(failureOf(e.body, e.message, e.status))
         } catch (e: Exception) {
             return InfoResult.Failed(
                 PlatformRunResult.failure("查询失败：${e.message ?: "网络异常"}", FailureKind.OTHER),
@@ -216,7 +230,7 @@ internal class QuarkClient(private val http: PlatformHttp) {
             return when (code) {
                 CODE_ALREADY_SIGNED -> SignResult.Ok(0L, alreadySigned = true)
                 CODE_GUEST, CODE_UID_UNKNOWN -> SignResult.Failed(expiredResult())
-                else -> SignResult.Failed(failureOf(e.body, e.message))
+                else -> SignResult.Failed(failureOf(e.body, e.message, e.status))
             }
         } catch (e: Exception) {
             return SignResult.Failed(
@@ -258,21 +272,32 @@ internal class QuarkClient(private val http: PlatformHttp) {
         )
     }
 
-    /** 登录态体检：只读一次签到状态。 */
+    /** 登录态体检：只读一次签到状态；票据失效时尝试续期，续到了把新票据交给体检写回。 */
     fun probeSession(cookies: Map<String, String>): SessionProbeResult {
         val ticket = cookies[QuarkAuth.KEY_TICKET]?.takeIf { it.isNotBlank() }
         val uid = cookies[QuarkAuth.KEY_UID]?.takeIf { it.isNotBlank() }
         if (ticket == null || uid == null) {
             return SessionProbeResult.Expired("登录已过期")
         }
-        val creds = Credentials(
+        var creds = Credentials(
             ticket = ticket,
             uid = uid,
             nickname = cookies[QuarkAuth.KEY_NICKNAME].orEmpty(),
             utdid = cookies[QuarkAuth.KEY_UTDID]?.takeIf { it.isNotBlank() } ?: QuarkAuth.newUtdId(),
         )
-        return when (val result = fetchInfo(creds)) {
-            is InfoResult.Ok -> SessionProbeResult.Ok()
+        var refreshed: Map<String, String>? = null
+        var result = fetchInfo(creds)
+        if (result is InfoResult.Failed && result.result.errorKind == FailureKind.SESSION) {
+            // 与 runDaily 一致：票据过期先走 UOP 续期，不直接判死
+            val renewed = renew(creds)
+            if (renewed != null) {
+                creds = renewed
+                refreshed = refreshedCookies(cookies, renewed)
+                result = fetchInfo(creds)
+            }
+        }
+        return when (result) {
+            is InfoResult.Ok -> SessionProbeResult.Ok(refreshedCookies = refreshed)
             is InfoResult.Failed -> {
                 val error = result.result.errorKind
                 if (error == FailureKind.SESSION) {
@@ -288,13 +313,19 @@ internal class QuarkClient(private val http: PlatformHttp) {
     private fun expiredResult(): PlatformRunResult =
         PlatformRunResult.failure("登录已过期，请重新登录", FailureKind.SESSION, sessionExpired = true)
 
-    /** 从非 2xx 的响应体里翻出业务码与说明。 */
-    private fun failureOf(body: String, fallback: String?): PlatformRunResult {
+    /** 从非 2xx 的响应体里翻出业务码与说明；没有 JSON 业务码时按 HTTP 状态归类。 */
+    private fun failureOf(body: String, fallback: String?, status: Int = -1): PlatformRunResult {
         val json = runCatching { JSONObject(body) }.getOrNull()
         val code = json?.optInt("code", -1) ?: -1
         val message = json?.optString("message").orEmpty()
         if (code == CODE_GUEST || code == CODE_UID_UNKNOWN) return expiredResult()
-        return failureFor(code, message.ifBlank { fallback.orEmpty() })
+        if (code != 0 && code != -1) return failureFor(code, message.ifBlank { fallback.orEmpty() })
+        return when {
+            status == 401 || status == 403 -> expiredResult()
+            status == 429 -> PlatformRunResult.failure("请求太频繁，稍后再试", FailureKind.RATE_LIMIT)
+            status >= 500 -> PlatformRunResult.failure("夸克服务异常（HTTP $status）", FailureKind.SERVER)
+            else -> failureFor(code, message.ifBlank { fallback.orEmpty() })
+        }
     }
 
     private fun failureFor(code: Int, message: String): PlatformRunResult = when (code) {

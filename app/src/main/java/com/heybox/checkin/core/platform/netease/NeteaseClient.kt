@@ -241,16 +241,19 @@ internal class NeteaseClient(private val http: PlatformHttp) {
         onStage("正在签到…")
         // 网络异常不在这里吞掉：交给 Platforms 统一分类，才能走当晚补签预算
         val response = http.getWithHeaders(dailyTaskUrl(), cookies, HEADERS)
-        // 服务端会在这类接口上轮换 MUSIC_U：收下来，不然一直用旧值、次日必 301
+        // 服务端会在这类接口上轮换 MUSIC_U：收下来，不然一直用旧值、次日必 301。
+        // 失败分支也要把新 Cookie 带回去，不能因为这次没签成把新凭据丢了。
         val fresh = mergeCookies(cookies, parseCookies(response.setCookies()))
+        val refreshed = fresh.takeIf { it != cookies }
         val json = runCatching { JSONObject(response.body) }.getOrNull()
-            ?: return PlatformRunResult.failure("网易云返回异常，稍后再试")
+            ?: return PlatformRunResult.failure("网易云返回异常，稍后再试").copy(refreshedCookies = refreshed)
         val code = json.optInt("code")
         val growthOk = code == 200 && json.has("point")
         val growthAlready = code == -2
         if (!growthOk && !growthAlready) {
-            return when {
-                code == 301 -> PlatformRunResult.failure(
+            val failure = when {
+                // 301 与 -462 都是服务端明确的登录态异常；只认 301 会错过自动续期并反复用旧凭据
+                code == 301 || code == -462 -> PlatformRunResult.failure(
                     "登录已过期，请重新登录",
                     FailureKind.SESSION,
                     sessionExpired = true,
@@ -263,6 +266,7 @@ internal class NeteaseClient(private val http: PlatformHttp) {
                 }
                 else -> PlatformRunResult.failure("签到失败（code $code）")
             }
+            return failure.copy(refreshedCookies = refreshed)
         }
         val point = json.optLong("point", 0L)
 
@@ -300,7 +304,7 @@ internal class NeteaseClient(private val http: PlatformHttp) {
                 if (vip.amount > 0) put("vip_points", vip.amount)
             },
             // 服务端换了新的会话凭据就带回去：下次不用再拿旧值
-            refreshedCookies = fresh.takeIf { it != cookies },
+            refreshedCookies = refreshed,
             // 会话什么时候到期：提前几天提醒用户重新登录
             expiresAt = parseExpiry(response.setCookies()),
         )
@@ -334,10 +338,10 @@ internal class NeteaseClient(private val http: PlatformHttp) {
             // 网络不通不是账号死了：这一趟按网络失败重试，别把账号标成过期
             Renew.Unreachable("网络异常", FailureKind.NETWORK)
         } catch (e: HeyboxHttpException) {
-            if (e.status in 500..599 || e.status == 429) {
-                Renew.Unreachable("HTTP ${e.status}", FailureKind.RATE_LIMIT)
-            } else {
-                Renew.Rejected
+            when {
+                e.status == 429 -> Renew.Unreachable("HTTP ${e.status}", FailureKind.RATE_LIMIT)
+                e.status in 500..599 -> Renew.Unreachable("HTTP ${e.status}", FailureKind.SERVER)
+                else -> Renew.Rejected
             }
         } catch (e: Exception) {
             Renew.Unreachable(e.message ?: "请求失败", FailureKind.SERVER)

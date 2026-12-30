@@ -100,7 +100,8 @@ class QidianContractTest {
 
         assertFalse(result.success)
         assertFalse(result.sessionExpired)
-        assertEquals(FailureKind.OTHER, result.errorKind)
+        // 风控/验证码归为 CAPTCHA：不复用自动重试预算（重试也过不去，还会加重风控）
+        assertEquals(FailureKind.CAPTCHA, result.errorKind)
         assertTrue(result.error.orEmpty().contains("验证码"))
         fake.assertAllRequestsMatched()
     }

@@ -38,6 +38,9 @@ internal object AutoUpdate {
     val state: StateFlow<State> = _state
     private var job: Job? = null
 
+    /** 当前（或最近一次）下载任务对应的版本 tag；状态 tag 在跳过/等待网络时会先切到新版本。 */
+    private var jobTag: String? = null
+
     /**
      * 检查到新版本、或用户主动点「应用内更新」时调用。
      *
@@ -52,18 +55,27 @@ internal object AutoUpdate {
         val app = context.applicationContext
         val url = info.apkUrl ?: return
         val current = _state.value
-        if (job?.isActive == true && current.tag == info.tag) return
-        // 又出了更新的版本，旧包没用了
-        if (job?.isActive == true) job?.cancel()
+        if (job?.isActive == true && jobTag == info.tag) return
+        // 又出了更新的版本，旧包没用了。旧任务可能正阻塞在网络读里，取消不会立刻停下；
+        // 新任务要先等它真正结束（它的 catch 还会删共享的临时文件），否则两个任务会互删/互写。
+        val previous = job?.takeIf { it.isActive }
+        if (previous != null) previous.cancel()
         // 缓存里已有校验过的包就直接算下好；缓存被清掉时会重新下
         if (ApkInstaller.cachedApk(app, info.tag) != null) {
             _state.value = State(info.tag, Phase.DONE, progress = 1f)
             return
         }
-        if (!force && !unmetered(app)) return
+        if (!force && !unmetered(app)) {
+            // 不能把旧 tag 的「下载中」留在状态里：弹窗会一直显示下载中
+            _state.value = State(info.tag, Phase.IDLE)
+            return
+        }
 
         _state.value = State(info.tag, Phase.DOWNLOADING, progress = 0f)
+        jobTag = info.tag
         job = scope.launch {
+            // 等被取消的旧任务彻底退出（最坏到它的网络超时），再动同一个 APK 文件
+            runCatching { previous?.join() }
             val result = runCatching {
                 ApkInstaller.download(
                     context = app,
@@ -91,6 +103,7 @@ internal object AutoUpdate {
         if (_state.value.tag != tag) return
         job?.cancel()
         job = null
+        jobTag = null
         _state.value = State()
     }
 

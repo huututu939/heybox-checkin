@@ -208,6 +208,10 @@ object Scheduler {
         return if (scheduleAt(context, at, deadlinePendingIntent(context, ref))) at else 0L
     }
 
+    /** 在指定时刻重挂截止检查（截止检查撞上常规重试/正在执行时往后挪）。 */
+    fun armLateCheck(context: Context, atMillis: Long, ref: AccountRef): Boolean =
+        scheduleAt(context, atMillis, deadlinePendingIntent(context, ref))
+
     /** 截止检查的时刻：今天的窗口结束 + 宽限；已经过点就顺延到明天。 */
     internal fun deadlineMillis(
         now: Long,
@@ -302,6 +306,18 @@ object Scheduler {
             return 0L
         }
         val plan = nightAuditPlan(now, store.windowStart(), store.windowEnd())
+        val storedDay = store.nightAuditPlanDay()
+        val storedAt = store.nightAuditPlanAt()
+        // 更早一晚的审计还没完成（触发时正忙、或闹钟被 ROM 清掉）：
+        // 不能直接覆盖成下一天的计划，否则「今天完全没跑」的提醒会永久丢失。
+        if (storedDay in 1 until plan.day && !store.nightAuditDone(storedDay)) {
+            // 正在执行：收尾时会补做，先别挂每分钟一次的审计闹钟
+            if (RunLock.isBusy()) return 0L
+            val at = maxOf(storedAt, now + 60_000L)
+            store.setNightAuditPlan(at, storedDay)
+            val ok = scheduleAt(context, at, nightAuditPendingIntent(context, storedDay))
+            return if (ok) at else 0L
+        }
         store.setNightAuditPlan(plan.at, plan.day)
         val ok = scheduleAt(context, plan.at, nightAuditPendingIntent(context, plan.day))
         return if (ok) plan.at else 0L

@@ -77,7 +77,11 @@ internal fun OdometerNumber(
     val pitch = fsPx * 1.02f
     val text = value.toString()
     val count = text.length.coerceIn(1, MaxDigits)
-    val digitStyle = remember(style, color) { style.copy(color = color) }
+    // 数字按调用方给的字号画：以前只改了 pitch 和后缀，数字本体一直用 style 自带的字号，
+    // 30sp/34sp 的调用点会出现数字比旁边文字小一号。
+    val digitStyle = remember(style, color, fontSize) {
+        style.copy(color = color, fontSize = fontSize, lineHeight = fontSize * 1.25f)
+    }
     val digitLayouts = remember(digitStyle) {
         (0..9).map { measurer.measure(it.toString(), digitStyle) }
     }

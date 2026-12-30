@@ -63,9 +63,14 @@ internal object AchievementPoster {
         drawStat(canvas, PAD + 330f, y, "覆盖平台", "${summary.platforms} 个", big, label)
         drawStat(canvas, PAD + 660f, y, "有奖励", "${summary.rewardDays} 天", big, label)
         y += 180f
-        val tierText = if (summary.tier == com.heybox.checkin.data.AnnualTier.NONE) "进行中"
-        else "${summary.tier.label}章"
-        canvas.drawText("$tierText · ${summary.signedDays} / 365 天", PAD.toFloat(), y, title)
+        val ongoing = summary.year == java.time.Year.now().value
+        val tierText = when {
+            ongoing -> "进行中"
+            summary.tier == com.heybox.checkin.data.AnnualTier.NONE -> "未达铜章"
+            else -> "${summary.tier.label}章"
+        }
+        val daysInYear = java.time.Year.of(summary.year).length()
+        canvas.drawText("$tierText · ${summary.signedDays} / $daysInYear 天", PAD.toFloat(), y, title)
         y += 55f
         canvas.drawText("最常签到的平台", PAD.toFloat(), y, label)
         y += 40f

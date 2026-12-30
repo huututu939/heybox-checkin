@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,10 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +41,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -91,7 +95,7 @@ internal fun AchievementScreen(
             )
         }
     }
-    val stored by produceState<AchievementStored?>(initialValue = null, refreshTick) {
+    val stored by produceState<AchievementStored?>(initialValue = null, refreshTick, storeRevision) {
         value = withContext(Dispatchers.IO) { store.stored() }
     }
     val annual by produceState<AnnualSummary?>(null, histories, accounts) {
@@ -110,12 +114,16 @@ internal fun AchievementScreen(
     LaunchedEffect(snapshot) {
         val snap = snapshot ?: return@LaunchedEffect
         val newly = withContext(Dispatchers.IO) {
-            val added = store.update(snap.states)
-            store.markAllSeen()
-            added
+            store.update(snap.states)
         }
         // 第一次看到历史成就时把解锁时间补进 state，卡片才能显示日期而不是只写「已解锁」
         if (newly.isNotEmpty()) storeRevision++
+    }
+    // 不在打开页面的瞬间就把新解锁标成已读：先让卡片把「新」点显示出来，离开页面再记已读
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose {
+            runCatching { store.markAllSeen() }
+        }
     }
     androidx.activity.compose.BackHandler {
         if (selected != null) selectedId = null else onBack()
@@ -173,12 +181,16 @@ internal fun AchievementScreen(
                     onSelect = { selectedId = it },
                 )
                 Spacer(Modifier.height(14.dp))
+                val shareSource = remember { MutableInteractionSource() }
                 Box(
                     Modifier
                         .fillMaxWidth()
+                        .pressScale(shareSource, pressedScale = 0.97f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(Ink.ink)
-                        .clickable { AchievementPoster.share(context, snap.states) }
+                        .clickable(interactionSource = shareSource, role = Role.Button) {
+                            AchievementPoster.share(context, snap.states)
+                        }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -327,13 +339,15 @@ private fun AchievementNextUp(states: List<AchievementState>, onClick: (String) 
 @Composable
 private fun AnnualEntryCard(summary: AnnualSummary, onClick: () -> Unit) {
     val gold = annualGold()
+    val source = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
+            .pressScale(source, pressedScale = 0.98f)
             .clip(RoundedCornerShape(20.dp))
             .background(gold.copy(alpha = 0.06f))
             .border(1.dp, gold.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
             .padding(13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -450,12 +464,16 @@ private fun AchievementDetailOverlay(
             Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.32f * appear.value))
-                .clickable(onClick = onDismiss),
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 24.dp, vertical = 20.dp),
             contentAlignment = Alignment.Center,
         ) {
             Column(
                 Modifier
-                    .width(330.dp)
+                    .fillMaxWidth()
+                    .widthIn(max = 330.dp)
+                    .heightIn(max = 560.dp)
+                    .verticalScroll(rememberScrollState())
                     .graphicsLayer {
                         scaleX = 0.82f + 0.18f * appear.value
                         scaleY = 0.82f + 0.18f * appear.value
@@ -464,7 +482,12 @@ private fun AchievementDetailOverlay(
                     .clip(RoundedCornerShape(26.dp))
                     .background(Ink.surface)
                     .border(1.dp, Ink.line, RoundedCornerShape(26.dp))
-                    .clickable(enabled = false) {}
+                    // 必须用启用态的点击吃掉卡片上的点击；enabled=false 不消费事件，
+                    // 点卡片正文会穿透到外层遮罩，把弹窗关掉
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {}
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {

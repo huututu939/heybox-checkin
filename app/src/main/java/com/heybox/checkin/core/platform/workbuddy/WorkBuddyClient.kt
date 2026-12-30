@@ -401,13 +401,22 @@ internal class WorkBuddyClient(
 
         fun refreshOnce(): RefreshResult {
             if (didRefresh) return RefreshResult.Rejected("已刷新过")
-            didRefresh = true
             val result = refresh(creds)
-            if (result is RefreshResult.Ok) {
-                creds = result.creds
-                refreshed = result.creds
+            return when (result) {
+                is RefreshResult.Ok -> {
+                    didRefresh = true
+                    creds = result.creds
+                    refreshed = result.creds
+                    result
+                }
+                is RefreshResult.Rejected -> {
+                    didRefresh = true
+                    result
+                }
+                // 网络/服务抖动不算「已经刷新过」：紧接着的状态请求若判定 AuthExpired，
+                // 还要允许再换一次，不能直接把账号判成登录过期
+                is RefreshResult.Failed -> result
             }
-            return result
         }
 
         if (expiresSoon(creds)) {
@@ -638,12 +647,26 @@ internal class WorkBuddyClient(
         val env = envelope(reply)
         if (isEnterpriseDenial(reply.status, env)) return StatusResult.Enterprise(env.msg)
         if (reply.status !in 200..299) {
-            if (reply.status == 400 && env.code != null) return StatusResult.NoActivity(env.msg)
+            if (reply.status == 400 && env.code != null) {
+                if (isNoActivity(env)) return StatusResult.NoActivity(env.msg)
+                throw ApiError(
+                    FailureKind.OTHER,
+                    "WorkBuddy 请求失败（HTTP ${reply.status}，code ${env.code}）：${env.msg.ifBlank { "请稍后再试" }}",
+                )
+            }
             throw ApiError(FailureKind.OTHER, "WorkBuddy 请求失败（HTTP ${reply.status}）")
         }
         val codeOk = env.code == 0 || (env.code == null && env.data != null)
-        if (!codeOk) return StatusResult.NoActivity(env.msg)
-        val data = env.data ?: return StatusResult.NoActivity(env.msg)
+        if (!codeOk) {
+            // 只有明确的「没有活动」才按跳过处理；其它业务码（处理中/风控/系统忙）
+            // 必须判失败，否则会把没签成的一天静默记成成功且不再重试
+            if (isNoActivity(env)) return StatusResult.NoActivity(env.msg)
+            throw ApiError(
+                FailureKind.OTHER,
+                "WorkBuddy 状态异常${env.code?.let { "（code $it）" }.orEmpty()}：${env.msg.ifBlank { "请稍后再试" }}",
+            )
+        }
+        val data = env.data ?: throw ApiError(FailureKind.OTHER, "WorkBuddy 没有返回签到活动数据")
         if (data.has("active") && !flag(data.opt("active"))) {
             return StatusResult.NoActivity(env.msg.ifBlank { data.optString("activity_name") })
         }
@@ -904,6 +927,13 @@ internal class WorkBuddyClient(
         .orEmpty()
 
     private fun looksAlready(message: String): Boolean = ALREADY_REGEX.containsMatchIn(message)
+
+    /** 明确的「没有签到活动」：已知业务码 10002 或文案。其它错误码不算，按失败处理。 */
+    private fun isNoActivity(env: Envelope): Boolean {
+        if (env.code == 10002) return true
+        val text = env.msg.lowercase()
+        return text.contains("no activity") || env.msg.contains("没有签到活动") || env.msg.contains("无签到活动")
+    }
 
     private fun isEnterpriseDenial(status: Int, env: Envelope): Boolean {
         val blob = (env.msg + " " + (env.raw?.optString("error").orEmpty())).lowercase()

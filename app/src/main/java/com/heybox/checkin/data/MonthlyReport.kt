@@ -97,7 +97,10 @@ internal fun buildMonthlyReport(
     val dayStats = Array(lastDay.dayOfMonth) { MonthDay(it + 1, 0, 0, 0, 0) }
     val monthAccounts = accounts.mapNotNull { entry ->
         val monthRecords = histories[entry.ref].orEmpty()
-            .filter { it.at.toLocalDate(zone).let { date -> date.year == year && date.monthValue == month } }
+            .filter {
+                val date = it.at.toLocalDate(zone)
+                date.year == year && date.monthValue == month && date <= lastDay
+            }
             .sortedBy { it.at }
         if (monthRecords.isEmpty()) return@mapNotNull null
         val firstDay = monthRecords.first().at.toLocalDate(zone)
@@ -142,7 +145,7 @@ internal fun buildMonthlyReport(
                 }
             }
         }
-        val expectedDays = lastDay.dayOfMonth - start.dayOfMonth + 1
+        val expectedDays = (lastDay.dayOfMonth - start.dayOfMonth + 1).coerceAtLeast(0)
         MonthAccount(
             ref = entry.ref,
             label = entry.label,

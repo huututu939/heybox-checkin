@@ -9,6 +9,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -62,6 +64,7 @@ import java.time.YearMonth
  *
  * 只从本地历史算，不额外请求平台；默认当前月，可切到近 12 个月。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MonthlyReportScreen(
     accounts: List<AccountEntry>,
@@ -149,7 +152,13 @@ internal fun MonthlyReportScreen(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                Text("本月完成率", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp)
+                Text(
+                    "本月完成率",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Ink.muted,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
             }
             Spacer(Modifier.height(6.dp))
             if (report.isEmpty) {
@@ -160,7 +169,7 @@ internal fun MonthlyReportScreen(
                     fontSize = 11.5.sp,
                 )
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(verticalArrangement = Arrangement.Center) {
                     Text(
                         "${report.accounts.size} 个账号 · 共签到 ",
                         style = MaterialTheme.typography.bodySmall,

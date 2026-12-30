@@ -292,6 +292,13 @@ object Notifications {
         )
     }
 
+    /** 同一账号重试/补跑成功后撤掉之前的失败通知，别让通知栏一直挂着「签到失败」。 */
+    fun clearResult(context: Context, ref: AccountRef) {
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.cancel(RESULT_ID + ref.lockCode)
+        }
+    }
+
     /**
      * 成功汇总：同一个通知编号原地更新「已完成 X/Y」。
      *

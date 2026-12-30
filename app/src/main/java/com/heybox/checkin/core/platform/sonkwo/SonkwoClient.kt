@@ -389,13 +389,14 @@ internal class SonkwoClient(private val http: PlatformHttp) {
             return Refresh.Unreachable("杉果返回了无法解析的内容", FailureKind.SERVER)
         }
         val data = json.optJSONObject("data") ?: return Refresh.Rejected
-        val token = data.optString("token").ifBlank { data.optString("access_token") }
-        if (token.isBlank()) return Refresh.Rejected
+        // optString 会把 JSON null 读成字符串 "null"，不能拿它覆盖有效凭据
+        fun textOf(key: String): String? =
+            if (data.isNull(key)) null else data.optString(key).takeIf { it.isNotBlank() && it != "null" }
+        val token = textOf("token") ?: textOf("access_token") ?: return Refresh.Rejected
         val next = cookies.toMutableMap()
         next["access_token"] = token
         // 响应是驼峰（网页端拿到后才转成下划线存 Cookie），两种都认
-        data.optString("refreshToken").takeIf { it.isNotBlank() }?.let { next["refresh_token"] = it }
-        data.optString("refresh_token").takeIf { it.isNotBlank() }?.let { next["refresh_token"] = it }
+        (textOf("refreshToken") ?: textOf("refresh_token"))?.let { next["refresh_token"] = it }
         // 网页端把过期时间存成绝对毫秒：created_at + expires_in * 1000。
         // 响应没给时间就把旧值删掉，免得已过期的旧戳让之后每次都白刷一遍。
         val createdAt = data.optLong("createdAt", data.optLong("created_at", 0L))

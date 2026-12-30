@@ -164,6 +164,10 @@ internal class VivoClient(private val http: PlatformHttp) {
         val data = json.optJSONObject("data")
         val signIn = data?.optJSONObject("signIn")
         val result = signIn?.optJSONObject("signInResult")
+        if ((code == 0 || code == 200) && result == null && !alreadyByMessage) {
+            // HTTP 200 + code 0 但 data/signIn/signInResult 缺失：假成功，不能记成已签到
+            return PlatformRunResult.failure("vivo社区没有返回签到结果，请稍后再试", FailureKind.VERIFY)
+        }
         val alreadyByResult = result != null && (
             result.intOrNull("nowSignInFlag") == 0 ||
                 result.opt("prizes") == null ||

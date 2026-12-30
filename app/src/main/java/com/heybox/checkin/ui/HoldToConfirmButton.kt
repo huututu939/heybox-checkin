@@ -5,16 +5,21 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -79,6 +84,9 @@ internal fun HoldToConfirmButton(
     val haptic = LocalHapticFeedback.current
     val measurer = rememberTextMeasurer()
     val scope = rememberCoroutineScope()
+    // pointerInput 的 key 只有 scale、不会随重组重启；onConfirm 必须走 rememberUpdatedState，
+    // 否则长按确认时调用的是首次组合捕获的旧回调（旧账号列表/旧状态）。
+    val currentOnConfirm by rememberUpdatedState(onConfirm)
 
     val ink = Ink.ink
     val onInk = Ink.onInk
@@ -94,6 +102,14 @@ internal fun HoldToConfirmButton(
     val hintLayout: TextLayoutResult = remember(style) { measurer.measure("按住不放", style) }
     val fullWidth = with(density) {
         maxOf(labelLayout.size.width.toDp() + 28.dp, 60.dp)
+    }
+    // 胶囊高度跟文字走：normal 字号仍是 34dp，放大字号时胶囊跟着长高，不裁字
+    val pillHeight = with(density) {
+        maxOf(
+            34.dp,
+            labelLayout.size.height.toDp() + 16.dp,
+            hintLayout.size.height.toDp() + 16.dp,
+        )
     }
 
     var holdingActive by remember { mutableStateOf(false) }
@@ -135,7 +151,7 @@ internal fun HoldToConfirmButton(
                     check.snapTo(0f)
                     check.animateTo(1f, MotionToken.Bounce.spec(scale))
                     delay(Motion.scaledMs(220, scale).toLong())
-                    onConfirm()
+                    currentOnConfirm()
                     delay(Motion.scaledMs(760, scale).toLong())
                     done = false
                     fill.snapTo(0f)
@@ -179,16 +195,10 @@ internal fun HoldToConfirmButton(
         }
     }
 
-    Canvas(
+    Box(
         modifier = modifier
-            .width(widthDp)
-            .height(34.dp)
-            .graphicsLayer {
-                translationX = shake.value * shakeAmpPx
-                val s = 1f - 0.07f * squeeze.value.coerceIn(0f, 1f)
-                scaleX = s
-                scaleY = s
-            }
+            .widthIn(min = 48.dp)
+            .heightIn(min = 48.dp)
             .pointerInput(scale) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
@@ -221,6 +231,18 @@ internal fun HoldToConfirmButton(
                 }
             }
             .testTag("hold_confirm_button"),
+        contentAlignment = Alignment.Center,
+    ) {
+    Canvas(
+        modifier = Modifier
+            .width(widthDp)
+            .height(pillHeight)
+            .graphicsLayer {
+                translationX = shake.value * shakeAmpPx
+                val s = 1f - 0.07f * squeeze.value.coerceIn(0f, 1f)
+                scaleX = s
+                scaleY = s
+            },
     ) {
         val w = size.width
         val h = size.height
@@ -290,4 +312,6 @@ internal fun HoldToConfirmButton(
             }
         }
     }
+    }
 }
+

@@ -2,6 +2,7 @@ package com.heybox.checkin.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.AccountEntry
@@ -132,28 +136,47 @@ internal fun SettingsTab(
                     checked = plan.scheduled,
                     onCheckedChange = onToggleScheduled,
                     colors = switchColors(),
+                    modifier = Modifier.semantics { contentDescription = "每天自动签到" },
                 )
             }
             HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
             Text("执行时段", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HourStepper(
-                    label = "开始",
-                    hour = plan.startHour,
-                    canDec = plan.startHour > 0,
-                    canInc = plan.startHour + 2 <= plan.endHour,
-                    modifier = Modifier.weight(1f),
-                    onChange = { onWindow(it, plan.endHour) },
-                )
-                HourStepper(
-                    label = "结束",
-                    hour = plan.endHour,
-                    canDec = plan.endHour - 2 >= plan.startHour,
-                    canInc = plan.endHour < 24,
-                    modifier = Modifier.weight(1f),
-                    onChange = { onWindow(plan.startHour, it) },
-                )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // 大字号或窄屏时两个步进器上下排：横排时 48dp 触控区会把
+                // 时间数字和按钮挤出卡片。411dp 屏在 1.0 字号下内容区约 335dp，仍走横排。
+                val stack = LocalDensity.current.fontScale > 1.3f || maxWidth < 315.dp
+                val startStepper: @Composable (Modifier) -> Unit = { m ->
+                    HourStepper(
+                        label = "开始",
+                        hour = plan.startHour,
+                        canDec = plan.startHour > 0,
+                        canInc = plan.startHour + 2 <= plan.endHour,
+                        modifier = m,
+                        onChange = { onWindow(it, plan.endHour) },
+                    )
+                }
+                val endStepper: @Composable (Modifier) -> Unit = { m ->
+                    HourStepper(
+                        label = "结束",
+                        hour = plan.endHour,
+                        canDec = plan.endHour - 2 >= plan.startHour,
+                        canInc = plan.endHour < 24,
+                        modifier = m,
+                        onChange = { onWindow(plan.startHour, it) },
+                    )
+                }
+                if (stack) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        startStepper(Modifier.fillMaxWidth())
+                        endStepper(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        startStepper(Modifier.weight(1f))
+                        endStepper(Modifier.weight(1f))
+                    }
+                }
             }
             HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
             Text("抽签样式", style = MaterialTheme.typography.labelSmall, color = Ink.muted)

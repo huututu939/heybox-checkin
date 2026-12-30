@@ -7,6 +7,7 @@ import com.heybox.checkin.ui.RewardRows
 import com.heybox.checkin.ui.TodayGain
 import com.heybox.checkin.ui.splitGains
 import com.heybox.checkin.ui.todayGains
+import com.heybox.checkin.ui.todayGainRefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -178,6 +179,16 @@ class TodayGainsTest {
     }
 
     @Test
+    fun `零增量不占一行也不出平台`() {
+        // 经验还没结算时 B 站会给出 exp = 0；不能显示「经验 +0」或把平台算进收益卡
+        val records = mapOf(
+            AccountRef(Platform.BILIBILI, 0) to platformRecord(Platform.BILIBILI, mapOf("exp" to 0L)),
+        )
+        assertTrue(todayGains(records).isEmpty())
+        assertTrue(todayGainRefs(records).isEmpty())
+    }
+
+    @Test
     fun `记录页的明细文案没有变`() {
         // 收益卡只收增量，但记录页日历要照旧显示余额与连签天数
         val rows = RewardRows.rows(
@@ -220,5 +231,15 @@ class TodayGainsTest {
         val (all, none) = splitGains(gains.take(3), 5)
         assertEquals(3, all.size)
         assertEquals(0, none)
+    }
+
+    @Test
+    fun `搜索的只看有收益按账号判断`() {
+        val refs = mapOf(
+            AccountRef(Platform.BILIBILI, 0) to platformRecord(Platform.BILIBILI, mapOf("exp" to 15L)),
+            AccountRef(Platform.BILIBILI, 1) to platformRecord(Platform.BILIBILI, mapOf("exp" to 0L)),
+            AccountRef(Platform.TIEBA, 0) to platformRecord(Platform.TIEBA, mapOf("forums" to 28L)),
+        )
+        assertEquals(setOf(AccountRef(Platform.BILIBILI, 0)), todayGainRefs(refs))
     }
 }

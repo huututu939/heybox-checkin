@@ -137,6 +137,8 @@ internal fun DashboardTab(
     nextText: String,
     pendingCount: Int,
     inboxUnread: Int,
+    /** 点标题旁的放大镜：打开全 App 搜索层。 */
+    onOpenSearch: () -> Unit = {},
     /** 今天各平台的收益，按平台一行。 */
     gains: List<TodayGain> = emptyList(),
     /** 点开「查看全部」：进今日收益全屏页。 */
@@ -267,7 +269,12 @@ internal fun DashboardTab(
                         fontSize = 11.sp,
                     )
                 }
-                Box(Modifier.enterReveal(inboxEnter, distance = 12.dp, fromScale = 0.90f)) {
+                Row(
+                    modifier = Modifier.enterReveal(inboxEnter, distance = 12.dp, fromScale = 0.90f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SearchButton(onClick = onOpenSearch)
                     InboxButton(unread = inboxUnread, onClick = onInbox)
                 }
             }
@@ -826,7 +833,7 @@ internal fun swipeActionsFor(state: AccountState): List<SwipeAction> = when (sta
     )
     AccountState.RUNNING -> listOf(SwipeAction("pause", "暂停", SwipeTone.Neutral))
     AccountState.PAUSED -> listOf(SwipeAction("resume", "继续", SwipeTone.Exec))
-    AccountState.EXPIRED -> listOf(SwipeAction("relogin", "重登", SwipeTone.Exec))
+    AccountState.EXPIRED -> listOf(SwipeAction("relogin", "重新登录", SwipeTone.Exec))
     AccountState.NONE -> listOf(SwipeAction("relogin", "登录", SwipeTone.Exec))
 }
 

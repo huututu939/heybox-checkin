@@ -978,7 +978,7 @@ private fun MigrationResultContent(
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             Spacer(Modifier.height(12.dp))
             Text(
-                "本机原有账号与记录保持不变。回到今天页就能看到这些账号。",
+                "同账号的登录态、选项与同一天记录已按迁移包更新；本机其它账号与记录保留。回到今天页就能看到这些账号。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
                 fontSize = 11.sp,
@@ -1010,7 +1010,7 @@ private fun ExportPassphraseDialog(
     var first by remember { mutableStateOf("") }
     var second by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    GlassDialog(onDismissRequest = onDismiss) {
+    GlassDialog(onDismissRequest = onDismiss, scrollable = true) {
         DialogTitle("设置迁移口令")
         Spacer(Modifier.height(8.dp))
         DialogBody("迁移包里有账号登录态，导入新手机时需要输入这个口令。至少 8 位，盒签不会保存它。")
@@ -1047,7 +1047,7 @@ private fun ImportPassphraseDialog(
 ) {
     var passphrase by remember(dialog.container) { mutableStateOf("") }
     var error by remember(dialog.error) { mutableStateOf(dialog.error) }
-    GlassDialog(onDismissRequest = onDismiss) {
+    GlassDialog(onDismissRequest = onDismiss, scrollable = true) {
         DialogTitle("输入迁移口令")
         Spacer(Modifier.height(8.dp))
         DialogBody("这个迁移包用口令加密。输入旧手机导出时设置的口令。")

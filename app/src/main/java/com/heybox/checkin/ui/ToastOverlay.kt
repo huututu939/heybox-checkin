@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.ui.theme.Ink
@@ -125,7 +126,7 @@ internal fun ToastOverlayHost(host: ToastHost, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(top = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
         host.current?.let { message ->
@@ -282,7 +283,8 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
                 color = Ink.ink,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.5.sp,
-                maxLines = 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
