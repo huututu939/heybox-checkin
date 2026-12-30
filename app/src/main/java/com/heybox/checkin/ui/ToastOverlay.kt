@@ -150,8 +150,17 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
 
     val y = remember { Animatable(if (scale <= 0f) 0f else -startPx) }
     val exitAlpha = remember { Animatable(1f) }
+    val achievementPulse = remember { Animatable(1f) }
     var expanded by remember { mutableStateOf(scale <= 0f) }
     var dismissing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(message.id, message.kind) {
+        if (message.kind != ToastKind.Achievement || scale <= 0f) return@LaunchedEffect
+        // 勋章胶囊：图标先缩一下再弹开，配合外环的扩散，像盖了一枚章
+        achievementPulse.snapTo(0.72f)
+        achievementPulse.animateTo(1.1f, MotionToken.Bounce.spec(scale))
+        achievementPulse.animateTo(1f, MotionToken.Bounce.spec(scale))
+    }
 
     suspend fun playExit() {
         if (dismissing) return
@@ -224,14 +233,27 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
+        val isAchievement = message.kind == ToastKind.Achievement
         Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(if (isAchievement) 24.dp else 20.dp)
+                .graphicsLayer {
+                    if (isAchievement) {
+                        scaleX = achievementPulse.value
+                        scaleY = achievementPulse.value
+                    }
+                }
                 .clip(CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.size(20.dp)) {
-                drawCircle(color = tint.copy(alpha = 0.16f))
+            Canvas(Modifier.size(if (isAchievement) 24.dp else 20.dp)) {
+                if (isAchievement) {
+                    drawCircle(tint.copy(alpha = 0.16f))
+                    drawCircle(tint.copy(alpha = 0.12f), radius = size.minDimension / 2f)
+                    drawCircle(tint, radius = 0.78f * size.minDimension / 2f, style = Stroke(width = 1.5.dp.toPx()))
+                } else {
+                    drawCircle(color = tint.copy(alpha = 0.16f))
+                }
                 val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
                 when (message.kind) {
                     ToastKind.Ok -> {
@@ -263,8 +285,7 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
                         )
                     }
                     ToastKind.Achievement -> {
-                        drawCircle(tint, radius = 0.72f * size.minDimension / 2f, style = Stroke(width = 1.3.dp.toPx()))
-                        drawCircle(tint.copy(alpha = 0.42f), radius = 0.48f * size.minDimension / 2f, style = Stroke(width = 1.dp.toPx()))
+                        drawCircle(tint.copy(alpha = 0.42f), radius = 0.5f * size.minDimension / 2f, style = Stroke(width = 1.dp.toPx()))
                         val path = Path().apply {
                             moveTo(size.width * 0.33f, size.height * 0.51f)
                             lineTo(size.width * 0.45f, size.height * 0.64f)

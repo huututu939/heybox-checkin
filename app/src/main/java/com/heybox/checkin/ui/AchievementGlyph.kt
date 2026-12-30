@@ -101,6 +101,69 @@ private fun pathFor(glyph: AchievementGlyph): Path = PathParser()
                 "M13 16a3 3 0 1 1 6 0 3 3 0 1 1-6 0Z M16 2.5v4 M16 25.5v4 M2.5 16h4 M25.5 16h4 M6.4 6.4l2.8 2.8 M22.8 22.8l2.8 2.8 M25.6 6.4l-2.8 2.8 M9.2 22.8l-2.8 2.8"
             AchievementGlyph.CONSTELLATION ->
                 "M7 7.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 1 1 0-3.6Z M16 3.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 1 1 0-3Z M25 9.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 1 1 0-3.6Z M9 18.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 1 1 0-3Z M22 21.2a1.8 1.8 0 1 1 0 3.6 1.8 1.8 0 1 1 0-3.6Z M8.4 7.5l6.2-1.6 M17.2 6.4l6.4 3.4 M24.2 12.4l-2 8 M21 23.3l-10.5-.8 M8.4 18.7 7.6 10.8"
+            AchievementGlyph.STEPS -> "M5 27h7v-6h7v-6h7V9"
+            AchievementGlyph.TWIN_MOONS ->
+                "M12 22a7 7 0 0 1-3.4-13.2A7.5 7.5 0 1 0 12 22Z M21 24a6 6 0 0 1-2.9-11.3A6.5 6.5 0 1 0 21 24Z"
+            AchievementGlyph.TRAIL ->
+                "M5 27c4.5-1 3.5-6.5 8-8s3.2-8.8 8.5-9.8 3-3.7 5.5-4.2 M13 19h.01 M21.5 9.2h.01"
+            AchievementGlyph.UMBRELLA ->
+                "M4 16a12 12 0 0 1 24 0H4Z M16 16v7.5a2.6 2.6 0 0 1-5.2 0 M8 16a8 8 0 0 1 16 0"
+            AchievementGlyph.DIAMOND ->
+                "M16 4 27 13l-11 15L5 13 16 4Z M5 13h22M11 13l5-9 5 9M16 28l-5-15M16 28l5-15"
+            AchievementGlyph.CASTLE ->
+                "M6 27h20M8 27V12l4-4v4l4-4v4l4-4v4l4-4v19 M12 27v-6a4 4 0 0 1 8 0v6M8 18h16"
+            AchievementGlyph.EIGHT -> "M16 4a5.5 5.5 0 1 1 0 11 5.5 5.5 0 1 1 0-11Z M16 15a6 6 0 1 1 0 12 6 6 0 1 1 0-12Z"
+            AchievementGlyph.ANCHOR ->
+                "M16 5.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 1 1 0-5Z M16 10.5V27M8 17h16M5 19c1.5 5.2 5.5 8 11 8s9.5-2.8 11-8"
+            AchievementGlyph.WORLD ->
+                "M16 5a11 11 0 1 1 0 22 11 11 0 1 1 0-22Z M5 16h22M16 5c3.2 3.4 5 7.2 5 11s-1.8 7.6-5 11c-3.2-3.4-5-7.2-5-11s1.8-7.6 5-11Z M16 16h.01"
+            AchievementGlyph.CANDY -> "M16 11a5 5 0 1 1 0 10 5 5 0 1 1 0-10Z M8 9l4 4-4 4V9ZM24 9l-4 4 4 4V9Z"
+            AchievementGlyph.CHEST ->
+                "M5 14h22v13H5z M5 14c0-4 4-7 11-7s11 3 11 7M16 7v20 M13 16h6v4h-6z"
+            AchievementGlyph.TROPHY ->
+                "M10 5h12v8a6 6 0 0 1-12 0V5Z M10 8H6a3 3 0 0 0 3 5h1M22 8h4a3 3 0 0 1-3 5h-1M16 19v5M11 27h10M13 24h6"
+            AchievementGlyph.PALM ->
+                "M16 27V14 M16 14c-5-1-8-4-9-8 4 1 8 3 9 8Z M16 14c5-1 8-4 9-8-4 1-8 3-9 8Z M16 14c-4 1-6 3-7 6 3 0 5-2 7-6Z M16 14c4 1 6 3 7 6-3 0-5-2-7-6Z"
+            AchievementGlyph.CALENDAR_ONE ->
+                "M5.5 8h21v18h-21z M10 5v5M22 5v5M5.5 13h21M16 15v8M13 17.5l3-2.5"
+            AchievementGlyph.TRAIN ->
+                "M6 8a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v11a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V8Z M6 13h20M10 18h.01M22 18h.01M8 23l-2 5M24 23l2 5M13 23v5M19 23v5"
+            AchievementGlyph.BOWL ->
+                "M5 16h22a11 11 0 0 1-22 0Z M8 23c2 2 6 3 8 3s6-1 8-3M10 13c0-3 1-4 1-6M15 13c0-3 1-4 1-6M20 13c0-3 1-4 1-6"
+            AchievementGlyph.FINGER ->
+                "M12 17V7a2 2 0 0 1 4 0v7M16 14V5a2 2 0 0 1 4 0v9M20 13V8a2 2 0 0 1 4 0v9c0 5-3 9-8 9h-1c-3 0-5-1-7-4l-3-4a2 2 0 0 1 3-2l2 2"
+            AchievementGlyph.BRIEFCASE ->
+                "M4.5 13a3 3 0 0 1 3-3h17a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-17a3 3 0 0 1-3-3v-9Z M9 10V7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M4.5 16h23M13 15h6v4h-6z"
+            AchievementGlyph.ROCKET ->
+                "M16 4c4 3 6.5 8 6.5 14L16 24l-6.5-6C9.5 12 12 7 16 4Z M16 4v20M9.5 18 6 19l1-5M22.5 18l3.5 1-1-5 M16 13a2 2 0 1 1 0 4 2 2 0 1 1 0-4Z M13 24l-1 4 4-2 4 2-1-4"
+            AchievementGlyph.BUS ->
+                "M5 9a4 4 0 0 1 4-4h14a4 4 0 0 1 4 4v9a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9Z M5 12h22M10 18h.01M22 18h.01M7 22l-1 4M25 22l1 4M12 22v4M20 22v4"
+            AchievementGlyph.KOI ->
+                "M5 16c5-6 13-7 19-2l3-4v12l-3-4c-6 5-14 4-19-2Z M10.5 14.2a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 1 1 0-2.6Z M13 11l2-4 2 4M14 21l1 4 2-4"
+            AchievementGlyph.HEART ->
+                "M16 26C9 21 6 17 6 13A5.3 5.3 0 0 1 16 9.5 5.3 5.3 0 0 1 26 13c0 4-3 8-10 13Z M13.5 15h5M16 12.5v5"
+            AchievementGlyph.LEAVES ->
+                "M16 16c-1-7 1-11 5-12-1 5-1 10-5 12Z M16 16c7-1 11 1 12 5-5-1-10-1-12-5Z M16 16c1 7-1 11-5 12 1-5 1-10 5-12Z M16 16c-7 1-11-1-12-5 5 1 10 1 12 5Z"
+            AchievementGlyph.RAIN ->
+                "M8 18a5 5 0 0 1 .6-9.9A7 7 0 0 1 22 9a4.5 4.5 0 0 1 .5 9H8Z M10 22l-1 3M16 22l-1 3M22 22l-1 3M13 26l-.5 2M19 26l-.5 2"
+            AchievementGlyph.JOKER ->
+                "M8 24 4 9l7 4 5-7 5 7 7-4-4 15H8Z M8 24h16M12 16l1 2M20 16l-1 2M16 12v2"
+            AchievementGlyph.HEART_V ->
+                "M16 26C9 21 6 17 6 13A5.3 5.3 0 0 1 16 9.5 5.3 5.3 0 0 1 26 13c0 4-3 8-10 13Z M21 8l5-4M22.5 4H26v3.5"
+            AchievementGlyph.BALLOON ->
+                "M16 4a7 7 0 0 1 7 7c0 4.5-3.5 8-7 8s-7-3.5-7-8a7 7 0 0 1 7-7Z M16 19v3c0 2-2 2.5-2 4.5 0 1.2 1 2 2 2.5M13.5 10c0-2 1.5-3 3-3.5"
+            AchievementGlyph.TERMINAL ->
+                "M5 6h22v20H5z M9 12l4 3.5L9 19M16 19h7"
+            AchievementGlyph.BAG ->
+                "M7 10h18l2 17H5L7 10Z M11 10V7a5 5 0 0 1 10 0v3M9 15c2 2 4 3 7 3s5-1 7-3"
+            AchievementGlyph.CLOCK ->
+                "M16 4a12 12 0 1 1 0 24 12 12 0 1 1 0-24Z M16 8v8l5 3M24 5v4M22 7h4"
+            AchievementGlyph.STOPWATCH ->
+                "M16 8a9 9 0 1 1 0 18 9 9 0 1 1 0-18Z M16 13v5l3 2M13 4h6M16 4v4M23 7l2 2"
+            AchievementGlyph.CAMPFIRE ->
+                "M16 5c4 4 7 7 7 11a7 7 0 0 1-14 0c0-2 1-4 2-6 1 2 2 3 3 4 .5-3 1-6 2-9Z M9 24l14 4M23 24l-14 4"
+            AchievementGlyph.PILLOW ->
+                "M5 9c4-2 18-2 22 0v14c-4 2-18 2-22 0V9Z M8 12c4-1 12-1 16 0M9 20c3 1 11 1 14 0M23 4h5l-5 7h5"
         },
     )
     .toPath()

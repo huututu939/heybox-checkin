@@ -4,6 +4,13 @@ import android.content.Context
 import java.time.Instant
 import java.time.ZoneId
 
+/** 一次成就检查的结果：新解锁、历史静默补发数、待展示的未提示勋章。 */
+internal data class AchievementCheckResult(
+    val newly: List<AchievementDef>,
+    val backfilled: Int,
+    val pending: List<AchievementDef>,
+)
+
 /**
  * 成就检查的唯一入口。
  *
@@ -15,24 +22,31 @@ internal object AchievementCenter {
     fun check(
         context: Context,
         now: Long = System.currentTimeMillis(),
-    ): List<AchievementDef> {
+    ): AchievementCheckResult {
         return runCatching {
             val accounts = AccountRegistry.all(context)
-            if (accounts.isEmpty()) return emptyList()
+            if (accounts.isEmpty()) return AchievementCheckResult(emptyList(), 0, emptyList())
             val histories = accounts.associate { entry ->
                 entry.ref to AccountRegistry.history(context, entry.ref)
             }
             val store = AchievementStore(context)
             val currentYear = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault()).year
             archiveIfNeeded(store, accounts, histories, currentYear - 1, now)
+            val stored = store.stored()
             val snapshot = AchievementEngine.evaluate(
                 accounts = accounts,
                 histories = histories,
                 now = now,
-                alreadyUnlocked = store.stored().unlockedAt,
+                alreadyUnlocked = stored.unlockedAt,
+                counters = stored.counters,
             )
-            store.update(snapshot.states, now)
-        }.getOrDefault(emptyList())
+            val update = store.updateDetailed(snapshot.states, now)
+            AchievementCheckResult(
+                newly = update.newly,
+                backfilled = update.backfilled,
+                pending = store.pendingAnnouncement(),
+            )
+        }.getOrDefault(AchievementCheckResult(emptyList(), 0, emptyList()))
     }
 
     /** 跨年后把上一年归档；历史只留 365 天，错过这个窗口就补不回来了。 */

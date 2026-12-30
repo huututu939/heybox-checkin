@@ -69,7 +69,11 @@ import com.heybox.checkin.core.platform.mihoyo.mihoyoGameNames
 import com.heybox.checkin.data.BackupRestore
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.ACHIEVEMENTS
 import com.heybox.checkin.data.AchievementCenter
+import com.heybox.checkin.data.AchievementDef
+import com.heybox.checkin.data.AchievementRarity
+import com.heybox.checkin.data.AchievementStore
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.ApkInstaller
 import com.heybox.checkin.data.AppLog
@@ -219,6 +223,10 @@ internal fun HomeScreen(
     previewReport: Boolean = false,
     /** 走查用：直接打开成就页。 */
     previewAchievements: Boolean = false,
+    /** 走查用：直接弹成就全屏庆祝（演示合并 3 枚）。 */
+    previewAchievementCelebration: Boolean = false,
+    /** 走查用：直接弹成就胶囊提示。 */
+    previewAchievementToast: Boolean = false,
     /** 走查用：直接打开今年年度报告。 */
     previewAnnual: Boolean = false,
     /** 走查用：直接打开全局搜索层。 */
@@ -543,23 +551,57 @@ internal fun HomeScreen(
     }
 
     val runScope = rememberCoroutineScope()
+    // 史诗及以上/隐藏勋章解锁时用全屏庆祝一次性展示；普通/稀有只走顶部胶囊
+    var achievementCelebration by remember {
+        mutableStateOf<List<AchievementDef>>(
+            if (previewAchievementCelebration) {
+                val ids = setOf("dayAll18", "perfect7", "restThenBack")
+                ACHIEVEMENTS.filter { it.id in ids }
+            } else {
+                emptyList()
+            },
+        )
+    }
+    LaunchedEffect(previewAchievementToast) {
+        if (previewAchievementToast) {
+            ToastCenter.show(context, "点亮「完美一周」", ToastKind.Achievement, holdMs = 120_000)
+        }
+    }
     LaunchedEffect(runningAny) {
         if (!runningAny && previewHistory == null) {
             dataTick++
             // 执行可能把账号标成「登录已过期」：重读账号列表，卡片/详情才会出现「重登」
             onAccountsChanged()
-            val newly = withContext(Dispatchers.IO) { AchievementCenter.check(context) }
-            if (newly.isNotEmpty()) {
-                ToastCenter.show(context, "点亮 ${newly.size} 枚勋章", ToastKind.Achievement, holdMs = 2600)
+            val pending = pendingAchievementAnnouncements(context)
+            if (pending.isNotEmpty()) {
+                val high = pending.any {
+                    it.rarity.ordinal >= AchievementRarity.EPIC.ordinal || it.hidden
+                }
+                if (high) {
+                    achievementCelebration = pending
+                } else {
+                    val text = if (pending.size == 1) "点亮「${pending.first().title}」"
+                    else "点亮 ${pending.size} 枚勋章"
+                    ToastCenter.show(context, text, ToastKind.Achievement, holdMs = 2600)
+                }
             }
         }
     }
     // 回到前台时补一次成就检查：后台跑完但 App 当时没打开的，在这里补提示。
     LaunchedEffect(resumeTick) {
         if (previewHistory == null) {
-            val newly = withContext(Dispatchers.IO) { AchievementCenter.check(context) }
-            if (newly.isNotEmpty()) {
-                ToastCenter.show(context, "点亮 ${newly.size} 枚勋章", ToastKind.Achievement, holdMs = 2600)
+            val pending = pendingAchievementAnnouncements(context)
+            if (pending.isNotEmpty()) {
+                val high = pending.any {
+                    it.rarity.ordinal >= AchievementRarity.EPIC.ordinal || it.hidden
+                }
+                if (high) {
+                    achievementCelebration = pending
+                } else {
+                    val text = if (pending.size == 1) "点亮「${pending.first().title}」"
+                    else "点亮 ${pending.size} 枚勋章"
+                    ToastCenter.show(context, text, ToastKind.Achievement, holdMs = 2600)
+                }
             }
         }
     }
@@ -1502,6 +1544,13 @@ internal fun HomeScreen(
             }
         }
     }
+    if (achievementCelebration.isNotEmpty()) {
+        AchievementCelebrationDialog(
+            defs = achievementCelebration,
+            darkTheme = darkTheme,
+            onDismiss = { achievementCelebration = emptyList() },
+        )
+    }
     HomePageHost(
         // 栈顶在前，主页永远在最后：下层页面留在组合里，返回时状态还在
         stack = pageStack + HomePage.Main,
@@ -1562,6 +1611,16 @@ internal fun HomeScreen(
             )
         }
     }
+}
+
+/**
+ * 后台静默记录的成就 + 刚算出来的新解锁：原子领走待展示的并返回。
+ *
+ * 先检查再领走；启动与回前台两个 LaunchedEffect 同时跑时，只有先领到的那一边会展示。
+ */
+private suspend fun pendingAchievementAnnouncements(context: android.content.Context): List<AchievementDef> {
+    withContext(Dispatchers.IO) { AchievementCenter.check(context) }
+    return withContext(Dispatchers.IO) { AchievementStore(context).takePendingAnnouncement() }
 }
 
 /**

@@ -5,7 +5,9 @@ import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AchievementEngine
 import com.heybox.checkin.data.AchievementGroup
+import com.heybox.checkin.data.AchievementRarity
 import com.heybox.checkin.data.FailureKind
+import java.time.DayOfWeek
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.hasAchievementReward
@@ -240,5 +242,377 @@ class AchievementTest {
         )
         assertFalse(snapshot.states.first { it.def.id == "all36" }.unlocked)
         assertEquals(AchievementGroup.SECRET, snapshot.states.first { it.def.id == "all36" }.def.group)
+    }
+
+    /* ------------------------------------------------------ 2.0 清单与数据口径 */
+
+    private fun doneOn(
+        date: LocalDate,
+        hour: Int = 9,
+        minute: Int = 10,
+        platform: Platform = Platform.HEYBOX,
+        rewards: Map<String, Long> = emptyMap(),
+    ): RunRecord = RunRecord.fromPlatform(
+        at = date.atTime(hour, minute).atZone(zone).toInstant().toEpochMilli(),
+        platform = platform,
+        success = true,
+        summary = "签到成功",
+        rewards = rewards,
+    ).copy(coinDelta = if (platform == Platform.HEYBOX) 5 else 0)
+
+    private fun state(snapshot: com.heybox.checkin.data.AchievementSnapshot, id: String) =
+        snapshot.states.first { it.def.id == id }
+
+    @Test
+    fun `清单一共六十六枚且分组与稀有度配比固定`() {
+        assertEquals(66, ACHIEVEMENTS.size)
+        assertEquals(
+            mapOf(
+                AchievementGroup.PERSIST to 12,
+                AchievementGroup.PERFECT to 9,
+                AchievementGroup.EXPLORE to 10,
+                AchievementGroup.HARVEST to 8,
+                AchievementGroup.FUN to 12,
+                AchievementGroup.SECRET to 15,
+            ),
+            ACHIEVEMENTS.groupingBy { it.group }.eachCount(),
+        )
+        assertEquals(15, ACHIEVEMENTS.count { it.rarity == AchievementRarity.COMMON })
+        assertEquals(25, ACHIEVEMENTS.count { it.rarity == AchievementRarity.RARE })
+        assertEquals(16, ACHIEVEMENTS.count { it.rarity == AchievementRarity.EPIC })
+        assertEquals(10, ACHIEVEMENTS.count { it.rarity == AchievementRarity.LEGEND })
+        assertEquals(ACHIEVEMENTS.size, ACHIEVEMENTS.map { it.id }.toSet().size)
+        // 隐藏成就的谜语：一部分纯 ???，一部分给一句线索
+        assertEquals(null, ACHIEVEMENTS.first { it.id == "all36" }.hint)
+        assertEquals(null, ACHIEVEMENTS.first { it.id == "minute5" }.hint)
+        assertTrue(ACHIEVEMENTS.first { it.id == "midnight" }.hint!!.contains("指针"))
+        assertTrue(ACHIEVEMENTS.first { it.id == "newYearEve" }.hint!!.contains("旧年"))
+        assertTrue(ACHIEVEMENTS.first { it.id == "quietMorning" }.hint!!.contains("周末"))
+    }
+
+    @Test
+    fun `累计天数新档位`() {
+        val heybox = account(AccountRef.heybox(0))
+        val history = mapOf(heybox.ref to (1..3).map { done(2026, 12, it) })
+        val snapshot = AchievementEngine.evaluate(listOf(heybox), history, at(2026, 12, 3))
+        assertTrue(state(snapshot, "days3").unlocked)
+        assertEquals(3, state(snapshot, "days3").progress)
+        assertFalse(state(snapshot, "days7").unlocked)
+        assertEquals(3, state(snapshot, "days7").progress)
+    }
+
+    @Test
+    fun `圆满新档位连续无失败与完美一月`() {
+        val heybox = account(AccountRef.heybox(0))
+        val start = LocalDate.of(2026, 10, 15)
+        val steady = mapOf(heybox.ref to (0 until 7).map { doneOn(start.plusDays(it.toLong())) })
+        assertTrue(state(AchievementEngine.evaluate(listOf(heybox), steady, at(2026, 10, 25)), "steady7").unlocked)
+
+        val a = account(AccountRef.heybox(0))
+        val b = account(AccountRef(Platform.TIEBA, 0))
+        val both = mapOf(
+            a.ref to (0 until 30).map { doneOn(start.plusDays(it.toLong())) },
+            b.ref to (0 until 30).map { doneOn(start.plusDays(it.toLong()), platform = Platform.TIEBA) },
+        )
+        val snapshot = AchievementEngine.evaluate(listOf(a, b), both, at(2026, 11, 20))
+        assertTrue(state(snapshot, "perfect30").unlocked)
+        assertEquals(30, snapshot.facts.longestPerfectStreak)
+    }
+
+    @Test
+    fun `探索新档位一日八仙与全平台一日游`() {
+        val accounts = Platform.entries.take(8).map { account(AccountRef(it, 0)) }
+        val history = accounts.associate { entry ->
+            entry.ref to listOf(doneOn(LocalDate.of(2026, 12, 10), platform = entry.platform))
+        }
+        val snapshot = AchievementEngine.evaluate(accounts, history, at(2026, 12, 10))
+        assertEquals(8, snapshot.facts.maxSignedPlatformsPerDay)
+        assertTrue(state(snapshot, "oneDay8").unlocked)
+        assertFalse(state(snapshot, "dayAll18").unlocked)
+        assertFalse(state(snapshot, "plat10").unlocked)
+    }
+
+    @Test
+    fun `同一平台累计一百天解锁平台钉子户`() {
+        val heybox = account(AccountRef.heybox(0))
+        val start = LocalDate.of(2026, 1, 1)
+        val history = mapOf(heybox.ref to (0 until 100).map { doneOn(start.plusDays(it.toLong())) })
+        val snapshot = AchievementEngine.evaluate(listOf(heybox), history, at(2026, 4, 20))
+        assertTrue(snapshot.facts.maxPlatformSignedDays >= 100)
+        assertTrue(state(snapshot, "platform100").unlocked)
+    }
+
+    @Test
+    fun `连续奖励与全平台薅遍只数真正发奖励的平台`() {
+        val start = LocalDate.of(2026, 12, 1)
+        val smzdm = account(AccountRef(Platform.SMZDM, 0))
+        val streak = mapOf(
+            smzdm.ref to (0 until 7).map {
+                doneOn(start.plusDays(it.toLong()), platform = Platform.SMZDM, rewards = mapOf("points_add" to 5L))
+            },
+        )
+        val snap = AchievementEngine.evaluate(listOf(smzdm), streak, at(2026, 12, 10))
+        assertTrue(snap.facts.longestRewardStreak >= 7)
+        assertTrue(state(snap, "reward7streak").unlocked)
+
+        val rewardPlatforms = listOf(
+            Platform.HEYBOX to "coin",
+            Platform.BILIBILI to "exp",
+            Platform.NETEASE to "point",
+            Platform.MIHOYO to "bbs_points",
+            Platform.SONKWO to "beans",
+            Platform.CLOUD189 to "bonus",
+            Platform.SMZDM to "points_add",
+            Platform.VIVO to "points",
+            Platform.ZAIMANHUA to "points",
+            Platform.BAIDUPAN to "growth",
+            Platform.WORKBUDDY to "credit",
+            Platform.OPPO to "points",
+            Platform.QUARK to "bonus",
+        )
+        val accounts = rewardPlatforms.map { (p, _) -> account(AccountRef(p, 0)) } +
+            account(AccountRef(Platform.TIEBA, 0))
+        val day = LocalDate.of(2026, 12, 20)
+        val rewardsHistory = accounts.associate { entry ->
+            val key = rewardPlatforms.firstOrNull { it.first == entry.platform }?.second
+            entry.ref to listOf(
+                if (key != null) {
+                    doneOn(day, platform = entry.platform, rewards = mapOf(key to 1L))
+                } else {
+                    doneOn(day, platform = entry.platform, rewards = mapOf("forums" to 5L))
+                }
+            )
+        }
+        val rich = AchievementEngine.evaluate(accounts, rewardsHistory, at(2026, 12, 20))
+        assertEquals(13, rich.facts.rewardPlatformCount)
+        assertTrue(state(rich, "reward10day").unlocked)
+        assertTrue(state(rich, "rewardAll18").unlocked)
+        assertEquals(13, state(rich, "rewardAll18").progress)
+    }
+
+    @Test
+    fun `奇趣时间与周末条件`() {
+        val heybox = account(AccountRef.heybox(0))
+        fun historyOn(dates: List<Pair<LocalDate, Pair<Int, Int>>>, minute: Int = 10): Map<AccountRef, List<RunRecord>> =
+            mapOf(heybox.ref to dates.map { (d, hm) -> doneOn(d, hour = hm.first, minute = minute) })
+
+        // 10 个周六
+        val firstSaturday = (0..6).map { LocalDate.of(2026, 1, 1).plusDays(it.toLong()) }
+            .first { it.dayOfWeek == DayOfWeek.SATURDAY }
+        val saturdays = (0 until 10).map { firstSaturday.plusWeeks(it.toLong()) }
+        val weekend = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to saturdays.map { doneOn(it) }),
+            at(2026, 12, 30),
+        )
+        assertEquals(10, weekend.facts.weekendSignedDays)
+        assertTrue(state(weekend, "weekendWarrior").unlocked)
+
+        // 月初 1 号
+        val monthStart = AchievementEngine.evaluate(
+            listOf(heybox),
+            historyOn(listOf(LocalDate.of(2026, 12, 1) to (9 to 0))),
+            at(2026, 12, 30),
+        )
+        assertTrue(state(monthStart, "monthStart").unlocked)
+
+        // 通勤 7 次 07:00–08:59
+        val commuteDates = (1..7).map { LocalDate.of(2026, 12, it) }
+        val commute = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to commuteDates.map { doneOn(it, hour = 7, minute = 15) }),
+            at(2026, 12, 30),
+        )
+        assertEquals(7, commute.facts.commuteSignCount)
+        assertTrue(state(commute, "commuter").unlocked)
+
+        // 午休 5 次 12:00–13:59
+        val lunchDates = (1..5).map { LocalDate.of(2026, 12, it) }
+        val lunch = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to lunchDates.map { doneOn(it, hour = 12, minute = 30) }),
+            at(2026, 12, 30),
+        )
+        assertEquals(5, lunch.facts.lunchSignCount)
+        assertTrue(state(lunch, "lunchBreak").unlocked)
+    }
+
+    @Test
+    fun `奇趣工作日五连与月底后段`() {
+        val heybox = account(AccountRef.heybox(0))
+        val monday = (0..6).map { LocalDate.of(2026, 12, 1).plusDays(it.toLong()) }
+            .first { it.dayOfWeek == DayOfWeek.MONDAY }
+        val workdays = (0 until 5).map { monday.plusDays(it.toLong()) }
+        val snapshot = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to workdays.map { doneOn(it) }),
+            at(2026, 12, 30),
+        )
+        assertEquals(5, snapshot.facts.longestWeekdayStreak)
+        assertTrue(state(snapshot, "weekdayFive").unlocked)
+
+        val monthEnd = LocalDate.of(2026, 10, 31)
+        val early = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to listOf(doneOn(monthEnd, hour = 10))),
+            at(2026, 12, 30),
+        )
+        assertFalse(state(early, "monthEnd").unlocked)
+        val late = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to listOf(doneOn(monthEnd, hour = 20, minute = 30))),
+            at(2026, 12, 30),
+        )
+        assertTrue(state(late, "monthEnd").unlocked)
+    }
+
+    @Test
+    fun `末班车与午夜钟声都看完成时刻`() {
+        val heybox = account(AccountRef.heybox(0))
+        val snapshot = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(
+                heybox.ref to listOf(
+                    doneOn(LocalDate.of(2026, 12, 1), hour = 23, minute = 10),
+                    doneOn(LocalDate.of(2026, 12, 2), hour = 0, minute = 30),
+                ),
+            ),
+            at(2026, 12, 30),
+        )
+        assertTrue(state(snapshot, "lastBus").unlocked)
+        assertTrue(state(snapshot, "midnight").unlocked)
+        assertTrue(state(snapshot, "nightOwl").unlocked)
+    }
+
+    @Test
+    fun `满血复活需要先停签七天后重新连签七天`() {
+        val heybox = account(AccountRef.heybox(0))
+        val first = LocalDate.of(2026, 11, 1)
+        val before = (0..2).map { doneOn(first.plusDays(it.toLong())) }
+        val back = (11..17).map { doneOn(first.plusDays(it.toLong())) }
+        val snapshot = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to before + back),
+            at(2026, 12, 30),
+        )
+        assertTrue(snapshot.facts.restartedAfterBreak)
+        assertTrue(state(snapshot, "restThenBack").unlocked)
+
+        // 一上来就连续 7 天不算「满血复活」
+        val fresh = mapOf(heybox.ref to (0 until 7).map { doneOn(first.plusDays(it.toLong())) })
+        val initial = AchievementEngine.evaluate(listOf(heybox), fresh, at(2026, 12, 30))
+        assertFalse(initial.facts.restartedAfterBreak)
+        assertFalse(state(initial, "restThenBack").unlocked)
+    }
+
+    @Test
+    fun `四季选手与月月雨露`() {
+        val heybox = account(AccountRef.heybox(0))
+        val seasonDates = listOf(1, 4, 7, 10).flatMap { month ->
+            (1..10).map { day -> LocalDate.of(2026, month, day) }
+        }
+        val snapshot = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to seasonDates.map { doneOn(it) }),
+            at(2026, 12, 20),
+        )
+        assertEquals(4, snapshot.facts.maxSeasonQuarters)
+        assertTrue(state(snapshot, "season4").unlocked)
+
+        val accounts = Platform.entries.map { account(AccountRef(it, 0)) }
+        val day = LocalDate.of(2026, 12, 15)
+        val allPlatforms = accounts.associate { entry ->
+            entry.ref to listOf(doneOn(day, platform = entry.platform))
+        }
+        val rainy = AchievementEngine.evaluate(accounts, allPlatforms, at(2026, 12, 20))
+        assertTrue(rainy.facts.monthAllPlatforms)
+        assertTrue(state(rainy, "monthAllPlatforms").unlocked)
+    }
+
+    @Test
+    fun `整点后五分钟与周末懒觉`() {
+        val heybox = account(AccountRef.heybox(0))
+        val minute = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to listOf(doneOn(LocalDate.of(2026, 12, 1), hour = 10, minute = 3))),
+            at(2026, 12, 30),
+        )
+        assertTrue(state(minute, "minute5").unlocked)
+
+        val firstSaturday = (0..6).map { LocalDate.of(2026, 12, 1).plusDays(it.toLong()) }
+            .first { it.dayOfWeek == DayOfWeek.SATURDAY }
+        val saturdays = (0 until 3).map { firstSaturday.plusWeeks(it.toLong()) }
+        val lazy = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to saturdays.map { doneOn(it, hour = 19, minute = 0) }),
+            at(2026, 12, 30),
+        )
+        // 19 点不算懒觉；换成 10 点后累计三次
+        assertFalse(state(lazy, "quietMorning").unlocked)
+        val morning = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to saturdays.map { doneOn(it, hour = 10, minute = 30) }),
+            at(2026, 12, 30),
+        )
+        assertEquals(3, morning.facts.weekendMorningSignCount)
+        assertTrue(state(morning, "quietMorning").unlocked)
+    }
+
+    @Test
+    fun `日历彩蛋按日期解锁`() {
+        val heybox = account(AccountRef.heybox(0))
+        val dates = listOf(
+            LocalDate.of(2026, 4, 1),
+            LocalDate.of(2026, 5, 20),
+            LocalDate.of(2026, 6, 1),
+            LocalDate.of(2026, 10, 24),
+            LocalDate.of(2026, 11, 11),
+        )
+        val snapshot = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to dates.map { doneOn(it) }),
+            at(2026, 12, 30),
+        )
+        listOf("aprilFool", "valentine", "childrenDay", "programmerDay", "double11")
+            .forEach { assertTrue(it, state(snapshot, it).unlocked) }
+        assertFalse(state(snapshot, "leap").unlocked)
+        assertFalse(state(snapshot, "newYear").unlocked)
+    }
+
+    @Test
+    fun `跨年守夜在年末傍晚后解锁`() {
+        val heybox = account(AccountRef.heybox(0))
+        val late = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to listOf(doneOn(LocalDate.of(2026, 12, 31), hour = 21, minute = 30))),
+            at(2026, 12, 31),
+        )
+        assertTrue(late.facts.newYearEveLate)
+        assertTrue(state(late, "newYearEve").unlocked)
+        val day = AchievementEngine.evaluate(
+            listOf(heybox),
+            mapOf(heybox.ref to listOf(doneOn(LocalDate.of(2026, 12, 31), hour = 10))),
+            at(2026, 12, 31),
+        )
+        assertFalse(state(day, "newYearEve").unlocked)
+    }
+
+    @Test
+    fun `手滑一下和反向锦鲤来自额外计数`() {
+        val heybox = account(AccountRef.heybox(0))
+        val empty = mapOf(heybox.ref to listOf(done(2026, 12, 29)))
+        val plain = AchievementEngine.evaluate(listOf(heybox), empty, at(2026, 12, 29))
+        assertFalse(state(plain, "slipOnce").unlocked)
+        assertFalse(state(plain, "comeback").unlocked)
+
+        val counted = AchievementEngine.evaluate(
+            listOf(heybox),
+            empty,
+            at(2026, 12, 29),
+            counters = mapOf("slipOnce" to 1, "comeback" to 3),
+        )
+        assertTrue(state(counted, "slipOnce").unlocked)
+        assertTrue(state(counted, "comeback").unlocked)
+        assertEquals(3, state(counted, "comeback").progress)
     }
 }

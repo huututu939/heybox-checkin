@@ -1051,6 +1051,16 @@ private fun App(
         val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
         previewsAllowed && activity?.intent?.getBooleanExtra("preview_achievements", false) == true
     }
+    val previewAchievementCelebration = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_achievement_celebration", false) == true
+    }
+    val previewAchievementToast = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_achievement_toast", false) == true
+    }
     val previewAnnual = remember {
         val activity = context as? ComponentActivity
         val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
@@ -1271,6 +1281,8 @@ private fun App(
                     previewAudit = previewAudit,
                     previewReport = previewReport,
                     previewAchievements = previewAchievements,
+                    previewAchievementCelebration = previewAchievementCelebration,
+                    previewAchievementToast = previewAchievementToast,
                     previewAnnual = previewAnnual,
                     previewSearch = previewSearch,
                     previewSearchQuery = previewSearchQuery,

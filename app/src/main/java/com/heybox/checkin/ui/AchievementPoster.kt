@@ -143,6 +143,7 @@ internal object AchievementPoster {
         com.heybox.checkin.data.AchievementGroup.PERFECT -> success
         com.heybox.checkin.data.AchievementGroup.EXPLORE -> Color.parseColor("#3F6E9E")
         com.heybox.checkin.data.AchievementGroup.HARVEST -> Color.parseColor("#8A5A2B")
+        com.heybox.checkin.data.AchievementGroup.FUN -> Color.parseColor("#A8505E")
         com.heybox.checkin.data.AchievementGroup.SECRET -> Color.parseColor("#6B5A8E")
     }
 

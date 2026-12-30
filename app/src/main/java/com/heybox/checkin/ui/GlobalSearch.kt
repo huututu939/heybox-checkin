@@ -128,7 +128,7 @@ internal enum class GlobalSearchAction(
     val glyph: RowGlyph,
 ) {
     RECORDS("记录", "签到月历与走势", "记录 历史 月历 打卡 日历", RowGlyph.Document),
-    ACHIEVEMENTS("成就", "33 张收藏卡与年度报告", "成就 勋章 荣誉 奖章 收藏", RowGlyph.Award),
+    ACHIEVEMENTS("成就", "勋章收藏卡与年度报告", "成就 勋章 荣誉 奖章 收藏", RowGlyph.Award),
     ANNUAL("年度报告", "这一年签到留下的痕迹", "年度 年报 一年 报告", RowGlyph.Award),
     MONTHLY("月度报告", "本月完成率与热力日历", "月报 月度 报告 本月", RowGlyph.Document),
     AUDIT("奖励对账", "核对各平台奖励到账", "对账 奖励 收益 核对", RowGlyph.Scale),

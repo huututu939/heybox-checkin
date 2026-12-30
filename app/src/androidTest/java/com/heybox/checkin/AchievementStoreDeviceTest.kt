@@ -77,4 +77,60 @@ class AchievementStoreDeviceTest {
         assertEquals(2000L, data.unlockedAt["days7"])
         assertEquals(AnnualTier.BRONZE, data.annual[2026]?.tier)
     }
+
+    @Test
+    fun `升级到二点零时历史新解锁静默补发`() {
+        prefs().edit()
+            .putString("state", """{"schema":1,"unlocked":{"first":1234},"seen":["first"],"annual":{}}""")
+            .commit()
+        val store = AchievementStore(context)
+        val first = ACHIEVEMENTS.first { it.id == "first" }
+        val days7 = ACHIEVEMENTS.first { it.id == "days7" }
+        val days30 = ACHIEVEMENTS.first { it.id == "days30" }
+
+        val migrated = store.updateDetailed(
+            listOf(
+                AchievementState(first, 1, true, 1234L),
+                AchievementState(days7, 7, true, 5000L),
+            ),
+            5000L,
+        )
+        assertEquals(1, migrated.backfilled)
+        assertTrue(migrated.newly.isEmpty())
+        val old = store.read()
+        assertTrue(old.unlockedAt.containsKey("days7"))
+        assertEquals(1, old.backfillCount)
+        assertEquals(2, old.schemaVersion)
+        // 补发的勋章既不再弹提示，也不算「新」点
+        assertTrue(store.pendingAnnouncement().isEmpty())
+        assertEquals(0, store.pendingCount())
+
+        // 之后真正新解锁的走正常提示
+        val next = store.updateDetailed(
+            listOf(
+                AchievementState(first, 1, true, 1234L),
+                AchievementState(days7, 7, true, 5000L),
+                AchievementState(days30, 30, true, 6000L),
+            ),
+            6000L,
+        )
+        assertEquals(listOf("days30"), next.newly.map { it.id })
+        assertEquals(0, next.backfilled)
+        assertEquals(listOf("days30"), store.takePendingAnnouncement().map { it.id })
+        // 原子领走：再取一次就是空的，不会弹两遍
+        assertTrue(store.takePendingAnnouncement().isEmpty())
+    }
+
+    @Test
+    fun `额外信号按事件键去重累计`() {
+        val store = AchievementStore(context)
+        assertTrue(store.recordSignal("slipOnce", "slipOnce|heybox:0|20261230"))
+        assertTrue(!store.recordSignal("slipOnce", "slipOnce|heybox:0|20261230"))
+        assertTrue(store.recordSignal("comeback", "comeback|heybox:0|20261230"))
+        assertTrue(store.recordSignal("comeback", "comeback|heybox:1|20261230"))
+        val data = store.read()
+        assertEquals(1, data.counters["slipOnce"])
+        assertEquals(2, data.counters["comeback"])
+        assertEquals(3, data.eventKeys.size)
+    }
 }

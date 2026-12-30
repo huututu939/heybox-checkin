@@ -22,6 +22,8 @@ import com.heybox.checkin.core.platform.Platforms
 import com.heybox.checkin.core.platform.bilibili.BilibiliClient
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
+import com.heybox.checkin.data.AchievementCenter
+import com.heybox.checkin.data.AchievementSignals
 import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.Failure
 import com.heybox.checkin.data.FailureKind
@@ -49,10 +51,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import kotlin.random.Random
 
@@ -93,6 +97,7 @@ class CheckInService : Service() {
                 } finally {
                     // 汇总期间错过的当晚审计在这里补做
                     runCatching { MissedRun.checkDue(this@CheckInService) }
+                    checkAchievementsSilently()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -156,6 +161,7 @@ class CheckInService : Service() {
                     }
                 } finally {
                     runCatching { MissedRun.checkDue(this@CheckInService) }
+                    checkAchievementsSilently()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
@@ -195,6 +201,7 @@ class CheckInService : Service() {
             } finally {
                 // 忙时错过的当晚未执行审计在这里补做（执行锁已释放）
                 runCatching { MissedRun.checkDue(this@CheckInService) }
+                checkAchievementsSilently()
                 // 等队列跑完再停服务。finish() 里停会把 drainQueue 一起取消，
                 // 多账号同时到点时剩下的人只能各自绕一次短闹钟。
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -349,6 +356,16 @@ class CheckInService : Service() {
     private fun todayRun(ref: AccountRef, runDay: Long): RunRecord? =
         AccountRegistry.history(this, ref).firstOrNull { Scheduler.isSameLocalDay(it.at, runDay) }
 
+    /**
+     * 后台静默记录成就：只落解锁时刻，不弹任何东西；用户下次打开 App 由 HomeScreen 补展示。
+     * 放在服务收尾的 finally 里，取消/失败也尽量跑完，且不能因为成就计算影响签到收尾。
+     */
+    private suspend fun checkAchievementsSilently() {
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching { AchievementCenter.check(this@CheckInService) }
+        }
+    }
+
     /** 本次有真正执行：同一天多次执行时把增量累加。 */
     private fun mergeRun(ref: AccountRef, fresh: RunRecord, runDay: Long): RunRecord =
         todayRun(ref, runDay)?.withAnotherRun(fresh.copy(at = runDay)) ?: fresh.copy(at = runDay)
@@ -408,8 +425,10 @@ class CheckInService : Service() {
             // 被挂起导致超时。先查一次真实状态：超时往往发生在请求已经送达之后，
             // 服务端可能已经签到了，直接判失败会让记录页凭空多一条「没签上」。
             AppLog.warn(this, "run", "执行超时 账号=$label ${budget.summary()} 步骤=${e.step}")
+            val prevToday = todayRun(ref, runDay)
             val recovered = recoverFromTimeout(ref, runDay)
             if (recovered != null) {
+                AchievementSignals.recordSuccess(this, ref, prevToday, force, runDay)
                 finish(ref, true, recovered, runDay = runDay)
                 return
             }
@@ -569,6 +588,8 @@ class CheckInService : Service() {
             platformStore.clearShareBlocked(ref)
         }
         if (result.success) {
+            // 写入新记录前先看一眼当天旧记录：手动重跑已签到的账号 / 失败后补签成功
+            val prevToday = todayRun(ref, runDay)
             // 断网漏项：预算还在就在摘要里说一句，让用户知道漏掉的那部分会补回来，
             // 不用自己再点一次执行
             val partialRetry = result.networkIncomplete && partialRetryAvailable(ref)
@@ -595,6 +616,7 @@ class CheckInService : Service() {
                 runDay,
             )
             AccountRegistry.saveRun(this, ref, audited)
+            AchievementSignals.recordSuccess(this, ref, prevToday, force, runDay)
             finish(ref, true, summary, runDay = runDay, partialRetry = partialRetry)
             return
         }
@@ -710,6 +732,7 @@ class CheckInService : Service() {
                 finish(ref, true, "今天已完成，跳过", runDay = runDay)
                 return
             }
+            val prevToday = todayRun(ref, runDay)
             val report = runner.runDaily(inspection)
             val text = buildString {
                 append("经验 +${report.expDelta?.toString() ?: "?"}")
@@ -725,6 +748,7 @@ class CheckInService : Service() {
             store.markRanToday(dayKey(runDay))
             store.clearSessionExpired()
             store.saveRun(mergeRun(ref, RunRecord.from(report.snapshot, true, report), runDay))
+            AchievementSignals.recordSuccess(this, ref, prevToday, force, runDay)
             finish(ref, true, text, runDay = runDay)
         } catch (e: CancellationException) {
             // 服务被系统回收 / 主动停止：把取消继续往上抛，不要报成签到失败。
