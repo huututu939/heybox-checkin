@@ -1,5 +1,6 @@
 {
   "schema": 1,
+  "feedback_email": "muse-htt@muse.ai",
   "messages": [
     {
       "id": "release-2.14.0",

@@ -254,6 +254,23 @@ class MainActivitySmokeTest {
     }
 
     @Test
+    fun 自定义配方页能打开() {
+        launch("preview_custom_recipe" to true)
+
+        compose.onNodeWithText("自定义配方").assertExists()
+        compose.onNodeWithText("粘贴 / 导入 YAML").assertExists()
+    }
+
+    @Test
+    fun Agent模式页能看到电脑怎么连与安装提示() {
+        launch("preview_agent_mode" to true)
+
+        compose.onNodeWithText("Agent 模式").assertExists()
+        compose.onNodeWithText("电脑怎么连（首次）").assertExists()
+        compose.onNodeWithText("复制安装提示").assertExists()
+    }
+
+    @Test
     fun 点一下执行按钮会用顶部胶囊提示要按住() {
         launch("preview_home" to true, "preview_accounts" to true)
 

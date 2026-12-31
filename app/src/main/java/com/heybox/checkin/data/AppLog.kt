@@ -52,6 +52,38 @@ object AppLog {
     @Volatile
     private var file: File? = null
 
+    /**
+     * 当前线程正在使用的自定义配方凭据值。
+     *
+     * 配方的凭据键名由用户/Agent 自己起（`session`、`sign_key`……），
+     * 内置的键名正则未必认识；配方运行期间把值注册进来，日志里出现这些字面值就替换掉。
+     *
+     * [write] 在调用线程拍一份快照随消息入队：日志真正脱敏发生在写日志线程上，
+     * 那时候配方可能已经跑完、这些值已经注销了。
+     */
+    private val runtimeSecrets = ThreadLocal<MutableList<Set<String>>>()
+
+    internal fun <T> withRuntimeSecrets(secrets: Collection<String>, block: () -> T): T {
+        // 太短的值（如数字 1、abc）替换起来会把正常内容打成一片 <脱敏>，至少 4 个字符才登记
+        val clean = secrets.filter { it.length >= 4 }.toSet()
+        if (clean.isEmpty()) return block()
+        val stack = runtimeSecrets.get() ?: mutableListOf<Set<String>>().also { runtimeSecrets.set(it) }
+        stack.add(clean)
+        return try {
+            block()
+        } finally {
+            stack.removeAt(stack.lastIndex)
+            if (stack.isEmpty()) runtimeSecrets.remove()
+        }
+    }
+
+    private fun currentRuntimeSecrets(): Set<String> {
+        val stack = runtimeSecrets.get() ?: return emptySet()
+        if (stack.isEmpty()) return emptySet()
+        if (stack.size == 1) return stack[0]
+        return stack.flatMapTo(linkedSetOf()) { it }
+    }
+
     private fun file(context: Context): File =
         file ?: synchronized(this) {
             file ?: File(File(context.filesDir, DIR), FILE).also {
@@ -63,11 +95,13 @@ object AppLog {
     /** 所有写入都从这里过一道脱敏：调用方传什么进来都不会把凭据漏出去。 */
     fun write(context: Context, level: String, tag: String, message: String) {
         val app = context.applicationContext
+        // 在调用线程拍一份运行时秘密值快照：写日志线程上可能已经不在配方运行期间了
+        val secrets = currentRuntimeSecrets()
         pending.incrementAndGet()
         runCatching {
             writer.execute {
                 try {
-                    val safe = redact(message)
+                    val safe = redactWith(message, secrets)
                     val line = buildString {
                         append(timeFormat.format(Date()))
                         append(' ')
@@ -91,13 +125,13 @@ object AppLog {
         }.onFailure {
             // 队列拒绝（进程快退了）：退回到同步写，别把这条日志丢了
             pending.decrementAndGet()
-            writeNow(app, level, tag, message)
+            writeNow(app, level, tag, message, secrets)
         }
     }
 
     /** 同步写一条：队列不可用时的退路。 */
-    private fun writeNow(context: Context, level: String, tag: String, message: String) {
-        val safe = redact(message)
+    private fun writeNow(context: Context, level: String, tag: String, message: String, secrets: Set<String>) {
+        val safe = redactWith(message, secrets)
         val line = buildString {
             append(timeFormat.format(Date()))
             append(' ')
@@ -216,7 +250,9 @@ object AppLog {
      * pkey、token、heybox_id、手机号。这里按「键名」匹配，比按值匹配可靠：
      * 值可能变，键不会。
      */
-    internal fun redact(text: String): String {
+    internal fun redact(text: String): String = redactWith(text, currentRuntimeSecrets())
+
+    private fun redactWith(text: String, runtimeSecrets: Set<String>): String {
         var result = text
         // query 参数形式：pkey=xxx、heybox_id=xxx
         QUERY_PATTERNS.forEach { pattern ->
@@ -234,6 +270,10 @@ object AppLog {
         result = COOKIE_PATTERN.replace(result) { "${it.groupValues[1]}<脱敏>" }
         // 裸的 11 位手机号
         result = PHONE_PATTERN.replace(result, "<脱敏>")
+        // 自定义配方的运行时凭据值：键名不可预知，只能按值替换
+        runtimeSecrets.forEach { value ->
+            if (value.isNotEmpty()) result = result.replace(value, "<脱敏>")
+        }
         return result
     }
 

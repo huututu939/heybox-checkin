@@ -1,0 +1,26 @@
+schema: heybox-recipe/1
+id: example-sign.daily
+name: 示例签名站签到
+baseUrl: https://example-sign.invalid
+note: T1 摘要签名示例（md5）；example-sign.invalid 为虚构域名
+credential:
+  cookies: [sid]
+  secrets: [sign_key]
+steps:
+  - name: sign
+    method: GET
+    path: /api/checkin
+    query:
+      t: "{{ env.now_ms }}"
+      sign: "{{ md5(cred.sign_key + env.now_ms) }}"
+    expect: { http: 200, json: { code: 0 } }
+    save:
+      gained: "$.data.points"
+success:
+  all: ["vars.gained != null"]
+rewards:
+  - key: points
+    label: 积分
+    unit: 分
+    from: vars.gained
+summary: "积分 +{{ vars.gained }}"

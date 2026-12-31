@@ -304,6 +304,12 @@ class CheckInService : Service() {
         if (ref.platform == Platform.HEYBOX) {
             return SessionStore(this, ref.slot).accountAlias(ref.slot)
         }
+        if (ref.platform == Platform.CUSTOM) {
+            val account = com.heybox.checkin.data.CustomStore(this).account(ref)
+            return account?.alias?.takeIf { it.isNotBlank() }
+                ?: account?.name?.takeIf { it.isNotBlank() }
+                ?: "${ref.platform.label} ${ref.slot + 1}"
+        }
         return com.heybox.checkin.data.PlatformStore(this)
             .accountSummaries()
             .firstOrNull { it.ref == ref }
@@ -536,6 +542,7 @@ class CheckInService : Service() {
         val result = Platforms.runDaily(
             context = this,
             platform = ref.platform,
+            ref = ref,
             cookies = cookies,
             options = options,
             transport = Platforms.budgetTransport(this, budget),
@@ -564,15 +571,20 @@ class CheckInService : Service() {
     ) {
         // 平台刷新过凭据就落盘：森空岛的 cred 只活两小时，不写回下次还得再刷一次。
         // 这次要是同时带回了到期时间，就一起写上，别让旧的那份留在存储里。
-        result.refreshedCookies?.let { fresh ->
-            com.heybox.checkin.data.PlatformStore(this)
-                .saveCookies(ref, fresh, expiresAt = result.expiresAt)
-            AppLog.info(this, "run", "凭据已刷新 账号=$label 键=${fresh.keys.sorted().joinToString(",")}")
-        }
-        // 凭据什么时候到期：网易云这类会话能提前几天提醒用户重新登录
-        if (result.refreshedCookies == null) {
+        val refreshedKeys = (result.refreshedCookies?.keys.orEmpty() + result.refreshedSecrets?.keys.orEmpty()).sorted()
+        if (result.refreshedCookies != null || result.refreshedSecrets != null) {
+            AccountRegistry.saveRefreshedCredentials(
+                this,
+                ref,
+                result.refreshedCookies,
+                result.refreshedSecrets,
+                result.expiresAt,
+            )
+            AppLog.info(this, "run", "凭据已刷新 账号=$label 键=${refreshedKeys.joinToString(",")}")
+        } else {
+            // 凭据什么时候到期：网易云这类会话能提前几天提醒用户重新登录
             result.expiresAt?.let { at ->
-                com.heybox.checkin.data.PlatformStore(this).setExpiresAt(ref, at)
+                AccountRegistry.saveRefreshedCredentials(this, ref, null, null, at)
             }
         }
         // B 站分享被风控拦了：记下暂停期，接下来几天自动执行不再试；
@@ -901,8 +913,7 @@ class CheckInService : Service() {
         if (ref.platform == Platform.HEYBOX) {
             HistoryBackup.write(this, ref.slot, AccountRegistry.history(this, ref))
         } else {
-            val accountId = com.heybox.checkin.data.PlatformStore(this).accounts()
-                .firstOrNull { it.ref == ref }?.accountId
+            val accountId = AccountRegistry.identity(this, ref)
             if (accountId != null) {
                 HistoryBackup.writeAccount(this, ref.platform, accountId, AccountRegistry.history(this, ref))
             }

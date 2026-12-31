@@ -95,7 +95,8 @@ internal fun buildMonthlyReport(
         return MonthlyReport(year, month, emptyList(), emptyList(), emptyList())
     }
     val dayStats = Array(lastDay.dayOfMonth) { MonthDay(it + 1, 0, 0, 0, 0) }
-    val monthAccounts = accounts.mapNotNull { entry ->
+    val reportAccounts = accounts.filter { it.platform != Platform.CUSTOM }
+    val monthAccounts = reportAccounts.mapNotNull { entry ->
         val monthRecords = histories[entry.ref].orEmpty()
             .filter {
                 val date = it.at.toLocalDate(zone)
@@ -159,7 +160,7 @@ internal fun buildMonthlyReport(
             streak = best,
         )
     }
-    val platforms = Platform.entries.mapNotNull { platform ->
+    val platforms = Platform.entries.filter { it != Platform.CUSTOM }.mapNotNull { platform ->
         val rows = monthAccounts.filter { it.platform == platform }
         if (rows.isEmpty()) return@mapNotNull null
         MonthPlatform(

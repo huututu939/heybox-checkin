@@ -116,6 +116,8 @@ internal fun rewardTrend(platform: Platform, history: List<RunRecord>): RewardTr
     // OPPO商城：积分余额折线；老记录没有余额就退回每日积分
     Platform.OPPO -> balanceTrend(history, "积分余额 · 近一年") { it.balance }
         ?: dailyTrend(history, 30, "每日积分") { it.rewards["points"] }
+    // 自定义配方不进走势图
+    Platform.CUSTOM -> null
 }
 
 /** 余额走势：一条线，末点是现在的余额。 */

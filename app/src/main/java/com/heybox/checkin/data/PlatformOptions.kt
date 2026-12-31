@@ -112,7 +112,7 @@ data class PlatformOptions(
             Platform.HEYBOX, Platform.NETEASE, Platform.SONKWO, Platform.WEIBO,
             Platform.CLOUD189, Platform.SMZDM, Platform.QUARK, Platform.VIVO,
             Platform.ZAIMANHUA, Platform.QIDIAN, Platform.BAIDUPAN,
-            Platform.WORKBUDDY, Platform.OPPO -> PlatformOptions()
+            Platform.WORKBUDDY, Platform.OPPO, Platform.CUSTOM -> PlatformOptions()
             Platform.MIHOYO -> PlatformOptions(games = MIHOYO_GAMES)
             Platform.SKLAND -> PlatformOptions(games = SKLAND_GAMES)
             Platform.KURO -> PlatformOptions(games = KURO_GAMES)

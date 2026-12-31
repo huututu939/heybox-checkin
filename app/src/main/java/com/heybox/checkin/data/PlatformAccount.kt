@@ -52,10 +52,10 @@ internal fun decodePlatformAccounts(raw: String?): List<PlatformAccountMeta> {
             val platform = Platform.entries.firstOrNull { it.id == item.optString("p") }
                 ?: return@mapNotNull null
             // 小黑盒账号仍由 SessionStore 管理，这里不接
-            if (platform == Platform.HEYBOX) return@mapNotNull null
+            if (platform == Platform.HEYBOX || platform == Platform.CUSTOM) return@mapNotNull null
             val slot = item.optInt("slot", -1)
             val id = item.optString("id").trim()
-            if (slot !in 0 until MAX_ACCOUNTS_PER_PLATFORM || id.isEmpty()) return@mapNotNull null
+            if (slot !in 0 until maxSlots(platform) || id.isEmpty()) return@mapNotNull null
             PlatformAccountMeta(
                 platform = platform,
                 slot = slot,

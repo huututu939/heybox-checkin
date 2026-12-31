@@ -39,6 +39,12 @@ object HistoryBackup {
     /** schema 1 旧备份的占位账号：没有 id，等槽位 0 第一次写入时认领。 */
     private const val LEGACY = ""
 
+    /** 备份文件的内容：按账号分组的记录 + 可选的自定义配方结构（不含凭据）。 */
+    internal data class BackupContent(
+        val groups: Map<String, List<RunRecord>>,
+        val recipes: Map<String, String> = emptyMap(),
+    )
+
     fun write(context: Context, slot: Int, history: List<RunRecord>) {
         val store = SessionStore(context, slot)
         // 没内容可写时不碰备份文件：重装/清数据后第一次定时跑（多半还没登录），
@@ -50,14 +56,23 @@ object HistoryBackup {
         writeGroup(context, accountKey(Platform.HEYBOX, heyboxId), history, slot == 0)
     }
 
-    /** B 站 / 贴吧的每日备份：key 用「平台:账号 id」，换机后按同一个 id 认领。 */
+    /** B 站 / 贴吧 / 自定义配方的每日备份：key 用「平台:账号 id」，换机后按同一个 id 认领。 */
     fun writeAccount(context: Context, platform: Platform, accountId: String, history: List<RunRecord>) {
         if (history.isEmpty() || accountId.isBlank()) return
-        val ref = PlatformStore(context).accounts()
-            .firstOrNull { it.platform == platform && it.accountId == accountId }?.ref
-        // 历史损坏待恢复时别写：现在这一条会把备份里的长期记录压掉
-        if (ref != null && PlatformStore(context).historyCorrupted(ref)) return
-        writeGroup(context, accountKey(platform, accountId), history, claimLegacy = false)
+        val recipeYaml: String?
+        if (platform == Platform.CUSTOM) {
+            val account = CustomStore(context).accounts().firstOrNull { it.recipeId == accountId }
+            val ref = account?.let { AccountRef(Platform.CUSTOM, it.slot) }
+            // 历史损坏待恢复时别写：现在这一条会把备份里的长期记录压掉
+            if (ref != null && PlatformStore(context).historyCorrupted(ref)) return
+            recipeYaml = account?.yaml
+        } else {
+            val ref = PlatformStore(context).accounts()
+                .firstOrNull { it.platform == platform && it.accountId == accountId }?.ref
+            if (ref != null && PlatformStore(context).historyCorrupted(ref)) return
+            recipeYaml = null
+        }
+        writeGroup(context, accountKey(platform, accountId), history, claimLegacy = false, recipeYaml = recipeYaml)
     }
 
     private fun writeGroup(
@@ -65,6 +80,7 @@ object HistoryBackup {
         key: String,
         history: List<RunRecord>,
         claimLegacy: Boolean,
+        recipeYaml: String? = null,
     ) {
         // 读不到现有备份（MediaStore 查询/读行失败、文件损坏）时不能拿空 map 覆盖：
         // 那会把备份里别的平台/账号分组和 legacy 历史一起抹掉。放弃这次写入，下次再试。
@@ -73,7 +89,8 @@ object HistoryBackup {
             AppLog.warn(context, "backup", "现有备份读取失败，跳过本次写入以免覆盖其它账号的备份")
             return
         }
-        val groups = existing.toMutableMap()
+        val groups = existing.groups.toMutableMap()
+        val recipes = existing.recipes.toMutableMap()
         val legacy = if (claimLegacy) groups.remove(LEGACY).orEmpty() else emptyList()
         // v2 早期格式用裸 heyboxId 当 key：迁移到带平台前缀的新 key，别留两份
         val bareId = key.substringAfter(':', "")
@@ -86,7 +103,8 @@ object HistoryBackup {
         var base = mergeByDay(oldBare, mine)
         if (claimLegacy) base = mergeByDay(base, legacy)
         groups[key] = mergeByDay(base, history)
-        writeText(context, groupsJson(groups))
+        if (!recipeYaml.isNullOrBlank()) recipes[key] = recipeYaml
+        writeText(context, groupsJson(groups, recipes))
     }
 
     /**
@@ -115,8 +133,11 @@ object HistoryBackup {
 
     /* ------------------------------------------------------------ 文件格式 */
 
-    /** schema 2：`{app, schema:2, accounts:[{id, records:[...]}], legacy?:[...]}`。 */
-    internal fun groupsJson(groups: Map<String, List<RunRecord>>): String = JSONObject().apply {
+    /** schema 2：`{app, schema:2, accounts:[{id, records:[...], recipe?}], legacy?:[...]}`。 */
+    internal fun groupsJson(
+        groups: Map<String, List<RunRecord>>,
+        recipes: Map<String, String> = emptyMap(),
+    ): String = JSONObject().apply {
         put("app", "heybox-checkin")
         put("schema", 2)
         put("exported_at", System.currentTimeMillis())
@@ -126,6 +147,7 @@ object HistoryBackup {
                 JSONObject().apply {
                     put("id", id)
                     put("records", JSONArray().apply { records.forEach { put(it.toJsonObject()) } })
+                    recipes[id]?.takeIf { it.isNotBlank() }?.let { put("recipe", it) }
                 },
             )
         }
@@ -139,21 +161,25 @@ object HistoryBackup {
 
     /** 解析备份文件；schema 1（以及 schema 2 里暂存的 `legacy`）归到 [LEGACY]，等槽位 0 认领。 */
     internal fun parseGroups(text: String): Map<String, List<RunRecord>> =
-        parseGroupsChecked(text) ?: emptyMap()
+        parseBackupContent(text)?.groups ?: emptyMap()
 
     /** 与 [parseGroups] 相同，但格式不对/损坏时返回 null（写入方据此决定不要覆盖）。 */
-    private fun parseGroupsChecked(text: String): Map<String, List<RunRecord>>? = runCatching {
+    internal fun parseBackupContent(text: String): BackupContent? = runCatching {
         val root = JSONObject(text)
         if (root.optString("app") != "heybox-checkin") return@runCatching null
         if (root.optInt("schema", 1) >= 2) {
             val array = root.optJSONArray("accounts") ?: return@runCatching null
             val groups = mutableMapOf<String, List<RunRecord>>()
+            val recipes = mutableMapOf<String, String>()
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
                 val id = item.optString("id").trim()
                 if (id.isEmpty()) continue
                 val records = recordsOf(item.optJSONArray("records")) ?: return@runCatching null
                 groups[id] = records
+                item.optString("recipe").takeIf { it.isNotBlank() && it.length <= 256 * 1024 }?.let {
+                    recipes[id] = it
+                }
             }
             val legacyArray = root.optJSONArray("legacy")
             val legacy = if (legacyArray != null) {
@@ -162,10 +188,10 @@ object HistoryBackup {
                 emptyList()
             }
             if (legacy.isNotEmpty()) groups[LEGACY] = legacy
-            groups
+            BackupContent(groups, recipes)
         } else {
             val records = recordsOf(root.optJSONArray("records")) ?: return@runCatching null
-            mapOf(LEGACY to records)
+            BackupContent(mapOf(LEGACY to records))
         }
     }.getOrNull()
 
@@ -188,24 +214,26 @@ object HistoryBackup {
      * 供合并写入读取现有备份；没有备份返回空 map，读取/解析失败返回 null。
      * 只要有一份自己的备份读不出来就返回 null——后面会删掉别的备份行，不能丢内容。
      */
-    private fun readGroupsForWrite(context: Context): Map<String, List<RunRecord>>? {
+    private fun readGroupsForWrite(context: Context): BackupContent? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val file = File(File(context.getExternalFilesDir(null), "backup"), FILE_NAME)
-            if (!file.exists()) return emptyMap()
+            if (!file.exists()) return BackupContent(emptyMap())
             val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
-            return parseGroupsChecked(raw)
+            return parseBackupContent(raw)
         }
         val rows = runCatching { ownedBackups(context) }.getOrNull() ?: return null
-        if (rows.isEmpty()) return emptyMap()
+        if (rows.isEmpty()) return BackupContent(emptyMap())
         val merged = linkedMapOf<String, List<RunRecord>>()
+        val recipes = linkedMapOf<String, String>()
         rows.forEach { row ->
             val text = readRow(context, row) ?: return null
-            val parsed = parseGroupsChecked(text) ?: return null
-            parsed.forEach { (key, records) ->
+            val parsed = parseBackupContent(text) ?: return null
+            parsed.groups.forEach { (key, records) ->
                 merged[key] = mergeByDay(merged[key].orEmpty(), records)
             }
+            recipes.putAll(parsed.recipes)
         }
-        return merged
+        return BackupContent(merged, recipes)
     }
 
     /** 备份文件原文；恢复提示与导入都从这里读。 */

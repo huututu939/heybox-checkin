@@ -17,6 +17,8 @@ internal object BackupRestore {
         val records: List<RunRecord>,
         /** 本机还没有的天数。 */
         val newDays: Int,
+        /** 自定义配方备份：本机还没有这个配方时，用这份 YAML 建一个待填凭据的账号。 */
+        val customRecipeYaml: String? = null,
     )
 
     data class Plan(
@@ -37,25 +39,36 @@ internal object BackupRestore {
     /** 设备自动备份里有没有可恢复的记录；已经处理过的账号不再重复提示。 */
     fun pending(context: Context): Plan? {
         val text = HistoryBackup.readRaw(context) ?: return null
-        val groups = HistoryBackup.parseGroups(text)
-        if (groups.isEmpty()) return null
+        val content = HistoryBackup.parseBackupContent(text) ?: return null
+        if (content.groups.isEmpty()) return null
         val store = SessionStore(context)
-        val plan = buildPlan(context, groups) { key -> store.backupHandled(key) }
+        val plan = buildPlan(context, content) { key -> store.backupHandled(key) }
         return plan.takeIf { !it.isEmpty }
     }
 
     /** 手动导入：解析文件文本，生成恢复计划；文件不是盒签备份时返回 null。 */
     fun planFromText(context: Context, text: String): Plan? {
-        val groups = HistoryBackup.parseGroups(text)
-        if (groups.isEmpty()) return null
+        val content = HistoryBackup.parseBackupContent(text) ?: return null
+        if (content.groups.isEmpty()) return null
         // 手动导入是整段覆盖（overwrite=true）：即使本机已有同一天的记录，
         // 也要让账号进入计划，否则「同一天已有记录会被备份里的版本覆盖」永远走不到。
-        return buildPlan(context, groups, includeOverlap = true) { false }
+        return buildPlan(context, content, includeOverlap = true) { false }
     }
 
     fun apply(context: Context, plan: Plan, overwrite: Boolean) {
         plan.matches.forEach { match ->
-            merge(context, match.ref, match.records, overwrite)
+            val yaml = match.customRecipeYaml
+            if (yaml != null && match.ref.platform == Platform.CUSTOM) {
+                val recipe = runCatching {
+                    com.heybox.checkin.core.recipe.RecipeYaml.parse(yaml)
+                }.getOrNull() ?: return@forEach
+                val created = runCatching {
+                    CustomStore(context).enable(recipe, yaml, match.ref.slot)
+                }.getOrNull() ?: return@forEach
+                merge(context, AccountRef(Platform.CUSTOM, created.slot), match.records, overwrite)
+            } else {
+                merge(context, match.ref, match.records, overwrite)
+            }
         }
     }
 
@@ -68,7 +81,7 @@ internal object BackupRestore {
 
     private fun buildPlan(
         context: Context,
-        groups: Map<String, List<RunRecord>>,
+        content: HistoryBackup.BackupContent,
         includeOverlap: Boolean = false,
         handled: (String) -> Boolean,
     ): Plan {
@@ -76,13 +89,44 @@ internal object BackupRestore {
         var skippedAccounts = 0
         var skippedDays = 0
         val matches = mutableListOf<Match>()
+        val usedCustomSlots = CustomStore(context).accounts().map { it.slot }.toMutableSet()
 
-        groups.forEach { (rawKey, records) ->
+        content.groups.forEach { (rawKey, records) ->
             if (records.isEmpty()) return@forEach
             val local = resolve(rawKey, locals)
             if (local == null) {
-                skippedAccounts++
-                skippedDays += records.size
+                // 备份里的自定义配方：本机还没有这个配方时，用结构 YAML 建一个待填凭据的账号
+                if (rawKey.startsWith("custom:")) {
+                    if (handled(rawKey)) return@forEach
+                    val recipeId = rawKey.substringAfter("custom:").trim()
+                    val yaml = content.recipes[rawKey]
+                    val recipe = yaml?.let {
+                        runCatching { com.heybox.checkin.core.recipe.RecipeYaml.parse(it) }.getOrNull()
+                    }
+                    if (yaml == null || recipe == null || recipe.id != recipeId) {
+                        skippedAccounts++
+                        skippedDays += records.size
+                        return@forEach
+                    }
+                    val slot = (0 until MAX_CUSTOM_SLOTS).firstOrNull { it !in usedCustomSlots }
+                    if (slot == null) {
+                        skippedAccounts++
+                        skippedDays += records.size
+                        return@forEach
+                    }
+                    usedCustomSlots += slot
+                    matches += Match(
+                        ref = AccountRef(Platform.CUSTOM, slot),
+                        key = rawKey,
+                        label = recipe.name,
+                        records = records,
+                        newDays = records.size,
+                        customRecipeYaml = yaml,
+                    )
+                } else {
+                    skippedAccounts++
+                    skippedDays += records.size
+                }
                 return@forEach
             }
             if (handled(rawKey) || handled(local.key)) return@forEach
@@ -126,6 +170,10 @@ internal object BackupRestore {
         PlatformStore(context).accountSummaries().forEach { summary ->
             out[accountKey(summary.ref.platform, summary.accountId)] =
                 Local(summary.ref, summary.label)
+        }
+        CustomStore(context).accounts().forEach { account ->
+            out[accountKey(Platform.CUSTOM, account.recipeId)] =
+                Local(AccountRef(Platform.CUSTOM, account.slot), account.name)
         }
         return out
     }

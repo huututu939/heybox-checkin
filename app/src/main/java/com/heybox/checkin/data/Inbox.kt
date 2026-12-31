@@ -63,10 +63,13 @@ internal data class InboxMessage(
             val title = json.optString("title").trim().takeIf { it.isNotEmpty() && it.length <= 80 } ?: return null
             val body = json.optString("body").replace("\r\n", "\n").trim().take(2_000)
             // 链接只放行 https 与 mailto：前者是公告里的详情页，
-            // 后者让「反馈邮箱」那条公告能直接拉起邮件 App。
+            // 后者让「反馈邮箱」那条公告能直接拉起邮件 App；mailto 后必须是纯邮箱地址。
             val link = json.optString("link").trim()
                 .takeIf {
-                    (it.startsWith("https://") || it.startsWith("mailto:")) && it.length <= 300
+                    it.length <= 300 && (
+                        it.startsWith("https://") ||
+                            (it.startsWith("mailto:") && sanitizeFeedbackEmail(it.removePrefix("mailto:")) != null)
+                        )
                 }
             val image = json.optString("image").trim()
                 .takeIf { it.startsWith("https://") && it.length <= 500 }
@@ -84,6 +87,12 @@ internal data class InboxMessage(
         }
     }
 }
+
+internal data class InboxFeedData(
+    val messages: List<InboxMessage>,
+    /** 远端下发的反馈邮箱；字段缺失或格式非法时为 null。 */
+    val feedbackEmail: String?,
+)
 
 internal object InboxFeed {
 
@@ -122,11 +131,11 @@ internal object InboxFeed {
         return now - lastCheckedAt >= if (lastOk) CHECK_INTERVAL_MS else RETRY_INTERVAL_MS
     }
 
-    suspend fun fetch(sources: List<String> = SOURCES): Result<List<InboxMessage>> = withContext(Dispatchers.IO) {
+    suspend fun fetch(sources: List<String> = SOURCES): Result<InboxFeedData> = withContext(Dispatchers.IO) {
         coroutineScope {
             // 并发探所有线路，谁先回数据用谁：串行时一个被墙的域名就要等满 12 秒，
             // 用户打开收件箱一直看到「同步中」。并发后最坏也只等最慢的一条。
-            val results = Channel<Result<List<InboxMessage>>>(sources.size)
+            val results = Channel<Result<InboxFeedData>>(sources.size)
             sources.forEach { url ->
                 launch { results.trySend(runCatching { read(url) }) }
             }
@@ -142,7 +151,7 @@ internal object InboxFeed {
         }
     }
 
-    private fun read(url: String): List<InboxMessage> {
+    private fun read(url: String): InboxFeedData {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 5_000
             readTimeout = 5_000
@@ -167,13 +176,16 @@ internal object InboxFeed {
                 }
                 out.toString("UTF-8")
             }
-            parse(text)
+            parseData(text)
         } finally {
             connection.disconnect()
         }
     }
 
-    internal fun parse(text: String, now: Long = System.currentTimeMillis()): List<InboxMessage> {
+    internal fun parse(text: String, now: Long = System.currentTimeMillis()): List<InboxMessage> =
+        parseData(text, now).messages
+
+    internal fun parseData(text: String, now: Long = System.currentTimeMillis()): InboxFeedData {
         val root = JSONObject(text)
         val array = root.optJSONArray("messages") ?: throw IllegalArgumentException("缺少 messages")
         val messages = ArrayList<InboxMessage>()
@@ -185,7 +197,22 @@ internal object InboxFeed {
             if (message.expiresAt != null && message.expiresAt <= now) continue
             messages += message
         }
-        return sorted(messages)
+        val sorted = sorted(messages)
+        val email = sanitizeFeedbackEmail(root.optString("feedback_email"))
+            ?: feedbackEmailFrom(sorted)
+        return InboxFeedData(sorted, email)
+    }
+
+    /** 从收件箱公告里找反馈邮箱（旧版仓库没有顶层字段时的兼容兜底）。 */
+    internal fun feedbackEmailFrom(messages: List<InboxMessage>): String? {
+        val candidates = buildList {
+            messages.firstOrNull { it.id == "feedback-channel" }?.link?.let { add(it) }
+            messages.forEach { message -> message.link?.let { add(it) } }
+        }
+        return candidates.asSequence()
+            .filter { it.startsWith("mailto:") }
+            .mapNotNull { sanitizeFeedbackEmail(it.removePrefix("mailto:")) }
+            .firstOrNull()
     }
 
     internal fun decodeCache(raw: String?, now: Long = System.currentTimeMillis()): List<InboxMessage> {
@@ -250,4 +277,34 @@ private fun parseTime(value: Any?): Long? {
     return runCatching { OffsetDateTime.parse(text).toInstant().toEpochMilli() }
         .recoverCatching { Instant.parse(text).toEpochMilli() }
         .getOrNull()
+}
+
+/**
+ * 校验并规整远端下发的反馈邮箱。
+ *
+ * 只接受纯邮箱地址（ASCII、单个 @、域名带点、无空格/引号/查询串），
+ * 避免把远端内容拼进 mailto: 时注入额外参数，也避免坏数据被存进缓存。
+ */
+internal fun sanitizeFeedbackEmail(raw: String?): String? {
+    val email = raw?.trim().orEmpty()
+    if (email.length !in 6..254) return null
+    if (email.any { it.code !in 33..126 }) return null
+    if (email.count { it == '@' } != 1) return null
+    val local = email.substringBefore('@')
+    val domain = email.substringAfter('@')
+    if (local.isEmpty() || local.length > 64) return null
+    if (local.startsWith('.') || local.endsWith('.') || ".." in local) return null
+    if (!local.all { it.isLetterOrDigit() || it in "._%+-" }) return null
+    if (domain.isEmpty() || domain.length > 253) return null
+    if (domain.startsWith('.') || domain.endsWith('.') || ".." in domain) return null
+    val labels = domain.split('.')
+    if (labels.size < 2) return null
+    if (labels.any { label ->
+            label.isEmpty() || label.length > 63 || label.startsWith('-') || label.endsWith('-') ||
+                label.any { !it.isLetterOrDigit() && it != '-' }
+        }
+    ) return null
+    val tld = labels.last()
+    if (tld.length < 2 || tld.any { !it.isLetter() }) return null
+    return email
 }

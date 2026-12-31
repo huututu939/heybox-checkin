@@ -126,7 +126,7 @@ object SettingsExport {
             val parts = id.split(':')
             if (parts.size != 2) return@mapNotNull null
             val platform = Platform.entries.firstOrNull { it.id == parts[0] } ?: return@mapNotNull null
-            val slot = parts[1].toIntOrNull()?.takeIf { it in 0 until MAX_ACCOUNTS_PER_PLATFORM }
+            val slot = parts[1].toIntOrNull()?.takeIf { it in 0 until maxSlots(platform) }
                 ?: return@mapNotNull null
             // 先确认是一段能解析的 JSON 对象，再交给 fromJson 取值
             if (runCatching { org.json.JSONObject(value) }.isFailure) return@mapNotNull null

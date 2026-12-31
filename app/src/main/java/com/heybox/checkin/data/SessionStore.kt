@@ -558,6 +558,13 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         if (value.isNullOrBlank()) remove(KEY_INBOX_CACHE) else putString(KEY_INBOX_CACHE, value)
     }.apply()
 
+    /** 远端下发的反馈邮箱缓存；换邮箱只要改仓库 docs/inbox.json，不必发版。 */
+    internal fun feedbackEmail(): String? = prefs.getString(KEY_FEEDBACK_EMAIL, null)
+
+    internal fun setFeedbackEmail(value: String?) = prefs.edit().apply {
+        if (value.isNullOrBlank()) remove(KEY_FEEDBACK_EMAIL) else putString(KEY_FEEDBACK_EMAIL, value)
+    }.apply()
+
     internal fun inboxReadIds(): Set<String> =
         prefs.getStringSet(KEY_INBOX_READ, emptySet()).orEmpty().toSet()
 
@@ -1032,6 +1039,7 @@ class SessionStore(context: Context, val slot: Int = readCurrentSlot(context)) {
         private const val KEY_INBOX_READ = "inbox_read"
         private const val KEY_INBOX_CHECKED_AT = "inbox_checked_at"
         private const val KEY_INBOX_CHECK_OK = "inbox_check_ok"
+        private const val KEY_FEEDBACK_EMAIL = "feedback_email"
         private const val KEY_ACCOUNTS = "accounts"
         private const val KEY_ACCOUNT_ORDER = "account_order"
         private const val KEY_CURRENT_SLOT = "current_slot"

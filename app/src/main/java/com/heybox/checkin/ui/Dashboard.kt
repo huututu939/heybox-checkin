@@ -847,6 +847,13 @@ internal fun PlatformIcon(
                         StrokeCap.Round,
                     )
                 }
+                // 自定义配方：两条滑杆
+                Platform.CUSTOM -> {
+                    drawLine(tint, Offset(w * 0.12f, w * 0.34f), Offset(w * 0.88f, w * 0.34f), stroke.width, StrokeCap.Round)
+                    drawLine(tint, Offset(w * 0.12f, w * 0.66f), Offset(w * 0.88f, w * 0.66f), stroke.width, StrokeCap.Round)
+                    drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.36f, w * 0.34f), style = stroke)
+                    drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.64f, w * 0.66f), style = stroke)
+                }
             }
         }
     }
@@ -872,6 +879,7 @@ internal fun Platform.tint(): Color = when (this) {
     Platform.BAIDUPAN -> Color(0xFF4A8CF0)
     Platform.WORKBUDDY -> Color(0xFF2FA8A0)
     Platform.OPPO -> Color(0xFF2E9E5B)
+    Platform.CUSTOM -> Color(0xFF7D8571)
 }
 
 /**

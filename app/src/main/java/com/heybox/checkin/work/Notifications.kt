@@ -57,6 +57,8 @@ object Notifications {
      * NotificationIdsTest 会把全部分段算一遍重号。
      */
     internal const val SERVICE_ID = 10
+    /** Agent 模式的前台通知固定一条：避开固定编号与账号段（内置 11~186、自定义 6821~7015）。 */
+    internal const val AGENT_ID = 900
     internal const val RESULT_ID = 11
     /** 版本更新提醒固定一条：必须在账号段（11 ~ 176）之外。 */
     internal const val UPDATE_ALERT_ID = 400

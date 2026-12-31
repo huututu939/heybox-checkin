@@ -8,6 +8,7 @@ import android.net.Uri
 import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.data.NextKindText
 import com.heybox.checkin.data.RunRecord
+import com.heybox.checkin.data.sanitizeFeedbackEmail
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -34,24 +35,23 @@ internal fun openUrl(context: Context, url: String) {
         }
 }
 
-/** 问题反馈邮箱：App 内入口与收件箱公告都指向这里。 */
-internal const val FEEDBACK_EMAIL = "muse-htt@muse.ai"
-
 /**
  * 反馈邮件的链接。
  *
+ * 邮箱由仓库 docs/inbox.json 下发（见 InboxFeed），不写死在 APK 里：换邮箱只改仓库。
  * 主题带上版本号，正文预填版本与机型——排查最常问的就是这两句。
  * 正文刻意不放完整诊断信息：它有几 KB，`mailto:` 编码后容易被邮件客户端截断，
  * 完整日志走「生成诊断包」单独发。
  */
-internal fun feedbackMailto(device: String = deviceLabel()): String {
+internal fun feedbackMailto(email: String, device: String = deviceLabel()): String {
+    val to = sanitizeFeedbackEmail(email) ?: return ""
     val body = buildString {
         append("版本：").append(BuildConfig.VERSION_NAME)
         append(" (").append(BuildConfig.VERSION_CODE).append(")\n")
         append("机型：").append(device).append("\n\n")
         append("问题描述：\n")
     }
-    return "mailto:$FEEDBACK_EMAIL" +
+    return "mailto:$to" +
         "?subject=" + urlEncode("盒签 ${BuildConfig.VERSION_NAME} 反馈") +
         "&body=" + urlEncode(body)
 }
@@ -69,14 +69,15 @@ private fun urlEncode(value: String): String =
  *
  * 手机没装邮件 App 时拉不起来，就把地址复制到剪贴板，让用户粘到别处。
  */
-internal fun writeFeedbackEmail(context: Context) {
+internal fun writeFeedbackEmail(context: Context, email: String) {
+    val to = sanitizeFeedbackEmail(email) ?: return
     val ok = runCatching {
         MainActivity.skipHideOnLeave = true
-        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(feedbackMailto())))
+        context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse(feedbackMailto(to))))
     }.isSuccess
     if (!ok) {
         MainActivity.skipHideOnLeave = false
-        copyToClipboard(context, FEEDBACK_EMAIL)
+        copyToClipboard(context, to)
         ToastCenter.show(context, "没有可用的邮件应用，邮箱地址已复制", ToastKind.Error)
     }
 }

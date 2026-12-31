@@ -174,6 +174,8 @@ dependencies {
     implementation("io.github.kyant0:shapes:1.2.1")
     // 只用 core 里的 QR 编码部分给 B 站扫码登录画码；R8 会把没用到的类削掉
     implementation("com.google.zxing:core:3.5.3")
+    // 自定义配方的 YAML 解析：只用 SafeConstructor 读成 Map/List/标量，不构造任意对象
+    implementation("org.yaml:snakeyaml:2.6")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20260814")
 

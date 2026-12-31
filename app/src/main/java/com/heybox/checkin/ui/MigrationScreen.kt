@@ -1213,7 +1213,7 @@ private fun previewMigrationPayload(): MigrationPayload {
 
     val accounts = ArrayList<MigrationAccount>()
     var index = 0
-    Platform.entries.forEach { platform ->
+    Platform.entries.filter { it != Platform.CUSTOM }.forEach { platform ->
         val count = when (platform) {
             Platform.HEYBOX, Platform.BILIBILI -> 2
             else -> 1

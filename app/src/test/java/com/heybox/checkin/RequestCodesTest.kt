@@ -2,6 +2,7 @@ package com.heybox.checkin
 
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.Platform
+import com.heybox.checkin.data.maxSlots
 import com.heybox.checkin.work.RequestCodes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -17,7 +18,7 @@ import org.junit.Test
 class RequestCodesTest {
 
     private val allRefs = Platform.entries.flatMap { platform ->
-        (0 until 2).map { slot -> AccountRef(platform, slot) }
+        (0 until maxSlots(platform)).map { slot -> AccountRef(platform, slot) }
     }
 
     @Test

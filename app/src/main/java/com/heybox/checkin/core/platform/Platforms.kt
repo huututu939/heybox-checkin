@@ -26,7 +26,10 @@ import com.heybox.checkin.core.platform.vivo.VivoClient
 import com.heybox.checkin.core.platform.weibo.WeiboClient
 import com.heybox.checkin.core.platform.workbuddy.WorkBuddyClient
 import com.heybox.checkin.core.platform.zaimanhua.ZaimanhuaClient
+import com.heybox.checkin.core.recipe.RecipeClient
+import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AppLog
+import com.heybox.checkin.data.CustomStore
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformOptions
@@ -51,6 +54,8 @@ internal object Platforms {
         transport: Transport = transport(context),
         /** B 站分享被风控拦过：自动执行先跳过，不再打分享接口。 */
         skipShare: Boolean = false,
+        /** 自定义配方需要知道是哪个槽位（其它平台不需要）。 */
+        ref: AccountRef? = null,
     ): PlatformRunResult {
         val http = PlatformHttp(transport, userAgent = webViewUserAgent(context))
         // 只记 Cookie 的名字，不记值：排查「凭据缺了哪个」够用，也不会把会话写进日志。
@@ -99,6 +104,27 @@ internal object Platforms {
                 Platform.QIDIAN -> QidianClient(http).runDaily(cookies, options, onStage)
                 Platform.WORKBUDDY -> WorkBuddyClient(http).runDaily(cookies, options, onStage)
                 Platform.OPPO -> OppoClient(http).runDaily(cookies, options, onStage)
+                Platform.CUSTOM -> {
+                    val currentRef = ref
+                    if (currentRef == null) {
+                        PlatformRunResult.failure("缺少账号引用", FailureKind.OTHER)
+                    } else {
+                        val recipeStore = CustomStore(context)
+                        val recipe = recipeStore.recipeFor(currentRef)
+                        if (recipe == null) {
+                            PlatformRunResult.failure("自定义配方不存在或校验失败", FailureKind.OTHER)
+                        } else {
+                            RecipeClient.runDaily(
+                                recipe = recipe,
+                                credentials = cookies,
+                                transport = transport,
+                                allowHttpDomains = recipeStore.allowHttpDomains(),
+                                slot = currentRef.slot.toLong(),
+                                userAgent = http.defaultUserAgent,
+                            )
+                        }
+                    }
+                }
                 Platform.HEYBOX -> PlatformRunResult.failure(
                     "小黑盒不走平台通道",
                     FailureKind.OTHER,
@@ -213,6 +239,7 @@ internal object Platforms {
                 Platform.WORKBUDDY -> WorkBuddyClient(http).probeSession(cookies)
                 Platform.OPPO -> OppoClient(http).probeSession(cookies)
                 // 小黑盒不走平台通道，凭据在 SessionStore 里，由 SessionHealth 单独探测
+                Platform.CUSTOM -> SessionProbeResult.Unsupported
                 Platform.HEYBOX -> SessionProbeResult.Unsupported
             }
         } catch (e: RunTimeoutException) {

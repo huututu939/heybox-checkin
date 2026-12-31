@@ -1,0 +1,43 @@
+schema: heybox-recipe/1
+id: example-site.daily
+name: 示例站签到
+baseUrl: https://example-site.invalid
+note: 纯 Cookie 签到示例；example-site.invalid 为虚构域名
+credential:
+  cookies: [session]
+steps:
+  - name: status
+    method: GET
+    path: /api/user/sign/status
+    expect: { http: 200, json: { code: 0 } }
+    save:
+      signed: "$.data.signed"
+  - name: sign
+    if: "vars.signed != true"
+    method: POST
+    path: /api/user/sign
+    body:
+      type: json
+      content:
+        date: "{{ env.today }}"
+    expect: { http: 200, json: { code: 0 } }
+    save:
+      gained: "$.data.points"
+success:
+  all: ["vars.gained != null"]
+rewards:
+  - key: points
+    label: 积分
+    unit: 分
+    from: vars.gained
+failures:
+  - when: http_status == 401
+    kind: session
+    message: 登录已过期，请重新登录
+  - when: "$.code == 10001"
+    kind: other
+    message: 今天已经签过了
+    as: already
+summary: "积分 +{{ vars.gained }}"
+balance:
+  from: "$.data.balance"

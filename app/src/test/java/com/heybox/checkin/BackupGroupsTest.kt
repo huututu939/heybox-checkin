@@ -48,6 +48,20 @@ class BackupGroupsTest {
     }
 
     @Test
+    fun `备份分组可携带自定义配方结构且不含凭据`() {
+        val yaml = "schema: heybox-recipe/1\nid: example.daily\nname: 示例\nbaseUrl: https://example.com\nsteps: []\nsuccess: { all: [\"true\"] }"
+        val text = HistoryBackup.groupsJson(
+            mapOf("custom:example.daily" to listOf(done(1))),
+            mapOf("custom:example.daily" to yaml),
+        )
+        val content = HistoryBackup.parseBackupContent(text)!!
+        assertEquals(setOf("custom:example.daily"), content.groups.keys)
+        assertEquals(yaml, content.recipes["custom:example.daily"])
+        assertEquals(1, content.groups.getValue("custom:example.daily").size)
+        assertTrue(!text.contains("secret"))
+    }
+
+    @Test
     fun `schema 1 旧备份归到待认领的空账号`() {
         val parsed = HistoryBackup.parseGroups(historyJson(listOf(done(1))))
 

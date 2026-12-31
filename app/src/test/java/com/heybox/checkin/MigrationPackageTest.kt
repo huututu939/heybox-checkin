@@ -81,6 +81,50 @@ class MigrationPackageTest {
         records = records,
     )
 
+    private fun customRecord(day: Int) = RunRecord.fromPlatform(
+        at = at(day),
+        platform = Platform.CUSTOM,
+        success = true,
+        summary = "积分 +10",
+        rewards = mapOf("points" to 10L),
+    )
+
+    private val customYaml = """
+        schema: heybox-recipe/1
+        id: example-site.daily
+        name: 示例站签到
+        baseUrl: https://example.com
+        credential:
+          cookies: [session]
+        steps:
+          - name: sign
+            path: /api/sign
+            expect: { http: 200 }
+        success:
+          all: ["http_status == 200"]
+        summary: "积分 +10"
+    """.trimIndent()
+
+    private fun customAccount(
+        slot: Int = 0,
+        cookies: Map<String, String> = mapOf("session" to "s1"),
+        records: List<RunRecord> = listOf(customRecord(1)),
+    ) = MigrationAccount(
+        platform = Platform.CUSTOM,
+        slot = slot,
+        accountId = "example-site.daily",
+        displayName = "示例站签到",
+        alias = "我的示例站",
+        paused = false,
+        expiresAt = null,
+        heybox = null,
+        cookies = cookies,
+        options = null,
+        shares = emptySet(),
+        records = records,
+        recipeYaml = customYaml,
+    )
+
     private fun settings(
         push: List<MigrationPush> = listOf(
             MigrationPush(PushKind.WeCom, "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=abc123", null, true),
@@ -147,10 +191,59 @@ class MigrationPackageTest {
         assertTrue(MigrationPackage.inspect("""{"app":"other","schema":1}""") is MigrationPackage.Inspection.Invalid)
 
         val root = JSONObject(MigrationPackage.encode(payload()))
-        root.put("schema", 2)
+        root.put("schema", 3)
         val result = MigrationPackage.inspect(root.toString())
         assertTrue(result is MigrationPackage.Inspection.Unsupported)
-        assertEquals(2, (result as MigrationPackage.Inspection.Unsupported).schema)
+        assertEquals(3, (result as MigrationPackage.Inspection.Unsupported).schema)
+
+        // 旧版盒签发出的 schema 1 仍然可读
+        val old = JSONObject(MigrationPackage.encode(payload()))
+        old.put("schema", 1)
+        val decoded = MigrationPackage.decode(old.toString())
+        assertEquals(2, decoded!!.accounts.size)
+    }
+
+    @Test
+    fun `自定义配方账号往返保留结构与凭据`() {
+        val text = MigrationPackage.encode(
+            payload(accounts = listOf(customAccount()), order = listOf("custom:example-site.daily")),
+        )
+        assertTrue(text.contains("\"schema\": 2"))
+        val decoded = MigrationPackage.decode(text)!!
+        val custom = decoded.accounts.single()
+        assertEquals(Platform.CUSTOM, custom.platform)
+        assertEquals(customYaml, custom.recipeYaml)
+        assertEquals("s1", custom.cookies?.get("session"))
+        assertEquals("我的示例站", custom.alias)
+        assertEquals(listOf("custom:example-site.daily"), decoded.order)
+        assertEquals(1, custom.records.size)
+    }
+
+    @Test
+    fun `自定义配方可以没有凭据且槽位最多二十`() {
+        val noCreds = MigrationPackage.decode(
+            MigrationPackage.encode(payload(accounts = listOf(customAccount(cookies = emptyMap())))),
+        )!!
+        assertTrue(noCreds.accounts.single().cookies!!.isEmpty())
+
+        val slot19 = MigrationPackage.decode(
+            MigrationPackage.encode(payload(accounts = listOf(customAccount(slot = 19)))),
+        )!!
+        assertEquals(19, slot19.accounts.single().slot)
+
+        val badSlot = JSONObject(MigrationPackage.encode(payload(accounts = listOf(customAccount()))))
+        badSlot.getJSONArray("accounts").getJSONObject(0).put("slot", 20)
+        assertNull(MigrationPackage.decode(badSlot.toString()))
+    }
+
+    @Test
+    fun `自定义配方缺少配方结构整包拒绝`() {
+        val account = customAccount().copy(recipeYaml = null)
+        assertNull(MigrationPackage.decode(MigrationPackage.encode(payload(accounts = listOf(account)))))
+
+        val root = JSONObject(MigrationPackage.encode(payload(accounts = listOf(customAccount()))))
+        root.getJSONArray("accounts").getJSONObject(0).put("recipe", "not: [valid")
+        assertNull(MigrationPackage.decode(root.toString()))
     }
 
     @Test

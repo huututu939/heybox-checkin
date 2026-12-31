@@ -1,10 +1,24 @@
 package com.heybox.checkin.data
 
-/** 每个平台最多两个账号，槽位 0 / 1。 */
+/** 每个内置平台最多两个账号，槽位 0 / 1。 */
 internal const val MAX_ACCOUNTS_PER_PLATFORM = 2
 
-/** 总上限跟着平台数走：每平台满槽时也不能被总上限挡在门外。 */
-internal val MAX_ACCOUNTS_TOTAL = MAX_ACCOUNTS_PER_PLATFORM * Platform.entries.size
+/** 自定义配方最多 20 个槽位，一个配方占一个槽位（用户 2026-12-31 确认）。 */
+internal const val MAX_CUSTOM_SLOTS = 20
+
+/**
+ * CUSTOM 的锁码段位。
+ *
+ * 沿用 ordinal*10 连续排会和 11/13/15 与 43/45 这些基址撞号（差 2），
+ * 所以 CUSTOM 走专属段 6810 + slot*10；与现有 18 平台及固定编号 0 冲突。
+ */
+internal const val CUSTOM_LOCK_BASE = 6810
+
+internal fun maxSlots(platform: Platform): Int =
+    if (platform == Platform.CUSTOM) MAX_CUSTOM_SLOTS else MAX_ACCOUNTS_PER_PLATFORM
+
+/** 总上限 = 各平台槽位数之和：内置 18 平台 × 2 + 自定义 20 = 56。 */
+internal val MAX_ACCOUNTS_TOTAL: Int = Platform.entries.sumOf { maxSlots(it) }
 
 /**
  * 支持的平台。`id` 会写进 JSON / 备份，不要随意改；新平台只往后加，
@@ -29,6 +43,7 @@ enum class Platform(val id: String, val label: String) {
     BAIDUPAN("baidupan", "百度网盘"),
     WORKBUDDY("workbuddy", "WorkBuddy"),
     OPPO("oppo", "OPPO商城"),
+    CUSTOM("custom", "自定义"),
     ;
 
     companion object {

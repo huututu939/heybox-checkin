@@ -61,8 +61,11 @@ internal fun buildAnnualReport(
         if (date.year != year || date > today) return@forEach
         if (record.isAchievementSuccess()) {
             signedDays += date
-            platforms += Platform.fromId(record.platform)
-            platformDays.getOrPut(Platform.fromId(record.platform)) { mutableSetOf() } += date
+            val platform = Platform.fromId(record.platform)
+            if (platform != Platform.CUSTOM) {
+                platforms += platform
+                platformDays.getOrPut(platform) { mutableSetOf() } += date
+            }
         }
         if (record.hasAchievementReward()) rewardDays += date
     }

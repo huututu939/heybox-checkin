@@ -98,13 +98,42 @@ class InboxTest {
         server.start()
         try {
             val url = "http://127.0.0.1:${server.address.port}/inbox.json"
-            val messages = InboxFeed.fetch(listOf(url)).getOrThrow()
+            val data = InboxFeed.fetch(listOf(url)).getOrThrow()
 
-            assertEquals(2, messages.size)
-            assertEquals("pinned", messages[0].id)
+            assertEquals(2, data.messages.size)
+            assertEquals("pinned", data.messages[0].id)
         } finally {
             server.stop(0)
         }
+    }
+
+    @Test
+    fun `解析远端反馈邮箱并兼容收件箱公告兜底`() {
+        val withField = InboxFeed.parseData(
+            """
+            {"feedback_email":"  someone@example.com  ","messages":[
+              {"id":"a","title":"a","body":"x","published_at":"2026-11-30T10:00:00+08:00"}
+            ]}
+            """.trimIndent(),
+            now,
+        )
+        assertEquals("someone@example.com", withField.feedbackEmail)
+
+        val fromLink = InboxFeed.parseData(
+            """
+            {"messages":[
+              {"id":"feedback-channel","title":"问题反馈","body":"x","published_at":"2026-11-30T10:00:00+08:00","link":"mailto:help@example.org"}
+            ]}
+            """.trimIndent(),
+            now,
+        )
+        assertEquals("help@example.org", fromLink.feedbackEmail)
+
+        val invalid = InboxFeed.parseData(
+            """{"feedback_email":"bad@example.com?x=1","messages":[]}""",
+            now,
+        )
+        assertNull(invalid.feedbackEmail)
     }
 
     @Test

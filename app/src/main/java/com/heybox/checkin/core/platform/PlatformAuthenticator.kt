@@ -166,6 +166,8 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.OPPO ->
             "https://id.oppo.com/v3/auth/login?callback=" +
                 "https%3A%2F%2Fhd.opposhop.cn%2Fbp%2Fb371ce270f7509f0"
+        // 自定义配方不走 WebView 登录，凭据由用户在配方页填写
+        Platform.CUSTOM -> ""
     }
 
     /** 网页登录会把凭据写在主域或登录域上，两处都要查。 */
@@ -213,6 +215,7 @@ internal class PlatformAuthenticator(private val context: Context) {
             "https://id.oppo.com/",
             "https://msec.opposhop.cn/",
         )
+        Platform.CUSTOM -> emptyList()
     }
 
     /**
@@ -286,6 +289,7 @@ internal class PlatformAuthenticator(private val context: Context) {
             }
             // WorkBuddy 的凭据来自插件授权轮询，不在浏览器 Cookie 里
             Platform.WORKBUDDY -> null
+            Platform.CUSTOM -> null
         } ?: return null
 
         val cookies = linkedMapOf<String, String>()
@@ -356,6 +360,7 @@ internal class PlatformAuthenticator(private val context: Context) {
                     PlatformAuth(cookies, hash, name)
                 }
                 Platform.HEYBOX -> null
+                Platform.CUSTOM -> null
                 Platform.MIHOYO -> {
                     val uid = mihoyoUid(cookies) ?: return@withContext null
                     PlatformAuth(cookies, uid, null)
@@ -475,6 +480,7 @@ internal class PlatformAuthenticator(private val context: Context) {
                     Platform.BAIDUPAN -> BaiduPanClient(http).profile(cookies)?.name
                     Platform.WORKBUDDY -> WorkBuddyClient(http).profile(cookies)?.name
                     Platform.OPPO -> OppoClient(http).profile(cookies)?.name
+                    Platform.CUSTOM -> null
                 }
             }.getOrNull()
         }

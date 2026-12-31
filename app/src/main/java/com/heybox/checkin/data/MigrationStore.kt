@@ -59,7 +59,7 @@ internal object MigrationPlanner {
                 return@forEach
             }
             val slots = usedSlots.getOrPut(account.platform) { mutableSetOf() }
-            val free = (0 until MAX_ACCOUNTS_PER_PLATFORM).firstOrNull { it !in slots }
+            val free = (0 until maxSlots(account.platform)).firstOrNull { it !in slots }
             if (free == null) {
                 planned += PlannedAccount(account, null, PlannedAccount.Action.SKIP)
             } else {
@@ -165,6 +165,26 @@ internal object MigrationSnapshot {
                 records = platformStore.history(meta.ref),
             )
         }
+        val customStore = CustomStore(context)
+        customStore.accounts().forEach { account ->
+            val ref = AccountRef(Platform.CUSTOM, account.slot)
+            val cookies = customStore.credentials(ref) ?: emptyMap()
+            accounts += MigrationAccount(
+                platform = Platform.CUSTOM,
+                slot = account.slot,
+                accountId = account.recipeId,
+                displayName = account.name,
+                alias = account.alias,
+                paused = platformStore.paused(ref),
+                expiresAt = null,
+                heybox = null,
+                cookies = cookies,
+                options = null,
+                shares = emptySet(),
+                records = platformStore.history(ref),
+                recipeYaml = account.yaml,
+            )
+        }
         val shared = SettingsExport.read(context, global)
         val push = PushKind.entries.mapNotNull { kind ->
             val url = global.pushUrl(kind)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
@@ -232,6 +252,7 @@ internal object MigrationImport {
             try {
                 val newDays = when (account.platform) {
                     Platform.HEYBOX -> importHeybox(context, account, target.slot, wasAdd, now)
+                    Platform.CUSTOM -> importCustom(context, platformStore, account, target.slot, wasAdd, now)
                     else -> importPlatform(platformStore, account, target, wasAdd, now)
                 }
                 restoredDays += newDays
@@ -298,6 +319,44 @@ internal object MigrationImport {
             return newDays
         } catch (e: Exception) {
             if (wasAdd) runCatching { store.removeAccount(slot) }
+            throw e
+        }
+    }
+
+    private fun importCustom(
+        context: Context,
+        platformStore: PlatformStore,
+        account: MigrationAccount,
+        slot: Int,
+        wasAdd: Boolean,
+        now: Long,
+    ): Int {
+        val yaml = account.recipeYaml ?: throw IllegalStateException("缺少自定义配方结构")
+        val recipe = try {
+            com.heybox.checkin.core.recipe.RecipeYaml.parse(yaml)
+        } catch (e: Exception) {
+            throw IllegalStateException("自定义配方校验失败")
+        }
+        val customStore = CustomStore(context)
+        val ref = AccountRef(Platform.CUSTOM, slot)
+        val existingDays = platformStore.history(ref).map { dayKey(it.at) }.toSet()
+        try {
+            val saved = customStore.enable(recipe, yaml, slot)
+                ?: throw IllegalStateException("自定义槽位不可用")
+            customStore.setAlias(ref, account.alias)
+            customStore.setCredentials(recipe.id, recipe.origin, account.cookies.orEmpty())
+            platformStore.setPaused(ref, account.paused)
+            platformStore.clearExpired(ref)
+            platformStore.clearExpiresAt(ref)
+            platformStore.resetRetry(ref)
+            val newDays = account.records.count { dayKey(it.at) !in existingDays }
+            if (account.records.isNotEmpty()) platformStore.mergeHistory(ref, account.records)
+            return newDays
+        } catch (e: Exception) {
+            if (wasAdd) {
+                runCatching { customStore.remove(ref) }
+                runCatching { platformStore.remove(ref) }
+            }
             throw e
         }
     }

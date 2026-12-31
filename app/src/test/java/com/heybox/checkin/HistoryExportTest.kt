@@ -267,6 +267,24 @@ class HistoryExportTest {
     }
 
     @Test
+    fun `JSON 导出带自定义配方结构`() {
+        val yaml = "schema: heybox-recipe/1\nid: example.daily\nname: 示例\nbaseUrl: https://example.com\nsteps: []\nsuccess: { all: [\"true\"] }"
+        val account = com.heybox.checkin.data.AccountHistory(
+            key = "custom:example.daily",
+            platform = Platform.CUSTOM,
+            accountId = "example.daily",
+            label = "示例",
+            records = listOf(done(at(2026, 11, 25))),
+            recipeYaml = yaml,
+        )
+        val text = com.heybox.checkin.data.historyJsonByAccount(listOf(account))
+        val content = com.heybox.checkin.data.HistoryBackup.parseBackupContent(text)!!
+        assertEquals(setOf("custom:example.daily"), content.groups.keys)
+        assertEquals(yaml, content.recipes["custom:example.daily"])
+        assertTrue(!text.contains("secret"))
+    }
+
+    @Test
     fun `账号 key 带平台前缀`() {
         assertEquals("tieba:abc", com.heybox.checkin.data.accountKey(Platform.TIEBA, "abc"))
     }

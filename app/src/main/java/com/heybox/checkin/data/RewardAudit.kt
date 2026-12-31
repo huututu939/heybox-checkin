@@ -67,7 +67,7 @@ internal fun rewardAuditReport(
 ): RewardAuditReport {
     val month = monthKey(now)
     return RewardAuditReport(
-        accounts.map { entry ->
+        accounts.filter { it.platform != Platform.CUSTOM }.map { entry ->
             val records = histories[entry.ref].orEmpty().filter { monthKey(it.at) == month }
             AuditAccount(
                 ref = entry.ref,

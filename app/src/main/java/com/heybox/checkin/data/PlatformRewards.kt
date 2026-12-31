@@ -26,4 +26,5 @@ internal fun platformGainKeys(platform: Platform): Set<String> = when (platform)
     Platform.WORKBUDDY -> setOf("credit", "growth", "energy")
     Platform.OPPO -> setOf("points")
     Platform.QUARK -> setOf("bonus")
+    Platform.CUSTOM -> emptySet()
 }

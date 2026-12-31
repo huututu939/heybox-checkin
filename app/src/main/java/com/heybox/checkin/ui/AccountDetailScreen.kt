@@ -92,6 +92,8 @@ internal fun AccountDetailScreen(
     onRelogin: () -> Unit,
     onTogglePause: (Boolean) -> Unit,
     onDelete: () -> Unit,
+    /** 自定义账号：直接打开该配方的管理详情页；其它平台为 null。 */
+    onOpenCustomRecipe: (() -> Unit)? = null,
 ) {
     // 删除是清凭据 + 历史的不可逆操作，必须先确认
     var askDelete by remember { mutableStateOf(false) }
@@ -420,6 +422,44 @@ internal fun AccountDetailScreen(
                 Spacer(Modifier.height(18.dp))
                 DetailSection("今日任务") {
                     OppoTaskRows(record = record)
+                }
+            }
+            Platform.CUSTOM -> {
+                Spacer(Modifier.height(18.dp))
+                DetailSection("自定义配方") {
+                    val store = remember(entry.ref) { com.heybox.checkin.data.CustomStore(context) }
+                    val account = remember(entry.ref) { store.account(entry.ref) }
+                    val open = onOpenCustomRecipe
+                    val customSource = remember { MutableInteractionSource() }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (open != null) {
+                                    Modifier
+                                        .pressScale(customSource, pressedScale = 0.98f)
+                                        .clickable(interactionSource = customSource, onClick = open)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            account?.baseUrl ?: "本地 YAML 配方",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Ink.ink,
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (open != null) {
+                            Spacer(Modifier.width(8.dp))
+                            Text("管理配方", style = MaterialTheme.typography.bodySmall, color = Ink.accent, fontSize = 12.sp)
+                            Spacer(Modifier.width(4.dp))
+                            Text("›", style = MaterialTheme.typography.titleMedium, color = Ink.muted, fontSize = 18.sp)
+                        }
+                    }
                 }
             }
         }
@@ -1280,6 +1320,35 @@ private fun SummaryCard(
                                 style = NumberTiny,
                                 color = Ink.muted,
                                 fontSize = 11.sp,
+                            )
+                        }
+                    }
+                }
+            }
+            Platform.CUSTOM -> {
+                val rewardText = (record?.rewards ?: emptyMap()).entries
+                    .sortedBy { it.key }
+                    .joinToString(" · ") { "${it.key} +${it.value}" }
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        if (record?.signed == true) "今日已签" else "—",
+                        style = NumberStyle,
+                        color = Ink.ink,
+                        fontSize = 30.sp,
+                    )
+                    val subtitle = when {
+                        record?.signed != true -> "今日未签"
+                        rewardText.isNotEmpty() -> rewardText
+                        else -> ""
+                    }
+                    if (subtitle.isNotEmpty()) {
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                subtitle,
+                                style = NumberSmall,
+                                color = Ink.muted,
+                                fontSize = 12.sp,
                             )
                         }
                     }

@@ -172,16 +172,7 @@ private sealed interface HomePage {
     data object Transfer : HomePage
     data object Picker : HomePage
     data class Login(val platform: Platform) : HomePage
-}
-
-/** 层级：数字大的更深，用来判断切换方向。 */
-private fun HomePage.order(): Int = when (this) {
-    HomePage.Main -> 0
-    HomePage.Inbox, is HomePage.Detail, HomePage.Accounts,
-    HomePage.About, HomePage.Faq, HomePage.Data, HomePage.Status, HomePage.KeepAlive,
-    HomePage.RewardAudit, HomePage.MonthlyReport, HomePage.Gains, HomePage.Achievements -> 1
-    HomePage.Picker, HomePage.Transfer, is HomePage.AnnualReport -> 2
-    is HomePage.Login -> 3
+    data class Custom(val slot: Int? = null) : HomePage
 }
 
 /**
@@ -254,6 +245,8 @@ internal fun HomeScreen(
     onShortcutConsumed: () -> Unit = {},
     openStatusRequest: Boolean = false,
     onOpenStatusConsumed: () -> Unit = {},
+    /** 小黑盒登录成功后回到今天根页，避免停留在进入登录前的二级页。 */
+    resetToMainTick: Int = 0,
     onReloginAccount: (AccountRef) -> Unit,
     onLogoutAccount: (AccountRef) -> Unit,
 ) {
@@ -276,6 +269,9 @@ internal fun HomeScreen(
     var showTransfer by remember { mutableStateOf(previewMigration != null) }
     var showAccounts by remember { mutableStateOf(false) }
     var showPicker by remember { mutableStateOf(false) }
+    var showCustom by remember { mutableStateOf(false) }
+    // 从账号详情直接打开某条自定义配方时带上槽位；null 表示从列表进入
+    var customSlot by remember { mutableStateOf<Int?>(null) }
     var loginPlatform by remember { mutableStateOf<Platform?>(null) }
     // 重登时复用同一个账号槽位；null 表示这是「添加新账号」
     var reloginRef by remember { mutableStateOf<AccountRef?>(null) }
@@ -327,6 +323,13 @@ internal fun HomeScreen(
     var showPermissionHelp by remember { mutableStateOf(false) }
     var inbox by remember {
         mutableStateOf(previewInbox ?: InboxFeed.decodeCache(store.inboxCache()))
+    }
+    // 反馈邮箱从仓库的收件箱 JSON 下发并缓存在本机；换邮箱不用发版
+    var feedbackEmail by remember {
+        mutableStateOf(
+            previewInbox?.let { InboxFeed.feedbackEmailFrom(it) }
+                ?: com.heybox.checkin.data.sanitizeFeedbackEmail(store.feedbackEmail()),
+        )
     }
     var inboxReadIds by remember {
         mutableStateOf(if (previewInbox != null) emptySet<String>() else store.inboxReadIds())
@@ -445,8 +448,12 @@ internal fun HomeScreen(
                     inboxCheckedAt = now
                     inboxCheckOk = result.isSuccess
                     result.getOrNull()?.let { fresh ->
-                        inbox = fresh
-                        store.setInboxCache(InboxFeed.encodeCache(fresh))
+                        inbox = fresh.messages
+                        store.setInboxCache(InboxFeed.encodeCache(fresh.messages))
+                        fresh.feedbackEmail?.let { email ->
+                            store.setFeedbackEmail(email)
+                            feedbackEmail = email
+                        }
                     }
                 } finally {
                     inboxSyncing = false
@@ -544,6 +551,14 @@ internal fun HomeScreen(
     }
     LaunchedEffect(inboxOpen) {
         if (inboxOpen && previewInbox == null &&
+            InboxFeed.shouldCheck(store.inboxCheckedAt(), store.inboxCheckOk())
+        ) {
+            refreshInbox()
+        }
+    }
+    // 打开关于页时如果缓存过期，顺手把反馈邮箱和公告刷新一下
+    LaunchedEffect(showAbout) {
+        if (showAbout && previewInbox == null && previewHistory == null &&
             InboxFeed.shouldCheck(store.inboxCheckedAt(), store.inboxCheckOk())
         ) {
             refreshInbox()
@@ -713,6 +728,8 @@ internal fun HomeScreen(
     fun closeSecondaryPages() {
         inboxOpen = false
         showPicker = false
+        showCustom = false
+        customSlot = null
         loginPlatform = null
         reloginRef = null
         detailRef = null
@@ -729,6 +746,14 @@ internal fun HomeScreen(
         annualYear = null
         showTransfer = false
         searchOpen = false
+    }
+
+    // 小黑盒登录页是压在首页上的弹层：成功后由宿主递增此计数，把首页收回今天根页
+    LaunchedEffect(resetToMainTick) {
+        if (resetToMainTick > 0) {
+            closeSecondaryPages()
+            tab = HomeTab.Today
+        }
     }
 
     // 通知栏点「重新登录」带过来的账号：进页面后直接开对应登录流程，
@@ -864,7 +889,7 @@ internal fun HomeScreen(
     }
 
     // 有二级页时，首页这个返回键要让位——不然按返回会把页签切走，而不是关掉二级页
-    val secondaryVisible = inboxOpen || showPicker || loginPlatform != null ||
+    val secondaryVisible = inboxOpen || showPicker || showCustom || loginPlatform != null ||
         detailRef != null || showAccounts || showAbout || showFaq || showData || showStatus || showKeepAlive ||
         showAudit || showReport || showTransfer || showGains || showAchievements || annualYear != null || searchOpen
 
@@ -937,13 +962,15 @@ internal fun HomeScreen(
         }
     }
 
-    // 页面：按优先级列出还立着的页，第一个是正在看的，第二个就是拖返时露出来的那层。
+    // 页面：按「子页在前、父页在后」的顺序列出还立着的页，第一个是正在看的，
+    // 第二个就是拖返时露出来的那层。子页打开时不要清掉父页开关，返回才能一级一级退。
     val login = loginPlatform
     val pageStack: List<HomePage> = buildList {
         if (inboxOpen) add(HomePage.Inbox)
-        if (showPicker) add(HomePage.Picker)
+        if (showCustom) add(HomePage.Custom(customSlot))
         if (login != null) add(HomePage.Login(login))
         if (detail != null) add(HomePage.Detail(detail))
+        if (showPicker) add(HomePage.Picker)
         if (showAccounts) add(HomePage.Accounts)
         if (showAbout) add(HomePage.About)
         if (showFaq) add(HomePage.Faq)
@@ -964,6 +991,10 @@ internal fun HomeScreen(
         when (p) {
             HomePage.Inbox -> inboxOpen = false
             HomePage.Picker -> showPicker = false
+            is HomePage.Custom -> {
+                showCustom = false
+                customSlot = null
+            }
             is HomePage.Login -> {
                 loginPlatform = null
                 reloginRef = null
@@ -1007,12 +1038,23 @@ internal fun HomeScreen(
                 onOpenLink = { url -> openUrl(context, url) },
             )
             }
+            is HomePage.Custom -> {
+            CustomRecipeScreen(
+                initialSlot = p.slot,
+                onBack = {
+                    showCustom = false
+                    customSlot = null
+                },
+                onAccountsChanged = { onAccountsChanged() },
+            )
+            }
             HomePage.Picker -> {
             PlatformPickerScreen(
                 used = accounts.groupingBy { it.platform }.eachCount(),
+                customUsed = accounts.count { it.platform == Platform.CUSTOM },
+                onCustom = { customSlot = null; showCustom = true },
                 onBack = { showPicker = false },
                 onPick = { platform ->
-                    showPicker = false
                     reloginRef = null
                     if (platform == Platform.HEYBOX) {
                         // 小黑盒只走手机号验证码登录：交给宿主切到原生登录页，
@@ -1072,6 +1114,7 @@ internal fun HomeScreen(
                     }
                     loginPlatform = null
                     reloginRef = null
+                    showPicker = false
                 },
             )
             }
@@ -1122,6 +1165,14 @@ internal fun HomeScreen(
                         loginPlatform = detail.platform
                     }
                 },
+                onOpenCustomRecipe = if (detail.platform == Platform.CUSTOM) {
+                    {
+                        customSlot = detail.ref.slot
+                        showCustom = true
+                    }
+                } else {
+                    null
+                },
                 onTogglePause = { paused ->
                     AccountRegistry.setPaused(context, detail.ref, paused)
                     if (paused) {
@@ -1171,7 +1222,6 @@ internal fun HomeScreen(
                 onBack = { showAccounts = false },
                 onAdd = { reloginRef = null; showPicker = true },
                 onRelogin = { ref ->
-                    showAccounts = false
                     if (ref.platform == Platform.HEYBOX) {
                         onReloginAccount(ref)
                     } else {
@@ -1206,7 +1256,13 @@ internal fun HomeScreen(
             )
             }
             HomePage.About -> {
-            AboutScreen(onBack = { showAbout = false }, resumeTick = resumeTick)
+            AboutScreen(
+                onBack = { showAbout = false },
+                resumeTick = resumeTick,
+                feedbackEmail = feedbackEmail,
+                feedbackSyncing = inboxSyncing,
+                onRefreshFeedback = { refreshInbox() },
+            )
             }
             HomePage.Faq -> {
             FaqScreen(onBack = { showFaq = false })
@@ -1249,7 +1305,6 @@ internal fun HomeScreen(
                 previewHistory = previewHistory,
                 onBack = { showStatus = false },
                 onOpenAccount = { ref ->
-                    showStatus = false
                     detailRef = ref
                 },
             )
@@ -1270,7 +1325,6 @@ internal fun HomeScreen(
                     previewHistory = previewHistory,
                     onBack = { showAudit = false },
                     onOpenAccount = { ref ->
-                        showAudit = false
                         detailRef = ref
                     },
                 )
@@ -1283,7 +1337,6 @@ internal fun HomeScreen(
                     previewHistory = previewHistory,
                     onBack = { showReport = false },
                     onOpenAudit = {
-                        showReport = false
                         showAudit = true
                     },
                 )
@@ -1368,14 +1421,14 @@ internal fun HomeScreen(
                                 Scheduler.cancel(context, ref)
                                 onAccountsChanged()
                             },
-                            onRelogin = { ref ->
-                                if (ref.platform == Platform.HEYBOX) {
-                                    onReloginAccount(ref)
-                                } else {
-                                    reloginRef = ref
-                                    loginPlatform = ref.platform
-                                }
-                            },
+                onRelogin = { ref ->
+                    if (ref.platform == Platform.HEYBOX) {
+                        onReloginAccount(ref)
+                    } else {
+                        reloginRef = ref
+                        loginPlatform = ref.platform
+                    }
+                },
                             onResume = { ref ->
                                 AccountRegistry.setPaused(context, ref, false)
                                 if (store.scheduledEnabled() && AccountRegistry.hasCredentials(context, ref)) {
@@ -1672,7 +1725,11 @@ private fun HomePageHost(
         }
         from = old
         to = top
-        direction = if (top.order() > old.order()) 1 else -1
+        // 按真实栈深度判断推进/退回：旧页还在栈里（被压到下面）是推进，
+        // 旧页已经从栈里消失（返回）是退回。比手写 order() 更准，新加层级不用再记着改数字。
+        val oldIndex = stack.indexOf(old)
+        val newIndex = stack.indexOf(top)
+        direction = if (oldIndex < 0 || (newIndex in 0 until oldIndex)) 1 else -1
         progress.snapTo(0f)
         progress.animateTo(1f, MotionToken.Page.spec(scale))
         from = null
@@ -1836,6 +1893,7 @@ private class LayerAnim(
 private fun HomePage.identity(): String = when (this) {
     is HomePage.Detail -> "Detail:${entry.ref.id}"
     is HomePage.Login -> "Login:${platform.name}"
+    is HomePage.Custom -> "Custom:${slot ?: "list"}"
     else -> this::class.simpleName ?: "Page"
 }
 

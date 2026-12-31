@@ -1,0 +1,304 @@
+package com.heybox.checkin.data
+
+import android.content.Context
+import com.heybox.checkin.core.recipe.NetworkGuard
+import com.heybox.checkin.core.recipe.Recipe
+import com.heybox.checkin.core.recipe.RecipeValidationException
+import com.heybox.checkin.core.recipe.RecipeYaml
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.MessageDigest
+
+/** 一个已启用的自定义配方账号（一个槽位一份配方）。 */
+internal data class CustomAccount(
+    val slot: Int,
+    val recipeId: String,
+    val name: String,
+    val baseUrl: String,
+    val yaml: String,
+    val alias: String = "",
+    val enabledAt: Long = 0L,
+)
+
+/** 一份配方草稿：粘贴/导入或 Agent 写入，尚未启用或待用户确认更新。 */
+internal data class CustomDraft(
+    val recipeId: String,
+    val name: String,
+    val baseUrl: String,
+    val yaml: String,
+    val updatedAt: Long,
+    /** 同 id 的配方已经启用：这是「待确认更新」草稿，不是新配方。 */
+    val pendingForEnabled: Boolean = false,
+)
+
+/**
+ * 自定义配方的独立存储。
+ *
+ * 文件放在独立的 `custom_recipe` prefs，老版本盒签只认 PlatformStore 的
+ * `platform_session/accounts` 列表，回滚后既看不到也写不坏这里的数据。
+ * 运行态（历史、暂停、过期、排程）复用 PlatformStore 按 `AccountRef` 存的键：
+ * 旧版本同样不会去碰 `custom_*` 这些 key。
+ */
+internal class CustomStore(context: Context) {
+
+    private val prefs = context.applicationContext
+        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val box = SecretBox(ALIAS)
+
+    /* ------------------------------------------------------------ 账号 */
+
+    fun accounts(): List<CustomAccount> {
+        val raw = prefs.getString(KEY_ACCOUNTS, null) ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val slot = item.optInt("slot", -1)
+                if (slot !in 0 until MAX_CUSTOM_SLOTS) return@mapNotNull null
+                val id = item.optString("id").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val yaml = item.optString("yaml")
+                if (yaml.isBlank()) return@mapNotNull null
+                CustomAccount(
+                    slot = slot,
+                    recipeId = id,
+                    name = item.optString("name").trim().take(40),
+                    baseUrl = item.optString("baseUrl").trim().take(240),
+                    yaml = yaml,
+                    alias = item.optString("alias").trim().take(20),
+                    enabledAt = item.optLong("enabledAt", 0L),
+                )
+            }.sortedBy { it.slot }
+        }.getOrDefault(emptyList())
+    }
+
+    fun account(ref: AccountRef): CustomAccount? =
+        if (ref.platform != Platform.CUSTOM) null else accounts().firstOrNull { it.slot == ref.slot }
+
+    fun recipeFor(ref: AccountRef): Recipe? {
+        val account = account(ref) ?: return null
+        return parseRecipe(account.yaml)
+    }
+
+    fun parseRecipe(yaml: String): Recipe? =
+        runCatching { RecipeYaml.parse(yaml) }.getOrNull()
+
+    /**
+     * 启用一份配方到指定槽位。
+     *
+     * 同槽位原有配方若 recipeId/域名变化，旧凭据作废并清理；同 id 的草稿一并删掉。
+     */
+    fun enable(recipe: Recipe, yaml: String, slot: Int, now: Long = System.currentTimeMillis()): CustomAccount? {
+        if (slot !in 0 until MAX_CUSTOM_SLOTS) return null
+        val list = accounts().toMutableList()
+        val existing = list.firstOrNull { it.slot == slot }
+        val alias = if (existing != null && existing.recipeId == recipe.id) existing.alias else ""
+        if (existing != null) {
+            val oldOrigin = NetworkGuard.originOf(existing.baseUrl)
+            if (oldOrigin != null && (existing.recipeId != recipe.id || oldOrigin != recipe.origin)) {
+                prefs.edit().remove(credentialKey(existing.recipeId, oldOrigin)).apply()
+            }
+        }
+        val account = CustomAccount(
+            slot = slot,
+            recipeId = recipe.id,
+            name = recipe.name,
+            baseUrl = recipe.baseUrl,
+            yaml = yaml,
+            alias = alias,
+            enabledAt = now,
+        )
+        list.removeAll { it.slot == slot }
+        list += account
+        setAccounts(list)
+        removeDraft(recipe.id)
+        return account
+    }
+
+    fun setAlias(ref: AccountRef, alias: String) {
+        val clean = alias.trim().take(20)
+        val list = accounts().map { if (it.slot == ref.slot) it.copy(alias = clean) else it }
+        setAccounts(list)
+    }
+
+    /** 删除已启用配方及其绑定凭据（运行态由调用方另行清理）。 */
+    fun remove(ref: AccountRef) {
+        val account = account(ref) ?: return
+        NetworkGuard.originOf(account.baseUrl)?.let { origin ->
+            prefs.edit().remove(credentialKey(account.recipeId, origin)).apply()
+        }
+        val list = accounts().filterNot { it.slot == ref.slot }
+        setAccounts(list)
+    }
+
+    private fun setAccounts(list: List<CustomAccount>) {
+        val array = JSONArray()
+        list.sortedBy { it.slot }.forEach { account ->
+            array.put(
+                JSONObject().apply {
+                    put("slot", account.slot)
+                    put("id", account.recipeId)
+                    put("name", account.name)
+                    put("baseUrl", account.baseUrl)
+                    put("yaml", account.yaml)
+                    put("alias", account.alias)
+                    put("enabledAt", account.enabledAt)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_ACCOUNTS, array.toString()).apply()
+    }
+
+    /* ------------------------------------------------------------ 草稿 */
+
+    fun drafts(): List<CustomDraft> {
+        val raw = prefs.getString(KEY_DRAFTS, null) ?: return emptyList()
+        val enabledIds = accounts().map { it.recipeId }.toSet()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val id = item.optString("id").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                val yaml = item.optString("yaml")
+                if (yaml.isBlank()) return@mapNotNull null
+                CustomDraft(
+                    recipeId = id,
+                    name = item.optString("name").trim().take(40),
+                    baseUrl = item.optString("baseUrl").trim().take(240),
+                    yaml = yaml,
+                    updatedAt = item.optLong("updatedAt", 0L),
+                    pendingForEnabled = id in enabledIds,
+                )
+            }.sortedByDescending { it.updatedAt }
+        }.getOrDefault(emptyList())
+    }
+
+    fun draft(recipeId: String): CustomDraft? = drafts().firstOrNull { it.recipeId == recipeId }
+
+    /** 保存一份草稿；超过上限淘汰最旧的。YAML 不合法时抛 [RecipeValidationException]。 */
+    fun putDraft(yaml: String, now: Long = System.currentTimeMillis()): CustomDraft {
+        val recipe = RecipeYaml.parse(yaml)
+        val list = drafts().toMutableList()
+        list.removeAll { it.recipeId == recipe.id }
+        val draft = CustomDraft(
+            recipeId = recipe.id,
+            name = recipe.name,
+            baseUrl = recipe.baseUrl,
+            yaml = yaml,
+            updatedAt = now,
+            pendingForEnabled = accounts().any { it.recipeId == recipe.id },
+        )
+        list += draft
+        val capped = list.sortedByDescending { it.updatedAt }.take(MAX_DRAFTS)
+        val array = JSONArray()
+        capped.forEach { item ->
+            array.put(
+                JSONObject().apply {
+                    put("id", item.recipeId)
+                    put("name", item.name)
+                    put("baseUrl", item.baseUrl)
+                    put("yaml", item.yaml)
+                    put("updatedAt", item.updatedAt)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_DRAFTS, array.toString()).apply()
+        return draft
+    }
+
+    fun removeDraft(recipeId: String) {
+        val list = drafts().filterNot { it.recipeId == recipeId }
+        if (list.size == drafts().size) return
+        val array = JSONArray()
+        list.forEach { item ->
+            array.put(
+                JSONObject().apply {
+                    put("id", item.recipeId)
+                    put("name", item.name)
+                    put("baseUrl", item.baseUrl)
+                    put("yaml", item.yaml)
+                    put("updatedAt", item.updatedAt)
+                },
+            )
+        }
+        prefs.edit().putString(KEY_DRAFTS, array.toString()).apply()
+    }
+
+    /* ------------------------------------------------------------ 凭据 */
+
+    /**
+     * 某账号的凭据（cookies + secrets 合并表）；没有存过返回 null。
+     */
+    fun credentials(ref: AccountRef): Map<String, String>? {
+        val account = account(ref) ?: return null
+        val origin = NetworkGuard.originOf(account.baseUrl) ?: return null
+        val stored = credentialsFor(account.recipeId, origin)
+        return stored.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * 声明过的凭据键都填了才算有凭据；没有声明凭据的配方直接算就绪。
+     */
+    fun hasCredentials(ref: AccountRef): Boolean {
+        val account = account(ref) ?: return false
+        val recipe = parseRecipe(account.yaml) ?: return false
+        if (recipe.credential.allKeys.isEmpty()) return true
+        val origin = NetworkGuard.originOf(account.baseUrl) ?: return false
+        val stored = credentialsFor(account.recipeId, origin)
+        return recipe.credential.allKeys.all { !stored[it].isNullOrBlank() }
+    }
+
+    fun credentialsFor(recipeId: String, origin: String): Map<String, String> {
+        val encrypted = prefs.getString(credentialKey(recipeId, origin), null) ?: return emptyMap()
+        val json = box.decrypt(encrypted) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(json)
+            val out = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                out[key] = obj.optString(key, "")
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
+    /** 覆盖保存该 (配方 id, 域名) 的凭据。 */
+    fun setCredentials(recipeId: String, origin: String, values: Map<String, String>) {
+        val obj = JSONObject()
+        values.forEach { (key, value) -> obj.put(key, value) }
+        prefs.edit().putString(credentialKey(recipeId, origin), box.encryptOrThrow(obj.toString())).apply()
+    }
+
+    /** 合并更新某账号的凭据（执行中 Set-Cookie / save_credential 写回用）。 */
+    fun updateCredentials(ref: AccountRef, updates: Map<String, String>) {
+        if (updates.isEmpty()) return
+        val account = account(ref) ?: return
+        val origin = NetworkGuard.originOf(account.baseUrl) ?: return
+        val merged = credentialsFor(account.recipeId, origin).toMutableMap()
+        merged.putAll(updates)
+        setCredentials(account.recipeId, origin, merged)
+    }
+
+    /** App 内用户显式放行的 http 域名（默认只允许 https）。 */
+    fun allowHttpDomains(): Set<String> =
+        prefs.getStringSet(KEY_HTTP_ALLOW, emptySet())?.toSet() ?: emptySet()
+
+    fun setAllowHttpDomains(domains: Set<String>) {
+        prefs.edit().putStringSet(KEY_HTTP_ALLOW, domains.toSet()).apply()
+    }
+
+    private fun credentialKey(recipeId: String, origin: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$recipeId\n$origin".toByteArray(Charsets.UTF_8))
+        return "cred_" + digest.joinToString("") { "%02x".format(it) }.take(32)
+    }
+
+    private companion object {
+        const val PREFS_NAME = "custom_recipe"
+        const val ALIAS = "custom_recipe_key"
+        const val KEY_ACCOUNTS = "accounts"
+        const val KEY_DRAFTS = "drafts"
+        const val KEY_HTTP_ALLOW = "http_allow_domains"
+        const val MAX_DRAFTS = 50
+    }
+}

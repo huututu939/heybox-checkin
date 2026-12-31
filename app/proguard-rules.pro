@@ -25,3 +25,10 @@
 }
 
 -keepattributes Signature
+
+# SnakeYAML 2.6 的 TypeDescription / PropertySubstitute 在静态初始化里调用
+# Class.getPackage().getName()；release 经 R8 重命名进默认包后 getPackage() 返回 null，
+# 首次解析配方 YAML（粘贴导入、试运行、Agent 的 PUT_RECIPE）会 ExceptionInInitializerError 闪退。
+# 保留这两个类的全限定名（含包名）即可避免。
+-keepnames class org.yaml.snakeyaml.TypeDescription
+-keepnames class org.yaml.snakeyaml.introspector.PropertySubstitute

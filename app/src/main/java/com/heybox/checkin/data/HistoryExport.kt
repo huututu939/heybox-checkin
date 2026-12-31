@@ -65,6 +65,8 @@ internal data class AccountHistory(
     val accountId: String,
     val label: String,
     val records: List<RunRecord>,
+    /** 自定义配方的结构 YAML（不含凭据）；其它平台为 null。 */
+    val recipeYaml: String? = null,
 )
 
 /** 账号在备份里的稳定标识；换机后靠它认领记录。 */
@@ -122,8 +124,13 @@ internal fun historyCsvByAccount(accounts: List<AccountHistory>): String {
 }
 
 /** 全账号 JSON：复用自动备份的 schema 2 分组格式，导入时按账号认领。 */
-internal fun historyJsonByAccount(accounts: List<AccountHistory>): String =
-    HistoryBackup.groupsJson(accounts.associate { it.key to it.records })
+internal fun historyJsonByAccount(accounts: List<AccountHistory>): String {
+    val groups = accounts.associate { it.key to it.records }
+    val recipes = accounts.mapNotNull { account ->
+        account.recipeYaml?.takeIf { it.isNotBlank() }?.let { account.key to it }
+    }.toMap()
+    return HistoryBackup.groupsJson(groups, recipes)
+}
 
 private fun stateText(record: RunRecord): String = when {
     !record.executed -> "其它入口"

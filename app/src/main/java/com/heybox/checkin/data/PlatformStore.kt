@@ -69,8 +69,8 @@ internal class PlatformStore(context: Context) {
         alias: String? = null,
         now: Long = System.currentTimeMillis(),
     ): AccountRef? {
-        if (platform == Platform.HEYBOX) return null
-        if (slot !in 0 until MAX_ACCOUNTS_PER_PLATFORM) return null
+        if (platform == Platform.HEYBOX || platform == Platform.CUSTOM) return null
+        if (slot !in 0 until maxSlots(platform)) return null
         if (accountId.isBlank()) return null
         val list = accounts().toMutableList()
         list.firstOrNull { it.platform == platform && it.accountId == accountId && it.slot != slot }

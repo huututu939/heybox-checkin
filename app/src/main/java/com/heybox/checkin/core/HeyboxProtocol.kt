@@ -52,6 +52,13 @@ data class PreparedRequest(
     val url: String,
     val headers: Map<String, String>,
     val body: String? = null,
+    /**
+     * HTTP 方法；为空时沿用历史行为（body 为 null 当 GET，否则当 POST）。
+     * 自定义配方的 PUT/PATCH/DELETE 以及 PROBE 的显式方法走这里。
+     */
+    val method: String? = null,
+    val connectTimeoutMs: Int = 10_000,
+    val readTimeoutMs: Int = 20_000,
 )
 
 object HeyboxCrypto {
@@ -142,6 +149,8 @@ object HeyboxCrypto {
 data class TransportResponse(
     val body: String,
     val headers: Map<String, List<String>> = emptyMap(),
+    /** HTTP 状态码；旧调用方只关心 body 时默认 200。 */
+    val status: Int = 200,
 ) {
     /** 所有 Set-Cookie 行，多个 Cookie 可能分在多行里。 */
     fun setCookies(): List<String> = headers["set-cookie"].orEmpty()
@@ -160,12 +169,12 @@ object HttpTransport : Transport {
 
     override fun executeWithHeaders(request: PreparedRequest): TransportResponse {
         val conn = URL(request.url).openConnection() as HttpURLConnection
-        conn.requestMethod = if (request.body == null) "GET" else "POST"
+        conn.requestMethod = request.method ?: if (request.body == null) "GET" else "POST"
         conn.instanceFollowRedirects = false
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 20_000
+        conn.connectTimeout = request.connectTimeoutMs
+        conn.readTimeout = request.readTimeoutMs
         for ((k, v) in request.headers) conn.setRequestProperty(k, v)
-        if (request.body != null) {
+        if (request.body != null && conn.requestMethod != "GET") {
             conn.doOutput = true
             conn.outputStream.use { it.write(request.body.toByteArray(Charsets.UTF_8)) }
         }
@@ -179,8 +188,8 @@ object HttpTransport : Transport {
             .map { (name, values) -> name.lowercase() to values.orEmpty() }
             .toMap()
         conn.disconnect()
-        if (code !in 200..299) throw HeyboxHttpException(code, text.take(200))
-        return TransportResponse(text, headers)
+        if (code !in 200..299) throw HeyboxHttpException(code, text.take(200), headers)
+        return TransportResponse(text, headers, code)
     }
 }
 
@@ -195,7 +204,11 @@ internal fun decodeResponseBody(bytes: ByteArray): String {
     return bytes.toString(Charsets.UTF_8)
 }
 
-class HeyboxHttpException(override val status: Int, val body: String) :
+class HeyboxHttpException(
+    override val status: Int,
+    val body: String,
+    val responseHeaders: Map<String, List<String>> = emptyMap(),
+) :
     Exception("HTTP $status: $body"),
     HttpStatusException
 

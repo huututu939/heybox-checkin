@@ -169,7 +169,9 @@ class SessionProbeTest {
     fun `每个新平台都有探测入口`() {
         // 加平台时漏了 probe 分支，这里就会漏出来
         for (platform in Platform.entries) {
-            if (platform == Platform.HEYBOX) continue
+            // 小黑盒与自定义配方不走通用探测通道：小黑盒在 SessionHealth 单独探测，
+            // 自定义配方没有固定的会话探测接口（在配方里用 TEST_RECIPE 试运行）
+            if (platform == Platform.HEYBOX || platform == Platform.CUSTOM) continue
             val result = probe(platform, FakeTransport())
             assertTrue("$platform 没有探测入口", result !is SessionProbeResult.Unsupported)
         }

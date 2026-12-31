@@ -126,6 +126,8 @@ internal object RewardRows {
             Field("points", gain = true) { v -> "积分 +$v" },
             Field("days", gain = false) { v -> "累计 $v 天" },
         )
+        // 自定义配方的奖励 key 由配方自己定义，不参与内置平台的明细/汇总口径
+        Platform.CUSTOM -> emptyList()
     }
 
     /**
@@ -221,6 +223,8 @@ internal object RewardRows {
             Platform.WORKBUDDY -> if (rows.isEmpty()) note() else detail() + tail()
             // OPPO商城：首行是「签到成功 · +N 积分 · 累计 N 天」
             Platform.OPPO -> if (rows.isEmpty()) note() else detail() + tail()
+            // 自定义配方只展示配方 summary 生成的一行摘要，不做 key 明细
+            Platform.CUSTOM -> note()
         }
     }
 

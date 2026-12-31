@@ -15,7 +15,12 @@ data class AccountRef(
     val id: String get() = "${platform.id}:$slot"
 
     /** 进程内互斥与闹钟 requestCode 用的整数编码。 */
-    val lockCode: Int get() = platform.ordinal * 10 + slot
+    val lockCode: Int
+        get() = if (platform == Platform.CUSTOM) {
+            CUSTOM_LOCK_BASE + slot * 10
+        } else {
+            platform.ordinal * 10 + slot
+        }
 
     companion object {
         fun heybox(slot: Int): AccountRef = AccountRef(Platform.HEYBOX, slot)
@@ -26,7 +31,7 @@ data class AccountRef(
             if (parts.size != 2) return null
             val platform = Platform.entries.firstOrNull { it.id == parts[0] } ?: return null
             val slot = parts[1].toIntOrNull() ?: return null
-            if (slot !in 0 until MAX_ACCOUNTS_PER_PLATFORM) return null
+            if (slot !in 0 until maxSlots(platform)) return null
             return AccountRef(platform, slot)
         }
     }
@@ -91,7 +96,24 @@ object AccountRegistry {
                 accountId = summary.accountId,
             )
         }
-        return applyOrder(SessionStore(context).accountOrder(), heybox + others)
+        val customStore = CustomStore(context)
+        val custom = customStore.accounts().map { account ->
+            val ref = AccountRef(Platform.CUSTOM, account.slot)
+            AccountEntry(
+                ref = ref,
+                label = accountLabel(account.alias, account.name, "${Platform.CUSTOM.label} ${account.slot + 1}"),
+                platform = Platform.CUSTOM,
+                slot = account.slot,
+                expired = store.expired(ref),
+                paused = store.paused(ref),
+                hasCredentials = customStore.hasCredentials(ref),
+                expiresAt = store.expiresAt(ref),
+                alias = account.alias,
+                displayName = account.name,
+                accountId = account.recipeId,
+            )
+        }
+        return applyOrder(SessionStore(context).accountOrder(), heybox + others + custom)
     }
 
     /**
@@ -143,6 +165,8 @@ object AccountRegistry {
     fun identity(context: Context, ref: AccountRef): String? = when (ref.platform) {
         Platform.HEYBOX ->
             SessionStore(context, ref.slot).accounts().firstOrNull { it.slot == ref.slot }?.heyboxId
+        Platform.CUSTOM ->
+            CustomStore(context).accounts().firstOrNull { it.slot == ref.slot }?.recipeId
         else ->
             PlatformStore(context).accounts().firstOrNull { it.ref == ref }?.accountId
     }
@@ -156,7 +180,7 @@ object AccountRegistry {
         // 以前每个槽位都把账号表重读一遍：槽位数 × 账号数 = 十几次 JSON 解析。
         // 读一次就够。
         val used = all(context).filter { it.platform == platform }.map { it.slot }.toSet()
-        return (0 until MAX_ACCOUNTS_PER_PLATFORM).firstOrNull { it !in used }
+        return (0 until maxSlots(platform)).firstOrNull { it !in used }
     }
 
     /* ------------------------------------------------------------ 读写代理 */
@@ -274,6 +298,7 @@ object AccountRegistry {
      */
     fun setAlias(context: Context, ref: AccountRef, alias: String) = when (ref.platform) {
         Platform.HEYBOX -> SessionStore(context).setAccountAlias(ref.slot, alias)
+        Platform.CUSTOM -> CustomStore(context).setAlias(ref, alias)
         else -> PlatformStore(context).setAlias(ref, alias)
     }
 
@@ -294,6 +319,7 @@ object AccountRegistry {
 
     fun hasCredentials(context: Context, ref: AccountRef): Boolean = when (ref.platform) {
         Platform.HEYBOX -> SessionStore(context, ref.slot).hasCredentials()
+        Platform.CUSTOM -> CustomStore(context).hasCredentials(ref)
         else -> PlatformStore(context).hasCookies(ref)
     }
 
@@ -327,9 +353,37 @@ object AccountRegistry {
         PlatformStore(context).setOptions(ref, options)
     }
 
-    /** 平台凭据；小黑盒不在这里。 */
-    fun cookies(context: Context, ref: AccountRef): Map<String, String>? =
-        if (ref.platform == Platform.HEYBOX) null else PlatformStore(context).cookies(ref)
+    /** 平台凭据；小黑盒不在这里。自定义配方返回 cookies + secrets 的合并表。 */
+    fun cookies(context: Context, ref: AccountRef): Map<String, String>? = when (ref.platform) {
+        Platform.HEYBOX -> null
+        Platform.CUSTOM -> CustomStore(context).credentials(ref)
+        else -> PlatformStore(context).cookies(ref)
+    }
+
+    /**
+     * 执行中刷新过的凭据写回。
+     *
+     * 内置平台沿用 PlatformStore（森空岛等）；自定义配方写到独立的 [CustomStore]，
+     * 同时支持 Set-Cookie 与显式 save_credential 的 secret 写回。
+     */
+    fun saveRefreshedCredentials(
+        context: Context,
+        ref: AccountRef,
+        cookies: Map<String, String>?,
+        secrets: Map<String, String>?,
+        expiresAt: Long?,
+    ) {
+        if (ref.platform == Platform.CUSTOM) {
+            val updates = LinkedHashMap<String, String>()
+            cookies?.let { updates.putAll(it) }
+            secrets?.let { updates.putAll(it) }
+            if (updates.isNotEmpty()) CustomStore(context).updateCredentials(ref, updates)
+        } else if (cookies != null) {
+            PlatformStore(context).saveCookies(ref, cookies, expiresAt = expiresAt)
+        } else if (expiresAt != null) {
+            PlatformStore(context).setExpiresAt(ref, expiresAt)
+        }
+    }
 
     fun todayKey(): Int = todayKey(System.currentTimeMillis())
 

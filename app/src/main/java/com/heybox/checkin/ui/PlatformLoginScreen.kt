@@ -40,6 +40,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -47,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -149,6 +152,16 @@ private fun webHostAllowed(url: String?, domains: Set<String>): Boolean {
 }
 
 /**
+ * 网页登录页的返回拦截：页面内的「← 返回」和系统返回共用同一套顺序——
+ * 先关网页弹窗、再退 WebView 历史，没有历史才退出登录页。
+ */
+private class LoginBackController {
+    var handler: (() -> Boolean)? = null
+}
+
+private val LocalLoginBackHandler = staticCompositionLocalOf<LoginBackController?> { null }
+
+/**
  * 新平台的登录页。
  *
  * 小黑盒不在这里——它一直是手机号 + 验证码的原生表单，路由到这儿说明状态错了。
@@ -159,7 +172,12 @@ internal fun PlatformLoginScreen(
     onBack: () -> Unit,
     onLoggedIn: (cookies: Map<String, String>, accountId: String, displayName: String?) -> Unit,
 ) {
-    BackHandler { onBack() }
+    val backController = remember { LoginBackController() }
+    // 页面内的返回按钮与系统返回走同一条路径：优先网页弹窗/历史，最后才退出登录页
+    val handleBack: () -> Unit = {
+        if (backController.handler?.invoke() != true) onBack()
+    }
+    BackHandler { handleBack() }
 
     if (platform == Platform.HEYBOX) {
         // 小黑盒走自己的验证码登录；给个网页只会让用户多输一遍
@@ -178,25 +196,26 @@ internal fun PlatformLoginScreen(
     }
     if (!cookiesCleared) return
 
+    CompositionLocalProvider(LocalLoginBackHandler provides backController) {
     if (platform == Platform.BILIBILI) {
-        BilibiliLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+        BilibiliLoginScreen(onBack = handleBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.NETEASE) {
         // 网易云扫码会被风控拦（8821），手机号是备用通道
-        NeteaseLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+        NeteaseLoginScreen(onBack = handleBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.MIHOYO) {
-        MihoyoLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+        MihoyoLoginScreen(onBack = handleBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.SKLAND) {
-        SklandLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+        SklandLoginScreen(onBack = handleBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.KURO) {
-        KuroLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+        KuroLoginScreen(onBack = handleBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.CLOUD189) {
-        Cloud189LoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+        Cloud189LoginScreen(onBack = handleBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.QUARK) {
-        QuarkLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+        QuarkLoginScreen(onBack = handleBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.QIDIAN) {
-        QidianLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+        QidianLoginScreen(onBack = handleBack, onLoggedIn = onLoggedIn)
     } else if (platform == Platform.WORKBUDDY) {
-        WorkBuddyLoginScreen(onBack = onBack, onLoggedIn = onLoggedIn)
+        WorkBuddyLoginScreen(onBack = handleBack, onLoggedIn = onLoggedIn)
     } else {
         Column(
             modifier = Modifier
@@ -206,7 +225,7 @@ internal fun PlatformLoginScreen(
         ) {
             Spacer(Modifier.height(6.dp))
             Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                LoginHead(platform = platform, onBack = onBack)
+                LoginHead(platform = platform, onBack = handleBack)
             }
             Spacer(Modifier.height(8.dp))
             WebLoginPane(
@@ -220,6 +239,7 @@ internal fun PlatformLoginScreen(
                 modifier = Modifier.weight(1f),
             )
         }
+    }
     }
 }
 
@@ -607,7 +627,27 @@ private fun SklandWebLoginPane(
         }
     }
 
-    BackHandler(enabled = canGoBack) { web?.goBack() }
+    // 页面内的「← 返回」和系统返回都先退网页历史，没有历史才退出登录页
+    val backController = LocalLoginBackHandler.current
+    val view = web
+    DisposableEffect(backController, view, canGoBack) {
+        val handler: (() -> Boolean)? = if (view != null && canGoBack) {
+            {
+                if (view.canGoBack()) {
+                    view.goBack()
+                    true
+                } else {
+                    false
+                }
+            }
+        } else {
+            null
+        }
+        if (backController != null) backController.handler = handler
+        onDispose {
+            if (backController != null && backController.handler === handler) backController.handler = null
+        }
+    }
 }
 
 private const val SKLAND_WEB_JS = """
@@ -1851,8 +1891,27 @@ private fun LoginWebView(
         },
     )
 
-    // 点了服务条款这类站内链接后，系统返回先退网页，而不是直接把登录页关掉
-    BackHandler(enabled = canGoBack) { web?.goBack() }
+    // 页面内的「← 返回」和系统返回都先退网页历史，没有历史才退出登录页
+    val backController = LocalLoginBackHandler.current
+    val view = web
+    DisposableEffect(backController, view, canGoBack) {
+        val handler: (() -> Boolean)? = if (view != null && canGoBack) {
+            {
+                if (view.canGoBack()) {
+                    view.goBack()
+                    true
+                } else {
+                    false
+                }
+            }
+        } else {
+            null
+        }
+        if (backController != null) backController.handler = handler
+        onDispose {
+            if (backController != null && backController.handler === handler) backController.handler = null
+        }
+    }
 }
 
 /** 把用户粘贴的 Cookie 字符串切成 Map。 */
@@ -2098,13 +2157,34 @@ private fun KuroWebLoginPane(
     }
 
     val current = web
-    // 登录弹窗是网页 DOM，不是 WebView 历史：先关弹窗，再退网页；无历史交给外层
-    BackHandler(enabled = dialogOpen) {
-        current?.evaluateJavascript(KURO_CLOSE_JS, null)
-        dialogOpen = false
-    }
-    BackHandler(enabled = !dialogOpen && canGoBack) {
-        current?.goBack()
+    // 登录弹窗是网页 DOM，不是 WebView 历史：先关弹窗，再退网页；无历史交给外层。
+    // 页面内返回按钮与系统返回共用这条优先级。
+    val backController = LocalLoginBackHandler.current
+    DisposableEffect(backController, current, dialogOpen, canGoBack) {
+        val handler: (() -> Boolean)? = when {
+            current != null && dialogOpen -> {
+                {
+                    current.evaluateJavascript(KURO_CLOSE_JS, null)
+                    dialogOpen = false
+                    true
+                }
+            }
+            current != null && canGoBack -> {
+                {
+                    if (current.canGoBack()) {
+                        current.goBack()
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+            else -> null
+        }
+        if (backController != null) backController.handler = handler
+        onDispose {
+            if (backController != null && backController.handler === handler) backController.handler = null
+        }
     }
 }
 

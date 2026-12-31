@@ -311,11 +311,18 @@ private fun exportAccounts(context: android.content.Context): List<AccountHistor
         val records = AccountRegistry.history(context, entry.ref)
         if (records.isEmpty()) return@mapNotNull null
         val accountId = AccountRegistry.identity(context, entry.ref) ?: "slot${entry.slot}"
+        val recipeYaml = if (entry.platform == com.heybox.checkin.data.Platform.CUSTOM) {
+            com.heybox.checkin.data.CustomStore(context).accounts()
+                .firstOrNull { it.recipeId == accountId }?.yaml
+        } else {
+            null
+        }
         AccountHistory(
             key = accountKey(entry.platform, accountId),
             platform = entry.platform,
             accountId = accountId,
             label = entry.label,
             records = records,
+            recipeYaml = recipeYaml,
         )
     }

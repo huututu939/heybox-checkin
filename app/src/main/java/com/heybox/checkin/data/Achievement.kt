@@ -348,13 +348,16 @@ internal fun buildAchievementFacts(
                 val date = time.toLocalDate()
                 val hour = time.hour
                 val platformId = Platform.fromId(record.platform).id
+                val custom = Platform.fromId(record.platform) == Platform.CUSTOM
                 signedDays += key
                 signedHours += hour
                 successAccountsByDay.getOrPut(key) { mutableSetOf() }.add(ref)
-                platforms += platformId
-                signedPlatformsByDay.getOrPut(key) { mutableSetOf() } += platformId
-                platformSignedDays.getOrPut(platformId) { mutableSetOf() } += key
-                monthPlatforms.getOrPut(date.year * 100 + date.monthValue) { mutableSetOf() } += platformId
+                if (!custom) {
+                    platforms += platformId
+                    signedPlatformsByDay.getOrPut(key) { mutableSetOf() } += platformId
+                    platformSignedDays.getOrPut(platformId) { mutableSetOf() } += key
+                    monthPlatforms.getOrPut(date.year * 100 + date.monthValue) { mutableSetOf() } += platformId
+                }
                 if (hour in 7..8) commuteSignCount++
                 if (hour in 12..13) lunchSignCount++
                 if (time.minute in 0..4) minuteWithinFive = true
@@ -377,7 +380,9 @@ internal fun buildAchievementFacts(
         val successes = records.filter { it.second.isAchievementSuccess() }
         if (records.size >= 2 && successes.size == records.size) perfectDays += key
         if (records.isNotEmpty() && records.none { it.second.isAchievementFailure() }) zeroFailureDays += key
-        val byPlatform = successes.groupBy { Platform.fromId(it.second.platform).id }
+        val byPlatform = successes
+            .filter { Platform.fromId(it.second.platform) != Platform.CUSTOM }
+            .groupBy { Platform.fromId(it.second.platform).id }
             .mapValues { (_, list) -> list.map { it.first }.distinct().size }
         if (byPlatform.any { it.value >= 2 }) dualPlatforms += byPlatform.filterValues { it >= 2 }.keys
     }
@@ -445,7 +450,7 @@ internal fun buildAchievementFacts(
         longestWeekdayStreak = longestWeekdayRun(signedDays),
         restartedAfterBreak = restartedAfterBreak(signedDays),
         maxSeasonQuarters = maxSeasonQuarters(signedDays),
-        monthAllPlatforms = monthPlatforms.values.any { it.size >= Platform.entries.size },
+        monthAllPlatforms = monthPlatforms.values.any { it.size >= Platform.entries.count { p -> p != Platform.CUSTOM } },
         minuteWithinFive = minuteWithinFive,
         newYearEveLate = newYearEveLate,
         weekendMorningSignCount = weekendMorningSignCount,

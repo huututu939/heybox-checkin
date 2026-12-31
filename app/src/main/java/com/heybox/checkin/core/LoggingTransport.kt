@@ -18,7 +18,7 @@ internal class LoggingTransport(
     override fun execute(request: PreparedRequest): String = executeWithHeaders(request).body
 
     override fun executeWithHeaders(request: PreparedRequest): TransportResponse {
-        val method = if (request.body == null) "GET" else "POST"
+        val method = request.method ?: if (request.body == null) "GET" else "POST"
         val path = pathOf(request.url)
         val started = System.currentTimeMillis()
         AppLog.info(context, tag, "→ $method $path")

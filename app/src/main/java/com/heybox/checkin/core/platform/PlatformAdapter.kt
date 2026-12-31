@@ -26,6 +26,12 @@ data class PlatformRunResult(
      */
     val refreshedCookies: Map<String, String>? = null,
     /**
+     * 自定义配方用：显式 `save_credential` 写回的 secret 新值。
+     *
+     * 内置平台没有这个机制，固定为 null；调用方把它和 [refreshedCookies] 一起写回加密存储。
+     */
+    val refreshedSecrets: Map<String, String>? = null,
+    /**
      * 任务确认完成、但平台的第二份账本里没有这笔奖励。
      *
      * 和小黑盒的 [com.heybox.checkin.data.RunRecord.signUnpaid] 同一个含义：

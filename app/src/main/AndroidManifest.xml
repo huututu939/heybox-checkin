@@ -60,6 +60,10 @@
             android:name=".work.CheckInService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".work.AgentService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
         <!-- 快捷设置磁贴：下拉通知栏里直接看到今天的进度，点一下就签 -->
         <service
             android:name=".work.CheckInTileService"

@@ -1,7 +1,7 @@
 package com.heybox.checkin
 
 import com.heybox.checkin.data.AccountRef
-import com.heybox.checkin.data.MAX_ACCOUNTS_PER_PLATFORM
+import com.heybox.checkin.data.maxSlots
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.work.Notifications
 import com.heybox.checkin.work.RequestCodes
@@ -22,7 +22,7 @@ import org.junit.Test
 class NotificationIdsTest {
 
     private val lockCodes: List<Int> = Platform.entries.flatMap { platform ->
-        (0 until MAX_ACCOUNTS_PER_PLATFORM).map { slot -> AccountRef(platform, slot).lockCode }
+        (0 until maxSlots(platform)).map { slot -> AccountRef(platform, slot).lockCode }
     }
 
     @Test
@@ -33,6 +33,7 @@ class NotificationIdsTest {
         ids += Notifications.MISSED_ID
         ids += Notifications.REPORT_ID
         ids += Notifications.SUMMARY_ID
+        ids += Notifications.AGENT_ID
         lockCodes.forEach {
             ids += Notifications.RESULT_ID + it
             ids += Notifications.SESSION_ID + it
@@ -82,6 +83,7 @@ class NotificationIdsTest {
             Notifications.MISSED_ID,
             Notifications.REPORT_ID,
             Notifications.SUMMARY_ID,
+            Notifications.AGENT_ID,
         )
         fixed.forEach { id ->
             assertTrue(

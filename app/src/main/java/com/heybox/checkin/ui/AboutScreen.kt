@@ -56,6 +56,7 @@ import com.heybox.checkin.data.Diagnostics
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
+import com.heybox.checkin.data.sanitizeFeedbackEmail
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.ui.theme.NumberSmall
@@ -87,7 +88,13 @@ private const val URL_REPO_GITEE = "https://gitee.com/hututu00/heybox-checkin"
  * 视觉与首页同一套色板，不引入新的组件风格。
  */
 @Composable
-fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
+fun AboutScreen(
+    onBack: () -> Unit,
+    resumeTick: Int = 0,
+    feedbackEmail: String? = null,
+    feedbackSyncing: Boolean = false,
+    onRefreshFeedback: () -> Unit = {},
+) {
     // 这几层的状态都必须在任何提前 return 之前声明：从许可页返回时要能回到参考项目页，
     // 声明在后面的话提前 return 期间状态会被销毁、回来直接落到关于首页。
     var showLicenses by remember { mutableStateOf(false) }
@@ -214,35 +221,60 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
                 ToolButton(text = "抓取日志", modifier = Modifier.weight(1f)) { showLog = true }
             }
             Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val mailSource = remember { MutableInteractionSource() }
-                Text(
-                    "写封反馈 →",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier
-                        .pressScale(mailSource, pressedScale = 0.94f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(interactionSource = mailSource) { writeFeedbackEmail(context) }
-                        .padding(vertical = 6.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                val copySource = remember { MutableInteractionSource() }
-                Text(
-                    FEEDBACK_EMAIL,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 10.5.sp,
-                    modifier = Modifier
-                        .pressScale(copySource, pressedScale = 0.94f)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(interactionSource = copySource) {
-                            copyToClipboard(context, FEEDBACK_EMAIL)
-                            ToastCenter.show(context, "邮箱地址已复制", ToastKind.Ok)
-                        }
-                        .padding(vertical = 6.dp),
-                )
+            val email = sanitizeFeedbackEmail(feedbackEmail)
+            if (email != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val mailSource = remember { MutableInteractionSource() }
+                    Text(
+                        "写封反馈 →",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.accent,
+                        fontSize = 12.5.sp,
+                        modifier = Modifier
+                            .pressScale(mailSource, pressedScale = 0.94f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(interactionSource = mailSource) { writeFeedbackEmail(context, email) }
+                            .padding(vertical = 6.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    val copySource = remember { MutableInteractionSource() }
+                    Text(
+                        email,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 10.5.sp,
+                        modifier = Modifier
+                            .pressScale(copySource, pressedScale = 0.94f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(interactionSource = copySource) {
+                                copyToClipboard(context, email)
+                                ToastCenter.show(context, "邮箱地址已复制", ToastKind.Ok)
+                            }
+                            .padding(vertical = 6.dp),
+                    )
+                }
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (feedbackSyncing) "正在同步反馈邮箱…" else "反馈邮箱尚未同步",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Ink.muted,
+                        fontSize = 11.5.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = onRefreshFeedback,
+                        enabled = !feedbackSyncing,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Text(
+                            if (feedbackSyncing) "同步中…" else "立即同步",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ink.accent,
+                            fontSize = 12.sp,
+                        )
+                    }
+                }
             }
         }
 
