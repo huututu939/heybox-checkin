@@ -523,15 +523,40 @@ private fun MonthSummaryCard(
                 }
             }
             Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.End,
+            ) {
                 MiniMonthHeat(report)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "${report.month} 月 · 已完成的日子",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
-                )
+                // 月报入口收成卡内一颗胶囊：仍在卡里，不再占一整行 + 一条分割线
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .enterReveal(entryEnter, distance = 10.dp, fromScale = 0.99f)
+                        .pressScale(entrySource, pressedScale = 0.95f)
+                        .clickable(interactionSource = entrySource, role = Role.Button, onClick = onOpenReport)
+                        .padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .border(1.dp, Ink.line, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RowIcon(RowGlyph.Document, iconSize = 13.dp)
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            "${report.month} 月月报",
+                            color = Ink.ink,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text("›", color = Ink.muted, fontSize = 13.sp)
+                    }
+                }
             }
         }
         if (report.unpaid > 0) {
@@ -573,33 +598,6 @@ private fun MonthSummaryCard(
                 Spacer(Modifier.weight(1f))
                 Text("›", color = Ink.muted, fontSize = 16.sp)
             }
-        }
-        HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .pressScale(entrySource, pressedScale = 0.98f)
-                .enterReveal(entryEnter, distance = 10.dp, fromScale = 0.99f)
-                .clickable(interactionSource = entrySource, role = Role.Button, onClick = onOpenReport),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RowIcon(RowGlyph.Document, iconSize = 18.dp)
-            Spacer(Modifier.width(11.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "${report.month} 月月报",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Ink.ink,
-                    fontSize = 14.sp,
-                )
-                Text(
-                    "平台分布与分享长图",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
-                )
-            }
-            Text("›", color = Ink.muted, fontSize = 16.sp)
         }
     }
 }

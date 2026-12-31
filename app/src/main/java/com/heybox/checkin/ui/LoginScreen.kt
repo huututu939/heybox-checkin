@@ -166,20 +166,16 @@ fun LoginScreen(
         BrandMark()
         Spacer(Modifier.height(26.dp))
         Text(if (adding) "添加账号" else "盒签", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (adding) {
-                "再登录一个小黑盒账号。两个账号的签到互不影响。"
-            } else {
-                "小黑盒每日签到，交给这台备用机。\n设好一次，之后只在通知里看结果。"
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = Ink.muted,
-        )
+        if (adding) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "两个小黑盒账号的签到互不影响。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink.muted,
+            )
+        }
 
-        Spacer(Modifier.height(38.dp))
-        StepHeader("01", "手机号")
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(28.dp))
         DarkField(
             value = phone,
             onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '+' } },
@@ -187,19 +183,13 @@ fun LoginScreen(
             enabled = !busy,
             keyboardType = KeyboardType.Phone,
         )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "没插卡也能收码。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-        )
         Spacer(Modifier.height(14.dp))
         AccentButton(
             text = if (cooldown > 0) "重新获取（${cooldown}s）" else "获取验证码",
             enabled = !busy && phone.length >= 6 && cooldown == 0,
             onClick = {
                 busy = true
-                message = "正在获取设备令牌并请求短信…"
+                message = "正在发送短信验证码…"
                 scope.launch {
                     runCatching { flow.requestCode(phone) }
                         .onSuccess {
@@ -217,9 +207,7 @@ fun LoginScreen(
             },
         )
 
-        Spacer(Modifier.height(30.dp))
-        StepHeader("02", "短信验证码")
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(18.dp))
         Box(Modifier.bringIntoViewRequester(codeRequester)) {
             DarkField(
                 value = code,
@@ -248,8 +236,6 @@ fun LoginScreen(
                     .fillMaxWidth()
                     .height(2.dp),
             )
-            Spacer(Modifier.height(10.dp))
-            Text("首次登录较慢，请勿退出", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
         }
         if (message.isNotEmpty()) {
             Spacer(Modifier.height(18.dp))
@@ -302,20 +288,6 @@ private fun BrandMark() {
         contentAlignment = Alignment.Center,
     ) {
         Text("盒", style = MaterialTheme.typography.titleLarge, color = Ink.onAccent)
-    }
-}
-
-@Composable
-private fun StepHeader(index: String, title: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(index, style = MaterialTheme.typography.labelSmall, color = Ink.accent, fontSize = 11.sp)
-        Box(
-            modifier = Modifier
-                .width(18.dp)
-                .height(1.dp)
-                .background(Ink.line),
-        )
-        Text(title, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
     }
 }
 

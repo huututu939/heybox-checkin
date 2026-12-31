@@ -10,6 +10,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +54,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -176,12 +180,6 @@ internal fun AchievementScreen(
                     }
                     Spacer(Modifier.height(4.dp))
                     Text("成就", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-                    Text(
-                        "你和盒签一起攒下的勋章。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
-                    )
                 }
             }
             if (backfillCount > 0) {
@@ -206,8 +204,11 @@ internal fun AchievementScreen(
                 item(span = { GridItemSpan(maxLineSpan) }, key = "overview") {
                     AchievementOverviewCard(snap)
                 }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "showcase") {
-                    AchievementShowcase(snap.states) { selectedId = it }
+                // 0 解锁时不铺三个「尚未点亮」空槽，把首屏留给卡墙；有解锁后再出现
+                if (snap.states.any { it.unlocked }) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "showcase") {
+                        AchievementShowcase(snap.states) { selectedId = it }
+                    }
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "rarity") {
                     AchievementRarityStats(snap.states)
@@ -393,11 +394,6 @@ private fun AchievementOverviewCard(snapshot: AchievementSnapshot) {
                     .background(Ink.accent),
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("已收集 $done 张", color = Ink.muted, fontSize = 9.5.sp)
-            Text("还有 ${total - done} 张等你", color = Ink.muted, fontSize = 9.5.sp)
-        }
     }
 }
 
@@ -429,8 +425,6 @@ private fun AchievementShowcase(states: List<AchievementState>, onSelect: (Strin
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("勋章展示台", color = Ink.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.weight(1f))
-            Text("稀有度优先 · 最近解锁", color = Ink.muted, fontSize = 8.5.sp)
         }
         Spacer(Modifier.height(8.dp))
         Row(
@@ -537,46 +531,26 @@ private fun EmptyShowcaseSlot(modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AchievementRarityStats(states: List<AchievementState>) {
-    val largeFont = LocalDensity.current.fontScale > 1.3f
-    val columns = if (largeFont) 2 else 4
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        AchievementRarity.entries.chunked(columns).forEach { row ->
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                row.forEach { rarity ->
-                    val all = states.filter { it.def.rarity == rarity }
-                    val done = all.count { it.unlocked }
-                    val color = rarityTint(rarity)
-                    Column(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, Ink.line, RoundedCornerShape(13.dp))
-                            .padding(horizontal = 7.dp, vertical = 6.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(5.dp).clip(CircleShape).background(color))
-                            Spacer(Modifier.width(4.dp))
-                            Text(rarity.label, color = Ink.muted, fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                        Text(
-                            "$done / ${all.size}",
-                            color = Ink.ink,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            modifier = Modifier.padding(top = 2.dp),
-                        )
-                    }
-                }
-                if (row.size < columns) {
-                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
-                }
+    // 单行图例：大字号或窄屏自动折行，不再用四个方卡占掉两行高度
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        AchievementRarity.entries.forEach { rarity ->
+            val all = states.filter { it.def.rarity == rarity }
+            val done = all.count { it.unlocked }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(rarityTint(rarity)))
+                Spacer(Modifier.width(4.dp))
+                Text(rarity.label, color = Ink.muted, fontSize = 10.sp, maxLines = 1)
+                Spacer(Modifier.width(3.dp))
+                Text("$done/${all.size}", color = Ink.ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }
@@ -686,8 +660,8 @@ private fun AnnualEntryCard(summary: AnnualSummary, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text("${summary.year} 年度报告", color = Ink.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
             Text(
-                if (summary.tier == AnnualTier.NONE) "进行中 · 已签到 ${summary.signedDays} 天 · 点开看这一年"
-                else "${summary.tier.label}章 · 已签到 ${summary.signedDays} 天 · 点开看这一年",
+                if (summary.tier == AnnualTier.NONE) "进行中 · 已签到 ${summary.signedDays} 天"
+                else "${summary.tier.label}章 · 已签到 ${summary.signedDays} 天",
                 color = Ink.muted,
                 fontSize = 9.5.sp,
                 modifier = Modifier.padding(top = 3.dp),
@@ -807,12 +781,6 @@ private fun AchievementDetailOverlay(
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    if (hidden) "稀有度会在解锁后揭晓" else "${def.rarity.label}勋章",
-                    color = Ink.muted,
-                    fontSize = 9.sp,
-                    modifier = Modifier.padding(top = 3.dp),
-                )
-                Text(
                     if (hidden) (def.hint ?: "隐藏成就") else def.description,
                     color = Ink.muted,
                     fontSize = 11.sp,
@@ -913,6 +881,7 @@ private fun AchievementMilestones(state: AchievementState) {
             Row(
                 Modifier
                     .fillMaxWidth()
+                    .semantics { stateDescription = if (done) "已完成" else "未达成" }
                     .padding(vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -936,12 +905,6 @@ private fun AchievementMilestones(state: AchievementState) {
                     color = Ink.ink,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    if (done) "已完成" else "未达成",
-                    color = Ink.muted,
-                    fontSize = 8.5.sp,
                 )
             }
         }

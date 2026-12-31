@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -105,7 +107,6 @@ internal fun AnnualReportScreen(
         }
         Spacer(Modifier.height(5.dp))
         Text("年度报告", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Text("这一年，签到留下的痕迹。", color = Ink.muted, fontSize = 11.5.sp)
         Spacer(Modifier.height(12.dp))
         Row(
             Modifier
@@ -264,13 +265,6 @@ private fun AnnualHero(summary: AnnualSummary, ongoing: Boolean) {
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
         )
-        Text(
-            "这一年，你有 ${summary.signedDays} 天在盒签签了到。",
-            color = Ink.muted,
-            fontSize = 10.5.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 5.dp),
-        )
         Spacer(Modifier.height(10.dp))
         Box(
             Modifier
@@ -289,7 +283,14 @@ private fun AnnualHero(summary: AnnualSummary, ongoing: Boolean) {
                 fontWeight = FontWeight.Bold,
             )
         }
-        Text("点击勋章翻面", color = Ink.muted, fontSize = 8.5.sp, modifier = Modifier.padding(top = 6.dp))
+        Text(
+            "↻",
+            color = Ink.muted.copy(alpha = 0.75f),
+            fontSize = 15.sp,
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .semantics { contentDescription = "点击勋章翻面" },
+        )
     }
 }
 

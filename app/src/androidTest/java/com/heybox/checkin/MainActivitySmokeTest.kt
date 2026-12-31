@@ -106,7 +106,7 @@ class MainActivitySmokeTest {
         compose.mainClock.advanceTimeBy(1_500L)
         compose.waitForIdle()
 
-        compose.onNodeWithText("这一年，签到留下的痕迹。").assertExists()
+        compose.onNodeWithText("2026 · 你的签到年报").assertExists()
     }
 
     @Test
@@ -125,7 +125,8 @@ class MainActivitySmokeTest {
         )
 
         compose.onNodeWithText("保活向导").assertExists()
-        compose.onNodeWithText("小米 / Redmi · 3/6 项已就绪").assertExists()
+        compose.onNodeWithText("小米 / Redmi").assertExists()
+        compose.onNodeWithText("项待处理").assertExists()
         compose.onNodeWithText("自启动 / 后台运行").assertExists()
     }
 
@@ -151,7 +152,7 @@ class MainActivitySmokeTest {
         )
 
         compose.onNodeWithText("月报").assertExists()
-        compose.onNodeWithText("本月概况").assertExists()
+        compose.onNodeWithText("该月概况").assertExists()
         compose.onNodeWithText("分享长图").assertExists()
     }
 
@@ -208,7 +209,7 @@ class MainActivitySmokeTest {
 
         compose.onNodeWithText("登录起点读书").assertExists()
         compose.waitUntil(10_000) {
-            compose.onAllNodesWithText("起点读书的签到只在 App 福利中心里，盒签需要从起点 App 抓一次包。")
+            compose.onAllNodesWithText("在起点读书 App 的「福利中心」抓包一次。")
                 .fetchSemanticsNodes().isNotEmpty()
         }
     }
@@ -227,8 +228,6 @@ class MainActivitySmokeTest {
         compose.onNodeWithText("登录WorkBuddy").assertExists()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("正在申请登录授权…").fetchSemanticsNodes().isNotEmpty() ||
-                compose.onAllNodesWithText("在下方网页用手机号 / 微信 / QQ 登录，完成后自动保存")
-                    .fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodesWithText("申请登录授权失败，请检查网络后重试")
                     .fetchSemanticsNodes().isNotEmpty()
         }

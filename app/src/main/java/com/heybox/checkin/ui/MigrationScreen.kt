@@ -186,7 +186,7 @@ internal fun MigrationScreen(
             pass.fill('\u0000')
             busyText = null
             message = if (outcome.isSuccess) {
-                "迁移包已保存。口令只用于本次导入，盒签不会保存。"
+                "迁移包已保存。"
             } else {
                 "保存迁移包失败：${outcome.exceptionOrNull()?.message ?: "请重试"}"
             }
@@ -461,13 +461,6 @@ private fun MigrationHomeContent(
         }
         Spacer(Modifier.height(10.dp))
         Text("换机迁移", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "把账号登录态、签到记录和设置带到新手机。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
-        )
 
         Spacer(Modifier.height(14.dp))
         Card {
@@ -502,7 +495,7 @@ private fun MigrationHomeContent(
         }
 
         Spacer(Modifier.height(14.dp))
-        WarnNote("迁移包包含账号登录态，请只在自己的设备间传输，用完删除。迁移口令不会被盒签保存。")
+        WarnNote("迁移包包含账号登录态，请只在自己的设备间传输，用完删除。")
         Spacer(Modifier.height(30.dp))
     }
 }
@@ -583,7 +576,7 @@ private fun SendLanScreen(
     val qr = remember(invite) { encodeQr(invite, 760) }
     val countdown = when (ui) {
         SendUi.Waiting -> "%02d:%02d 后失效".format(Locale.CHINA, remaining / 60, remaining % 60)
-        SendUi.Done -> "传输完成，可以关闭此页面"
+        SendUi.Done -> "传输完成"
         SendUi.Expired -> "请重新生成迁移码"
     }
     MigrationSendContent(
@@ -638,13 +631,6 @@ private fun MigrationSendContent(
         }
         Spacer(Modifier.height(10.dp))
         Text("局域网直传", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "让新手机和这台手机连接同一个 Wi-Fi。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
-        )
 
         Spacer(Modifier.height(14.dp))
         Card {
@@ -678,7 +664,7 @@ private fun MigrationSendContent(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "新手机打开「换机迁移 → 扫码接收」扫描这个二维码",
+                    "用新手机扫码接收",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.muted,
                     fontSize = 11.sp,
@@ -701,7 +687,7 @@ private fun MigrationSendContent(
         }
 
         Spacer(Modifier.height(14.dp))
-        WarnNote("两台手机必须在同一个局域网；路由器开启设备隔离时无法直连，请改用迁移包文件。")
+        WarnNote("两台手机需要连接同一个 Wi-Fi；路由器开启设备隔离时无法直连。")
         Spacer(Modifier.height(12.dp))
         MigrationButton("改用迁移包文件", primary = false, modifier = Modifier.fillMaxWidth(), onClick = onPickFile)
         Spacer(Modifier.height(30.dp))
@@ -811,13 +797,6 @@ private fun MigrationPreviewContent(
         }
         Spacer(Modifier.height(10.dp))
         Text("导入迁移包", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "确认要恢复到这台手机的内容。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
-        )
 
         Spacer(Modifier.height(14.dp))
         Card {
@@ -833,8 +812,6 @@ private fun MigrationPreviewContent(
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             Spacer(Modifier.height(12.dp))
             Text("${plan.totalDays} 天签到记录", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
-            Spacer(Modifier.height(2.dp))
-            Text("同一天以迁移包为准", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.sp)
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
             Spacer(Modifier.height(12.dp))
@@ -961,7 +938,6 @@ private fun MigrationResultContent(
                         fontSize = 11.sp,
                     )
                 }
-                Text("已恢复", style = MaterialTheme.typography.bodySmall, color = Ink.success, fontSize = 11.sp)
             }
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = Ink.line, thickness = 1.dp)
@@ -970,15 +946,6 @@ private fun MigrationResultContent(
             Spacer(Modifier.height(2.dp))
             Text(
                 settingsSummary(payload.settings),
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "同账号的登录态、选项与同一天记录已按迁移包更新；本机其它账号与记录保留。回到今天页就能看到这些账号。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
                 fontSize = 11.sp,

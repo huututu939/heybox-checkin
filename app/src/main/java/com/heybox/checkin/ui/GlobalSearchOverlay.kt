@@ -239,7 +239,6 @@ internal fun GlobalSearchOverlay(
                         accounts = accounts,
                         filter = filter,
                         onFilterChange = { filter = it },
-                        resultCount = filterSearchAccounts(accounts, states, query, filter, gainRefs).size,
                     )
                 }
 
@@ -412,9 +411,6 @@ private fun SearchHints(onHint: (String) -> Unit) {
         verticalArrangement = Arrangement.Center,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
-            Text("试试", color = Ink.muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        }
         listOf("B站", "备份", "成就", "待签到").forEach { hint ->
             Box(
                 modifier = Modifier
@@ -442,7 +438,6 @@ private fun SearchFilterPanel(
     accounts: List<AccountEntry>,
     filter: AccountSearchFilter,
     onFilterChange: (AccountSearchFilter) -> Unit,
-    resultCount: Int,
 ) {
     val counts = remember(accounts) { accounts.groupingBy { it.platform }.eachCount() }
     val platforms = remember(counts) { Platform.entries.filter { counts[it] != null } }
@@ -456,7 +451,7 @@ private fun SearchFilterPanel(
             .padding(14.dp),
     ) {
         if (platforms.isNotEmpty()) {
-            FilterLabel("平台", "可多选")
+            FilterLabel("平台", null)
             platforms.chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -509,42 +504,18 @@ private fun SearchFilterPanel(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("只看今天有收益", color = Ink.ink, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "按账号判断，今天真的有增量到账",
-                    color = Ink.muted,
-                    fontSize = 9.sp,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
+            Text(
+                "只看今天有收益",
+                color = Ink.ink,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            )
             Switch(
                 checked = filter.onlyGain,
                 onCheckedChange = { onFilterChange(filter.copy(onlyGain = it)) },
                 colors = switchColors(),
-                modifier = Modifier.semantics { contentDescription = "只看今天有收益" },
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        HorizontalDivider(color = Ink.line, thickness = 1.dp)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "重置筛选",
-                color = Ink.muted,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clickable { onFilterChange(AccountSearchFilter()) }
-                    .padding(vertical = 6.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                "找到 $resultCount 个账号",
-                color = Ink.muted,
-                fontSize = 9.5.sp,
+                modifier = Modifier.semantics { contentDescription = "只看今天有收益，按账号判断今天真的有增量到账" },
             )
         }
     }
@@ -660,7 +631,7 @@ private fun SearchResults(
             if (allPlatforms.isNotEmpty()) {
                 item(key = "platform_head") {
                     Spacer(Modifier.height(11.dp))
-                    ResultHead("平台", allPlatforms.size, "点平台直接筛选")
+                    ResultHead("平台", allPlatforms.size, "")
                 }
                 item(key = "platform_grid") {
                     SearchGroupCard {
@@ -705,7 +676,7 @@ private fun SearchResults(
             if (platformMatches.isNotEmpty()) {
                 item(key = "plat_head") {
                     Spacer(Modifier.height(11.dp))
-                    ResultHead("平台", platformMatches.size, "点平台直接筛选")
+                    ResultHead("平台", platformMatches.size, "")
                 }
                 item(key = "plat_body") {
                     SearchGroupCard {
@@ -936,12 +907,14 @@ private fun SearchActionRow(action: GlobalSearchAction, onClick: () -> Unit) {
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
             )
-            Text(
-                action.hint,
-                color = Ink.muted,
-                fontSize = 10.sp,
-                modifier = Modifier.padding(top = 3.dp),
-            )
+            if (action.hint.isNotBlank()) {
+                Text(
+                    action.hint,
+                    color = Ink.muted,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(top = 3.dp),
+                )
+            }
         }
         Text(
             "›",
@@ -1084,12 +1057,6 @@ private fun SearchEmptyState(query: String, hasFilter: Boolean, onClear: () -> U
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 14.dp),
-        )
-        Text(
-            "换个关键词，或清空筛选再试",
-            color = Ink.muted,
-            fontSize = 10.5.sp,
-            modifier = Modifier.padding(top = 5.dp),
         )
         if (hasFilter) {
             Box(

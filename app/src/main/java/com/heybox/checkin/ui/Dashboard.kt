@@ -410,7 +410,7 @@ internal enum class AccountState { DONE, RUNNING, PENDING, EXPIRED, PAUSED, FAIL
 internal fun AccountState.semanticsLabel(): String = when (this) {
     AccountState.DONE -> "已完成"
     AccountState.RUNNING -> "执行中"
-    AccountState.PENDING -> "待执行"
+    AccountState.PENDING -> "待签到"
     AccountState.EXPIRED -> "登录已过期"
     AccountState.PAUSED -> "已暂停"
     AccountState.FAILED -> "失败"

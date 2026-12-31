@@ -399,7 +399,7 @@ internal fun HomeScreen(
             val target = accounts.firstOrNull { it.hasCredentials && !it.paused }?.ref
             if (previewMotion && target != null) {
                 base + (target to when (motionPhase) {
-                    0 -> AccountCardState(AccountState.PENDING, "今天还没执行", "08:40")
+                    0 -> AccountCardState(AccountState.PENDING, "", "08:40")
                     1 -> AccountCardState(AccountState.RUNNING, "正在签到…")
                     else -> AccountCardState(AccountState.DONE, "经验 +90 · H币 +300", "09:12")
                 })
@@ -897,9 +897,10 @@ internal fun HomeScreen(
         }
     }
     val nextText = when {
+        // N 已经在「执行 N」按钮和分组标题里；这里只说最近一次什么时候跑
         pendingCount > 0 && soonestPending != null ->
-            "还有 $pendingCount 个待执行 · 最近 ${formatClock(soonestPending, System.currentTimeMillis())}"
-        pendingCount > 0 -> "还有 $pendingCount 个待执行"
+            "最近 ${formatClock(soonestPending, System.currentTimeMillis())}"
+        pendingCount > 0 -> ""
         accounts.isEmpty() -> "还没有账号"
         states.values.any { it.kind == AccountState.EXPIRED || it.kind == AccountState.NONE } ->
             "有账号需要重新登录"
@@ -1953,7 +1954,7 @@ private fun previewStates(
 ): Map<AccountRef, AccountCardState> =
     accounts.associate { entry ->
         entry.ref to when {
-            entry.expired -> AccountCardState(AccountState.EXPIRED, "登录已过期")
+            entry.expired -> AccountCardState(AccountState.EXPIRED, "")
             entry.ref == AccountRef(Platform.HEYBOX, 0) ->
                 AccountCardState(AccountState.DONE, "经验 +90 · H币 +300", "09:12")
             entry.ref == AccountRef(Platform.BILIBILI, 0) ->
@@ -1961,7 +1962,7 @@ private fun previewStates(
             entry.ref == AccountRef(Platform.HEYBOX, 1) ->
                 AccountCardState(
                     AccountState.PENDING,
-                    "今天还没执行",
+                    "",
                     formatClock(pendingAt, System.currentTimeMillis()),
                 )
             entry.ref == AccountRef(Platform.TIEBA, 0) ->
@@ -1986,7 +1987,7 @@ private fun previewStates(
                 AccountCardState(AccountState.DONE, "积分 +5 · 连签 3 天", "07:20")
             entry.ref == AccountRef(Platform.WORKBUDDY, 0) ->
                 AccountCardState(AccountState.DONE, "积分 +100 · 连签 3 天", "07:15")
-            else -> AccountCardState(AccountState.NONE, "还没有登录")
+            else -> AccountCardState(AccountState.NONE, "")
         }
     }
 
@@ -2016,9 +2017,9 @@ internal fun earliestNext(context: Context, accounts: List<AccountEntry>): Pair<
  * 「今天跑没跑」从历史里查，不另外存一份状态：导入备份后两处数据源会短暂不一致，
  * 从历史派生就永远一致。
  *
- * 待执行时右侧要给出**具体几点会跑**：只写「今天还没执行」用户心里没底。
- * 时刻来自 `nextTrigger`，就是闹钟实际排定的那一刻——所以和「设置 → 执行时段」
- * 的窗口对得上，每个账号也各是各的随机点。
+ * 待执行时右侧要给出**具体几点会跑**：时刻来自 `nextTrigger`，就是闹钟实际排定的那一刻，
+ * 所以和「设置 → 执行时段」的窗口对得上，每个账号也各是各的随机点。状态本身由分组标题和
+ * 时钟图标表达，卡片第二行不再写一句「今天还没执行」。
  *
  * 已知局限：`nextTrigger` 还在未来、但闹钟已经被 ROM 静默清掉时，这里仍会显示那个时刻。
  * App 侧查不到 AlarmManager 里还有没有闹钟，只能靠「每次进 App 的 resumeTick 会逐账号 rearm」
@@ -2043,18 +2044,18 @@ internal fun accountState(context: Context, entry: AccountEntry): AccountCardSta
 private fun baseAccountState(context: Context, entry: AccountEntry, now: Long): AccountCardState {
     val ref = entry.ref
     if (entry.paused) {
-        return AccountCardState(AccountState.PAUSED, "已暂停")
+        return AccountCardState(AccountState.PAUSED, "")
     }
     if (entry.expired) {
-        return AccountCardState(AccountState.EXPIRED, "登录已过期")
+        return AccountCardState(AccountState.EXPIRED, "")
     }
     if (!entry.hasCredentials) {
-        return AccountCardState(AccountState.NONE, "还没有登录")
+        return AccountCardState(AccountState.NONE, "")
     }
     val record = AccountRegistry.todayRecord(context, ref, now)
         ?: return AccountCardState(
             kind = AccountState.PENDING,
-            subtitle = "今天还没执行",
+            subtitle = "",
             time = pendingTimeText(AccountRegistry.nextTrigger(context, ref), now),
         )
     val summary = record.summary

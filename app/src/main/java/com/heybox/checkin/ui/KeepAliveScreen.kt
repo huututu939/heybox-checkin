@@ -23,7 +23,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,7 +58,6 @@ internal fun KeepAliveScreen(
 ) {
     val context = LocalContext.current
     val store = remember { SessionStore(context) }
-    var selfCheckOpen by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     val snapshot = remember(resumeTick, revision, preview, previewRom) {
         if (preview) previewKeepAliveSnapshot(previewRom) else keepAliveSnapshot(context, store)
@@ -79,19 +77,12 @@ internal fun KeepAliveScreen(
         }
         Spacer(Modifier.height(10.dp))
         Text("保活向导", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(3.dp))
-        Text(
-            "按当前机型把后台限制过一遍，设置一次即可。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
-        )
 
         GroupLabel("当前状态", first = true)
         Card {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    if (snapshot.pendingCount == 0) "已就绪" else "${snapshot.pendingCount}",
+                    if (snapshot.pendingCount == 0) "${snapshot.readyCount}/${snapshot.total}" else "${snapshot.pendingCount}",
                     style = NumberStyle,
                     color = if (snapshot.pendingCount == 0) Ink.success else Ink.ink,
                     fontSize = 30.sp,
@@ -103,7 +94,7 @@ internal fun KeepAliveScreen(
             }
             Spacer(Modifier.height(5.dp))
             Text(
-                "${snapshot.guide.label} · ${snapshot.readyCount}/${snapshot.total} 项已就绪",
+                snapshot.guide.label,
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
                 fontSize = 11.5.sp,
@@ -194,39 +185,7 @@ internal fun KeepAliveScreen(
             }
         }
 
-        GroupLabel("值守")
-        Card {
-            val watchdog = remember(resumeTick, revision) { com.heybox.checkin.data.watchdogRegistered(context) }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("值守看门狗", style = MaterialTheme.typography.bodyMedium, color = Ink.ink, modifier = Modifier.weight(1f))
-                Text(
-                    if (watchdog) "已注册" else "未注册",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (watchdog) Ink.success else Ink.error,
-                    fontSize = 12.sp,
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "打开 App 会自动重排；如果长期显示未注册，按上面机型设置检查自启动。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
-            )
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = { selfCheckOpen = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                Text("运行完整自检", style = MaterialTheme.typography.bodySmall, color = Ink.accent)
-            }
-        }
-
         Spacer(Modifier.height(30.dp))
-    }
-
-    if (selfCheckOpen) {
-        SelfCheckDialog(context = context, onClose = { selfCheckOpen = false })
     }
 }
 

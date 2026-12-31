@@ -302,15 +302,7 @@ private fun MihoyoLoginScreen(
         Box(modifier = Modifier.padding(horizontal = 20.dp)) {
             LoginHead(platform = Platform.MIHOYO, onBack = onBack)
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "米哈游通行证官方页面，登录后自动读取凭据",
-            style = NumberTiny,
-            color = Ink.muted,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         WebLoginPane(
             platform = Platform.MIHOYO,
             onLoggedIn = onLoggedIn,
@@ -597,12 +589,6 @@ private fun SklandWebLoginPane(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "会自动打开登录；登录后自动继续",
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 11.sp,
-            )
             Spacer(Modifier.weight(1f))
             val readSource = remember { MutableInteractionSource() }
             Text(
@@ -1041,15 +1027,14 @@ private fun QidianLoginScreen(
                 .padding(horizontal = 20.dp),
         ) {
             Text(
-                "起点读书的签到只在 App 福利中心里，盒签需要从起点 App 抓一次包。",
+                "在起点读书 App 的「福利中心」抓包一次。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Ink.ink,
                 fontSize = 13.sp,
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                "在起点读书 App 打开一次「福利中心」，用抓包工具抓 h5.if.qidian.com 的请求。\n" +
-                    "抓包工具里对那条请求选「复制为 cURL」，直接粘到下面即可；也可以手动填四项：\n" +
+                "用抓包工具抓 h5.if.qidian.com 的请求，选「复制为 cURL」直接粘到下面；也可以手动填四项：\n" +
                     "· QDInfo —— Cookie\n" +
                     "· SDKSign —— 请求头\n" +
                     "· ywkey —— Cookie（会过期，过期后要重新抓）\n" +
@@ -1184,14 +1169,16 @@ private fun WorkBuddyLoginScreen(
             LoginHead(platform = Platform.WORKBUDDY, onBack = onBack)
         }
         Spacer(Modifier.height(10.dp))
-        Text(
-            if (preparing) "正在申请登录授权…" else "在下方网页用手机号 / 微信 / QQ 登录，完成后自动保存",
-            style = NumberTiny,
-            color = Ink.muted,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        Spacer(Modifier.height(8.dp))
+        if (preparing) {
+            Text(
+                "正在申请登录授权…",
+                style = NumberTiny,
+                color = Ink.muted,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             if (currentStart != null) {
                 LoginWebView(
@@ -2092,12 +2079,6 @@ private fun KuroWebLoginPane(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "登录后自动继续",
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 11.sp,
-            )
             Spacer(Modifier.weight(1f))
             val readSource = remember { MutableInteractionSource() }
             Text(

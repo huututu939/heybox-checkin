@@ -129,20 +129,20 @@ internal enum class GlobalSearchAction(
 ) {
     RECORDS("记录", "签到月历与走势", "记录 历史 月历 打卡 日历", RowGlyph.Document),
     ACHIEVEMENTS("成就", "勋章收藏卡与年度报告", "成就 勋章 荣誉 奖章 收藏", RowGlyph.Award),
-    ANNUAL("年度报告", "这一年签到留下的痕迹", "年度 年报 一年 报告", RowGlyph.Award),
+    ANNUAL("年度报告", "", "年度 年报 一年 报告", RowGlyph.Award),
     MONTHLY("月度报告", "本月完成率与热力日历", "月报 月度 报告 本月", RowGlyph.Document),
     AUDIT("奖励对账", "核对各平台奖励到账", "对账 奖励 收益 核对", RowGlyph.Scale),
     GAINS("今日收益", "今天各平台领到了什么", "收益 今天 奖励 赚到", RowGlyph.Chart),
-    ACCOUNTS("账号与登录", "管理所有平台账号", "账号 登录 平台 管理 改备注 改名", RowGlyph.Account),
-    PICKER("添加平台", "登录一个新平台", "添加 新平台 登录 新账号", RowGlyph.Plus),
+    ACCOUNTS("账号与登录", "", "账号 登录 平台 管理 改备注 改名", RowGlyph.Account),
+    PICKER("添加平台", "", "添加 新平台 登录 新账号", RowGlyph.Plus),
     DATA("数据与备份", "导出、导入与自动备份", "数据 备份 导出 导入 恢复", RowGlyph.Box),
     TRANSFER("换机迁移", "旧机数据传到新机", "迁移 换机 传给 新手机", RowGlyph.Migration),
     KEEPALIVE("保活向导", "后台权限与省电设置", "保活 后台 权限 省电 电池", RowGlyph.Shield),
     STATUS("运行状态", "查看执行记录与失败原因", "运行 状态 执行 记录 失败", RowGlyph.Pulse),
-    FAQ("常见问题", "遇到问题先看这里", "常见问题 帮助 问题 faq", RowGlyph.Question),
-    ABOUT("关于盒签", "版本、开源与参考项目", "关于 版本 更新 开源", RowGlyph.Info),
-    INBOX("收件箱", "公告与版本消息", "收件箱 消息 公告 通知", RowGlyph.Inbox),
-    SETTINGS("设置", "自动、通知与显示", "设置 自动 通知 外观 开关", RowGlyph.Settings),
+    FAQ("常见问题", "", "常见问题 帮助 问题 faq", RowGlyph.Question),
+    ABOUT("关于盒签", "", "关于 版本 更新 开源", RowGlyph.Info),
+    INBOX("收件箱", "", "收件箱 消息 公告 通知", RowGlyph.Inbox),
+    SETTINGS("设置", "", "设置 自动 通知 外观 开关", RowGlyph.Settings),
     ;
 
     companion object {

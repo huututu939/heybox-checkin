@@ -96,8 +96,7 @@ fun WelcomeScreen(onAccept: () -> Unit) {
         NoticeBlock(
             index = "01",
             title = "它替你做什么",
-            body = "每天在设定的时段里挑一个随机时间，自动完成已添加平台的签到与日常任务。" +
-                "小黑盒的分享任务默认关闭，需要的话在账号详情里单独打开。",
+            body = "每天在设定的时段里挑一个随机时间，自动完成已添加平台的签到与日常任务。",
         )
         Spacer(Modifier.height(12.dp))
         NoticeBlock(

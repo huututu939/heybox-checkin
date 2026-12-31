@@ -93,7 +93,6 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
     var showLicenses by remember { mutableStateOf(false) }
     var showReferences by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
-    var showFaq by remember { mutableStateOf(false) }
     if (showLicenses) {
         LicensesScreen(onBack = { showLicenses = false })
         return
@@ -107,10 +106,6 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
     }
     if (showLog) {
         LogScreen(onBack = { showLog = false })
-        return
-    }
-    if (showFaq) {
-        FaqScreen(onBack = { showFaq = false })
         return
     }
     // 关于页是首页里的条件分支，不注册返回回调的话系统返回会直接 finish Activity。
@@ -169,7 +164,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
         Card {
             ChevronRow(
                 text = "参考项目",
-                note = "14 个开源项目 · 均以 MIT License 授权",
+                note = "14 个开源项目",
                 onClick = { showReferences = true },
             )
         }
@@ -184,28 +179,7 @@ fun AboutScreen(onBack: () -> Unit, resumeTick: Int = 0) {
 
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "遇到问题") {
-            // 全部入口压成「一行 + 一排按钮 + 一行邮箱」：
-            // 以前每个入口各占一行、中间还夹三句说明，整张卡占了半屏。
-            val faqSource = remember { MutableInteractionSource() }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pressScale(faqSource, pressedScale = 0.975f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(interactionSource = faqSource) { showFaq = true }
-                    .padding(vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "常见问题",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                    fontSize = 12.5.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("›", color = Ink.muted, fontSize = 14.sp)
-            }
-            Spacer(Modifier.height(7.dp))
+            // 常见问题入口只在「设置 → 更多」保留一处，这里只做诊断与反馈
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ToolButton(
                     text = if (bundling) "正在生成…" else "生成诊断包",
@@ -595,7 +569,7 @@ private fun UpdateRow(resumeTick: Int) {
                     when {
                         checkedAt <= 0L -> "还没有自动检查过"
                         store.updateCheckOk() ->
-                            "上次自动检查：${formatTime(checkedAt)} · 每 ${UpdateCheck.AUTO_INTERVAL_MS / 3_600_000L} 小时查一次"
+                            "上次自动检查：${formatTime(checkedAt)}"
                         else ->
                             "上次自动检查失败：${formatTime(checkedAt)} · ${UpdateCheck.AUTO_RETRY_MS / 3_600_000L} 小时后重试"
                     },

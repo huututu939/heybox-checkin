@@ -254,10 +254,6 @@ private fun AccountRow(
                     // 改名：铅笔是说动作的图形，和状态标签（对勾、圆点）不是一回事
                     Spacer(Modifier.width(6.dp))
                     RenameButton(onClick = onRename)
-                    if (account.paused) {
-                        Spacer(Modifier.width(6.dp))
-                        AccountTag("已暂停", Ink.muted)
-                    }
                     if (account.expired) {
                         Spacer(Modifier.width(6.dp))
                         AccountTag("已过期", Ink.error)

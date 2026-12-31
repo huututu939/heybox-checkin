@@ -174,7 +174,7 @@ internal fun LogScreen(onBack: () -> Unit) {
 
             Spacer(Modifier.height(6.dp))
             Text(
-                "把这份日志发给我就能定位问题。它包含请求路径、返回内容和错误堆栈，不含账号密码。",
+                "发给维护者定位问题。",
                 style = MaterialTheme.typography.bodySmall,
                 color = Ink.muted,
                 fontSize = 11.sp,

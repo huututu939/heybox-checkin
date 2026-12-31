@@ -112,12 +112,6 @@ internal fun TodayGainCard(
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    "还有 $restCount 个平台有收益",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 12.sp,
-                )
                 Spacer(Modifier.weight(1f))
                 Text(
                     "查看全部",

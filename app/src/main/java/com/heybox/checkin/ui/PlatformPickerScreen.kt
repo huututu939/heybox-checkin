@@ -110,14 +110,14 @@ internal fun PlatformPickerScreen(
                             Platform.SONKWO -> "网页登录"
                             Platform.WEIBO -> "网页登录 · 超话签到"
                             Platform.CLOUD189 -> "扫码登录"
-                            Platform.SMZDM -> "网页登录 · 每日签到"
-                            Platform.QUARK -> "扫码登录 · 每日签到领空间"
-                            Platform.VIVO -> "网页登录 · 每日签到"
-                            Platform.ZAIMANHUA -> "网页登录 · 每日签到"
-                            Platform.QIDIAN -> "抓包凭据 · 每日签到"
+                            Platform.SMZDM -> "网页登录"
+                            Platform.QUARK -> "扫码登录 · 领空间"
+                            Platform.VIVO -> "网页登录"
+                            Platform.ZAIMANHUA -> "网页登录"
+                            Platform.QIDIAN -> "抓包凭据"
                             Platform.BAIDUPAN -> "网页登录 · 签到答题"
                             Platform.WORKBUDDY -> "网页登录 · 签到领积分"
-                            Platform.OPPO -> "网页登录 · 每日签到"
+                            Platform.OPPO -> "网页登录"
                         },
                         style = NumberTiny,
                         color = Ink.muted,

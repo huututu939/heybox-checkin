@@ -67,15 +67,15 @@ internal fun todayGainRefs(records: Map<AccountRef, RunRecord>): Set<AccountRef>
 /**
  * 今天页的收益卡上放几个平台。
  *
- * 卡片要留得住位置：放满了就把账号卡挤到屏外去。剩下的收在「还有 N 个」里，
- * 点进去看全屏页。
+ * 方案 A：只列前 2 个，把首屏位置留给待签到账号；剩下的收进全屏页，
+ * 页脚只留「查看全部 ›」，不再重复平台数。
  */
-internal const val GainsVisiblePlatforms = 5
+internal const val GainsVisiblePlatforms = 2
 
 /**
- * 收益卡上显示的平台数与「还有几个」。
+ * 收益卡上显示的平台数与剩余个数。
  *
- * 卡上只放前 [visible] 个平台，剩下的用「还有 N 个」收着，点进去看全屏页。
+ * 卡上只放前 [visible] 个平台，剩下的收进全屏页；[Pair.second] 大于 0 时才出现「查看全部」。
  */
 internal fun splitGains(gains: List<TodayGain>, visible: Int): Pair<List<TodayGain>, Int> =
     if (gains.size <= visible) gains to 0 else gains.take(visible) to gains.size - visible

@@ -3,6 +3,7 @@ package com.heybox.checkin.ui
 import androidx.compose.foundation.interaction.MutableInteractionSource
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -435,7 +439,6 @@ internal fun AccountDetailScreen(
             DetailTaskRow(
                 label = "暂停此账号",
                 state = null,
-                note = if (entry.paused) "当前已暂停，不会自动执行" else null,
                 trailing = {
                     Switch(
                         checked = entry.paused,
@@ -588,7 +591,8 @@ private fun SummaryCard(
         val daysLeft = entry.expiresAt?.let {
             daysUntilExpiry(it, System.currentTimeMillis())
         }
-        if (daysLeft != null && daysLeft <= 3) {
+        // 只提醒即将到期；已经过期的由页头按钮与 FailureCard 表达，不再重复挂一条横幅
+        if (daysLeft != null && daysLeft in 1..3) {
             val reloginSource = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
@@ -608,7 +612,7 @@ private fun SummaryCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (daysLeft > 0) "登录态 $daysLeft 天后到期" else "登录态已过期",
+                    "登录态 $daysLeft 天后到期",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.ink,
                     fontSize = 12.sp,
@@ -1774,7 +1778,7 @@ private fun SmzdmTaskRows(record: RunRecord?) {
                 !record.error.isNullOrBlank() -> "失败"
                 else -> "待执行"
             },
-            note = record?.error?.takeIf { !record.signed && it.isNotBlank() },
+            note = null,
             trailing = null,
         )
     }
@@ -1797,7 +1801,7 @@ private fun QuarkTaskRows(record: RunRecord?) {
                 !record.error.isNullOrBlank() -> "失败"
                 else -> "待执行"
             },
-            note = record?.error?.takeIf { !record.signed && it.isNotBlank() },
+            note = null,
             trailing = null,
         )
     }
@@ -1820,7 +1824,7 @@ private fun VivoTaskRows(record: RunRecord?) {
                 !record.error.isNullOrBlank() -> "失败"
                 else -> "待执行"
             },
-            note = record?.error?.takeIf { !record.signed && it.isNotBlank() },
+            note = null,
             trailing = null,
         )
     }
@@ -1843,7 +1847,7 @@ private fun ZaimanhuaTaskRows(record: RunRecord?) {
                 !record.error.isNullOrBlank() -> "失败"
                 else -> "待执行"
             },
-            note = record?.error?.takeIf { !record.signed && it.isNotBlank() },
+            note = null,
             trailing = null,
         )
     }
@@ -1866,7 +1870,7 @@ private fun OppoTaskRows(record: RunRecord?) {
                 !record.error.isNullOrBlank() -> "失败"
                 else -> "待执行"
             },
-            note = record?.error?.takeIf { !record.signed && it.isNotBlank() },
+            note = null,
             trailing = null,
         )
     }
@@ -1881,7 +1885,7 @@ private fun QidianTaskRows(record: RunRecord?) {
             record.rewards["days"]?.let { "连签 $it 天" },
         ).joinToString(" · ").takeIf { it.isNotBlank() }
     } else {
-        record?.error?.takeIf { it.isNotBlank() }
+        null
     }
     Column(
         modifier = Modifier
@@ -1919,7 +1923,6 @@ private fun BaiduPanTaskRows(record: RunRecord?) {
     }
     fun note(key: String): String? = when {
         record?.taskStates?.get(key) == "skipped" -> "需要超级会员"
-        record?.taskStates?.get(key) == "failed" -> record.error?.takeIf { it.isNotBlank() }
         else -> null
     }
     Column(
@@ -1955,7 +1958,6 @@ private fun WorkBuddyTaskRows(
     val note = when {
         taskState == "skipped" && record.summary.orEmpty().contains("企业") -> "企业账号不支持个人签到"
         taskState == "skipped" -> "当前没有签到活动"
-        taskState == "failed" -> record?.error?.takeIf { it.isNotBlank() }?.take(40)
         else -> null
     }
     Column(
@@ -2035,16 +2037,68 @@ private fun DetailTaskRow(
             }
         }
         if (state != null) {
-            Text(
-                state,
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-            )
+            DetailTaskStatus(state)
             if (trailing != null) Spacer(Modifier.width(10.dp))
         }
         trailing?.invoke()
+    }
+}
+
+private enum class TaskMark { DONE, TODO, FAIL, SKIP }
+
+/** 任务行右侧的状态：常见状态用图标 + 颜色表达，读屏仍能听到中文状态。 */
+@Composable
+private fun DetailTaskStatus(state: String) {
+    when (state) {
+        "已完成", "今日已签" -> TaskStatusMark(TaskMark.DONE, state)
+        "待执行" -> TaskStatusMark(TaskMark.TODO, state)
+        "失败" -> TaskStatusMark(TaskMark.FAIL, state)
+        "未开放", "无角色" -> Row(verticalAlignment = Alignment.CenterVertically) {
+            TaskStatusMark(TaskMark.SKIP, state)
+            Spacer(Modifier.width(5.dp))
+            Text(state, style = NumberTiny, color = Ink.muted, fontSize = 11.sp, maxLines = 1)
+        }
+        else -> Text(state, style = NumberTiny, color = Ink.muted, fontSize = 12.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TaskStatusMark(kind: TaskMark, state: String) {
+    val color = when (kind) {
+        TaskMark.DONE -> Ink.success
+        TaskMark.FAIL -> Ink.error
+        else -> Ink.muted
+    }
+    val bg = when (kind) {
+        TaskMark.DONE -> Ink.success.copy(alpha = 0.14f)
+        TaskMark.FAIL -> Ink.error.copy(alpha = 0.14f)
+        else -> Ink.raised
+    }
+    Box(
+        modifier = Modifier
+            .size(20.dp)
+            .clip(CircleShape)
+            .background(bg)
+            .semantics { contentDescription = state },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(12.dp)) {
+            val w = size.width
+            val h = size.height
+            val stroke = 1.6.dp.toPx()
+            when (kind) {
+                TaskMark.DONE -> {
+                    drawLine(color, Offset(w * 0.18f, h * 0.53f), Offset(w * 0.42f, h * 0.77f), strokeWidth = stroke, cap = StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.42f, h * 0.77f), Offset(w * 0.84f, h * 0.25f), strokeWidth = stroke, cap = StrokeCap.Round)
+                }
+                TaskMark.FAIL -> {
+                    drawLine(color, Offset(w * 0.22f, h * 0.22f), Offset(w * 0.78f, h * 0.78f), strokeWidth = stroke, cap = StrokeCap.Round)
+                    drawLine(color, Offset(w * 0.78f, h * 0.22f), Offset(w * 0.22f, h * 0.78f), strokeWidth = stroke, cap = StrokeCap.Round)
+                }
+                TaskMark.TODO -> drawCircle(color = color, radius = w * 0.32f, style = Stroke(width = 1.5.dp.toPx()))
+                TaskMark.SKIP -> drawLine(color, Offset(w * 0.18f, h * 0.5f), Offset(w * 0.82f, h * 0.5f), strokeWidth = stroke, cap = StrokeCap.Round)
+            }
+        }
     }
 }
 

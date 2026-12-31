@@ -165,13 +165,6 @@ internal fun QrScannerScreen(
                 color = Color(0xFFF2F4F5),
                 fontSize = 32.sp,
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "对准旧手机屏幕上的二维码",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF9AA1A7),
-                fontSize = 11.5.sp,
-            )
         }
 
         Viewfinder(
@@ -179,16 +172,19 @@ internal fun QrScannerScreen(
                 .align(Alignment.Center)
                 .offset(y = (-40).dp),
         )
-        Text(
-            cameraError ?: if (!granted && asked) "需要相机权限才能扫码" else "将二维码放入框内，自动识别",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (cameraError != null) Color(0xFFE08D6C) else Color(0xFFD6DBDF),
-            fontSize = 12.sp,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .offset(y = 170.dp)
-                .padding(horizontal = 30.dp),
-        )
+        val scanHint = cameraError ?: if (granted) "将二维码放入框内，自动识别" else ""
+        if (scanHint.isNotEmpty()) {
+            Text(
+                scanHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (cameraError != null) Color(0xFFE08D6C) else Color(0xFFD6DBDF),
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .offset(y = 170.dp)
+                    .padding(horizontal = 30.dp),
+            )
+        }
 
         if (!granted && !preview) {
             Column(

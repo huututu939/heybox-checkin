@@ -106,13 +106,6 @@ internal fun MonthlyReportScreen(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("月报", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    "这个月的签到与收益。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
-                )
             }
         }
 
@@ -132,7 +125,7 @@ internal fun MonthlyReportScreen(
             }
         }
 
-        GroupLabel("本月概况", first = true)
+        GroupLabel("该月概况", first = true)
         Card {
             Row(verticalAlignment = Alignment.Bottom) {
                 if (report.isEmpty) {
@@ -153,7 +146,7 @@ internal fun MonthlyReportScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "本月完成率",
+                    "完成率",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.muted,
                     fontSize = 11.5.sp,
@@ -163,7 +156,7 @@ internal fun MonthlyReportScreen(
             Spacer(Modifier.height(6.dp))
             if (report.isEmpty) {
                 Text(
-                    "这个月还没有记录",
+                    "该月还没有记录",
                     style = MaterialTheme.typography.bodySmall,
                     color = Ink.muted,
                     fontSize = 11.5.sp,
@@ -227,16 +220,14 @@ internal fun MonthlyReportScreen(
             }
         }
 
-        GroupLabel("本月日历")
-        Card {
-            MonthHeat(report)
-        }
+        if (!report.isEmpty) {
+            GroupLabel("该月日历")
+            Card {
+                MonthHeat(report)
+            }
 
-        GroupLabel("平台")
-        Card {
-            if (report.platforms.isEmpty()) {
-                Text("这个月还没有记录", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
-            } else {
+            GroupLabel("平台")
+            Card {
                 report.platforms.forEachIndexed { index, platform ->
                     if (index > 0) Spacer(Modifier.height(5.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -257,17 +248,23 @@ internal fun MonthlyReportScreen(
                                 if (platform.expected == 0) 0f
                                 else (platform.done + platform.skipped).toFloat() / platform.expected,
                             )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                buildString {
-                                    append("完成 ${platform.done + platform.skipped} 天")
-                                    append(" · 失败 ${platform.failed} 次")
-                                    if (platform.unpaid > 0) append(" · 未到账 ${platform.unpaid} 天")
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Ink.muted,
-                                fontSize = 10.5.sp,
-                            )
+                            // 完成天数已经由右上 N/M 和进度条表达，这里只留异常（失败 / 未到账）
+                            val detail = buildString {
+                                if (platform.failed > 0) append("失败 ${platform.failed} 次")
+                                if (platform.unpaid > 0) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("未到账 ${platform.unpaid} 天")
+                                }
+                            }
+                            if (detail.isNotEmpty()) {
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    detail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Ink.muted,
+                                    fontSize = 10.5.sp,
+                                )
+                            }
                         }
                     }
                 }
@@ -319,7 +316,7 @@ internal fun MonthlyReportScreen(
 @Composable
 private fun MonthHeat(report: MonthlyReport) {
     if (report.days.isEmpty()) {
-        Text("这个月还没有记录", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
+        Text("该月还没有记录", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
         return
     }
     val offset = mondayIndex(report.year, report.month, 1)

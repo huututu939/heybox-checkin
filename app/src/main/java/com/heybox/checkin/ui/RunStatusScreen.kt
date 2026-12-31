@@ -125,8 +125,6 @@ internal fun RunStatusScreen(
                 }
                 !plan.scheduled -> {
                     Text("自动签到已关闭", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
-                    Spacer(Modifier.height(4.dp))
-                    Text("打开自动签到后才会排定时。", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp)
                 }
                 plan.nextAt <= 0L -> {
                     Text("尚未排定", style = MaterialTheme.typography.titleMedium, color = Ink.error)

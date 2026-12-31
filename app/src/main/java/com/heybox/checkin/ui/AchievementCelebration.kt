@@ -269,7 +269,7 @@ internal fun AchievementCelebrationDialog(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        if (sorted.size > 1) "同一批解锁 ${sorted.size} 枚勋章 · 按最高稀有度演出"
+                        if (sorted.size > 1) "同一批解锁 ${sorted.size} 枚勋章"
                         else "新勋章已收入你的成就墙",
                         color = Color(0xFFF8F1E4).copy(alpha = 0.66f),
                         fontSize = 10.5.sp,
