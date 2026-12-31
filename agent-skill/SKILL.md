@@ -12,7 +12,7 @@ description: 通过盒签 App 的 Agent 模式（局域网 TCP）为盒签「自
 本 Skill 随盒签仓库发布：`agent-skill/`（本 `SKILL.md`、`schema/recipe-1.schema.json`、`client/heybox_agent.py`、`examples/`）。
 
 - GitHub：<https://github.com/huututu939/heybox-checkin/tree/main/agent-skill>
-- Gitee 镜像：<https://gitee.com/hututu00/heybox-checkin/tree/main/agent-skill>
+- Gitee 镜像：<https://gitee.com/hututu00/heybox-checkin/tree/master/agent-skill>
 
 用户首次使用时，盒签 App 的「添加平台 → 自定义配方 → Agent 模式 → 电脑怎么连」里有「复制安装提示」，会把安装说明与仓库地址发给电脑 Agent；也可以手动把 `agent-skill/` 放进电脑 Agent 的 skills 目录。装一次即可，之后每次只需把 App 里的配对串粘给你。
 

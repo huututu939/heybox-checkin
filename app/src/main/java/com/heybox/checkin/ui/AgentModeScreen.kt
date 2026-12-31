@@ -52,7 +52,7 @@ import java.util.Locale
 
 private const val INSTALL_PROMPT =
     "请安装并阅读盒签自定义配方 Skill：https://github.com/huututu939/heybox-checkin/tree/main/agent-skill" +
-        "（Gitee 镜像：https://gitee.com/hututu00/heybox-checkin/tree/main/agent-skill）。" +
+        "（Gitee 镜像：https://gitee.com/hututu00/heybox-checkin/tree/master/agent-skill）。" +
         "装好后按 SKILL.md 的说明操作，并用配对串连接盒签。"
 
 /**
