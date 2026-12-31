@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -58,8 +59,8 @@ import kotlin.math.sin
 /** 长按蓄力的总时长（秒）。 */
 internal const val HoldConfirmSeconds = 1.35f
 
-/** 按住到这一刻之后的提前松手才给「按住不放」的提示和晃动。 */
-private const val NudgeThreshold = 0.06f
+/** 松手时进度还不到这一刻的算「点一下」：弹顶部胶囊提示要按住不放。 */
+private const val TapHintSeconds = 0.35f
 
 /** 蓄力进度 → 视觉填充：前段稍慢、后段追上来（和参考一致）。 */
 internal fun holdFill(progress: Float): Float {
@@ -71,7 +72,8 @@ internal fun holdFill(progress: Float): Float {
  * 长按确认按钮：按住 1.35 秒才触发，防止手滑误触一键执行。
  *
  * 填充是一道从左往右推的波浪前沿，标签按填充线反色；提前松手弹簧回退，
- * 超过 120ms 的还会晃一下并短暂提示「按住不放」。屏幕阅读器双击直接触发。
+ * 并晃一下、短暂提示「按住不放」；点一下（不到约 0.35 秒）还会发一条顶部胶囊提示，
+ * 免得用户以为按钮坏了。屏幕阅读器双击直接触发。
  */
 @Composable
 internal fun HoldToConfirmButton(
@@ -80,6 +82,7 @@ internal fun HoldToConfirmButton(
     modifier: Modifier = Modifier,
 ) {
     val scale = rememberMotionScale()
+    val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val measurer = rememberTextMeasurer()
@@ -175,23 +178,25 @@ internal fun HoldToConfirmButton(
     }
 
     fun earlyRelease() {
-        val wasLong = fill.value > NudgeThreshold
+        val wasTap = fill.value < holdFill(TapHintSeconds / HoldConfirmSeconds)
         holdingActive = false
         holdJob?.cancel()
         holdJob = null
         releaseJob?.cancel()
+        if (wasTap) {
+            // 点一下没反应会被当成按钮坏了：用顶部胶囊明确说明要按住
+            ToastCenter.show(context, "按住不放才能执行", ToastKind.Info)
+        }
         releaseJob = scope.launch {
             fill.animateTo(0f, MotionToken.Control.spec(scale))
             squeeze.animateTo(0f, MotionToken.Control.spec(scale))
-            if (wasLong) {
-                hint = true
-                if (scale > 0f) {
-                    shake.snapTo(1f)
-                    shake.animateTo(0f, Motion.springSpec(0.36f, 0.42f, scale))
-                    delay(Motion.scaledMs(780, scale).toLong().coerceAtLeast(1))
-                }
-                hint = false
+            hint = true
+            if (scale > 0f) {
+                shake.snapTo(1f)
+                shake.animateTo(0f, Motion.springSpec(0.36f, 0.42f, scale))
+                delay(Motion.scaledMs(780, scale).toLong().coerceAtLeast(1))
             }
+            hint = false
         }
     }
 

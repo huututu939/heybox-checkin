@@ -1,11 +1,13 @@
 package com.heybox.checkin
 
 import android.content.Intent
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -249,6 +251,26 @@ class MainActivitySmokeTest {
         // 记录页的标题是「记录」，说明确实切过去了
         // （底栏那个「记录」标签也算，所以不能断言「只有一个」）
         assertTrue(compose.onAllNodesWithText("记录").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun 点一下执行按钮会用顶部胶囊提示要按住() {
+        launch("preview_home" to true, "preview_accounts" to true)
+
+        // 注意不能 performClick：那个走语义 onClick，等于屏幕阅读器双击，会直接执行。
+        // 这里要的是真实手指点一下（按下立刻抬起），只能注入触摸。
+        compose.onNodeWithTag("hold_confirm_button").performTouchInput { click() }
+
+        var seen = false
+        var round = 0
+        while (round < 12 && !seen) {
+            compose.mainClock.advanceTimeBy(300L)
+            compose.waitForIdle()
+            Thread.sleep(120)
+            seen = compose.onAllNodesWithText("按住不放才能执行").fetchSemanticsNodes().isNotEmpty()
+            round++
+        }
+        assertTrue("点一下执行按钮后没有出现按住提示", seen)
     }
 
     @Test
