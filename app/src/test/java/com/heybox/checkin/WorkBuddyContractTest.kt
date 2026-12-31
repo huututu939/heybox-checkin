@@ -488,4 +488,231 @@ class WorkBuddyContractTest {
         assertEquals("workbuddy", restored?.platform)
         assertEquals(531L, restored?.balance)
     }
+
+    private fun intlCookies(): Map<String, String> = mapOf(
+        "accessToken" to "test-intl-access-token",
+        "refreshToken" to "test-intl-refresh-token",
+        "uid" to "test-intl-uid-001",
+        "domain" to "www.workbuddy.ai",
+        "nickname" to "Intl User",
+        "region" to "intl",
+    )
+
+    @Test
+    fun `区域可从旧凭据域名推断`() {
+        assertEquals(WorkBuddyClient.Region.CN, WorkBuddyClient.regionOf(cookies()))
+        assertEquals(WorkBuddyClient.Region.INTL, WorkBuddyClient.regionOf(mapOf("domain" to "workbuddy.ai")))
+        assertEquals(WorkBuddyClient.Region.INTL, WorkBuddyClient.regionOf(intlCookies()))
+        assertEquals("test-uid-001", WorkBuddyClient.accountIdOf(cookies()))
+        assertEquals("intl:test-intl-uid-001", WorkBuddyClient.accountIdOf(intlCookies().minus("region")))
+    }
+
+    @Test
+    fun `国际版登录走 workbuddy-ai 并写入 region 与账号前缀`() {
+        val fake = FakeTransport().apply {
+            on("plugin/auth/state", Fixtures.load("workbuddy/intl_login_state_ok.json"))
+            on("plugin/auth/token", Fixtures.load("workbuddy/intl_login_token_ok.json"))
+            on("plugin/login/account", Fixtures.load("workbuddy/intl_login_account_ok.json"))
+        }
+        val c = client(fake)
+        val start = c.startLogin(WorkBuddyClient.Region.INTL)
+        assertEquals("intl-state-001", start?.state)
+        assertEquals(
+            "https://www.workbuddy.ai/login?platform=workbuddy-ai&state=intl-state-001",
+            start?.authUrl,
+        )
+        val stateReq = fake.requests.first()
+        assertTrue(stateReq.url, stateReq.url.startsWith("https://www.workbuddy.ai/"))
+        assertTrue(stateReq.url, stateReq.url.contains("platform=workbuddy-ai"))
+        assertEquals("www.workbuddy.ai", stateReq.headers["X-Domain"])
+        assertEquals("true", stateReq.headers["X-No-Authorization"])
+
+        val token = c.pollLogin("intl-state-001", WorkBuddyClient.Region.INTL)
+        val auth = c.finishLogin("intl-state-001", token!!, WorkBuddyClient.Region.INTL)
+        assertEquals("intl:intl-uid-001", auth?.accountId)
+        assertEquals("intl", auth?.cookies?.get("region"))
+        assertEquals("www.workbuddy.ai", auth?.cookies?.get("domain"))
+        assertEquals("Intl User", auth?.displayName)
+        assertTrue(fake.requests.none { it.url.contains("codebuddy.cn") || it.url.contains("workbuddy.cn") })
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
+    fun `国际版账号信息接口失败回退 plugin account`() {
+        val fake = FakeTransport().apply {
+            on("/v2/plugin/login/account") { TransportResponse("{\"code\":500,\"msg\":\"err\"}", status = 500) }
+            on("/v2/plugin/account", Fixtures.load("workbuddy/intl_login_account_ok.json"))
+        }
+        val auth = client(fake).finishLogin(
+            "intl-state-001",
+            WorkBuddyClient.LoginToken(
+                "test-intl-access-token",
+                "test-intl-refresh-token",
+                "www.workbuddy.ai",
+                3600,
+            ),
+            WorkBuddyClient.Region.INTL,
+        )
+        assertEquals("intl:intl-uid-001", auth?.accountId)
+        assertEquals("Intl User", auth?.displayName)
+        assertEquals("intl", auth?.cookies?.get("region"))
+        assertTrue(fake.requests.any { it.url.endsWith("/v2/plugin/account?state=intl-state-001") })
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
+    fun `国际版签到成功并解析月度累计与奖励`() {
+        val fake = FakeTransport().apply {
+            on("/v2/billing/meter/checkin-activity-status", Fixtures.load("workbuddy/intl_status_unsigned.json"))
+            on("/v2/billing/meter/daily-checkin", Fixtures.load("workbuddy/intl_claim_bonus.json"))
+            on("get-user-resource-summary", Fixtures.load("workbuddy/intl_balance_summary.json"))
+        }
+        val result = client(fake).runDaily(intlCookies(), PlatformOptions(growth = true)) {}
+
+        assertTrue(result.error ?: "", result.success)
+        assertEquals(
+            "WorkBuddy 签到成功 · +75 积分（含月度奖励 +50） · 本月累计 3 天 · 积分余额 19",
+            result.summary,
+        )
+        assertEquals(mapOf("checkin" to "finish"), result.tasks)
+        assertEquals(75L, result.rewards["credit"])
+        assertEquals(3L, result.rewards["month_days"])
+        assertEquals(50L, result.rewards["bonus"])
+        assertNull(result.rewards["growth"])
+        assertNull(result.rewards["days"])
+        assertEquals(19L, result.balance)
+        assertTrue(
+            fake.requests.none {
+                it.url.contains("growth") || it.url.contains("workbuddy.cn") || it.url.contains("codebuddy.cn")
+            },
+        )
+        val statusReq = fake.requests.first()
+        assertTrue(statusReq.url, statusReq.url.startsWith("https://www.workbuddy.ai/"))
+        assertEquals("Bearer test-intl-access-token", statusReq.headers["Authorization"])
+        assertEquals("test-intl-uid-001", statusReq.headers["X-User-Id"])
+        assertEquals("www.workbuddy.ai", statusReq.headers["X-Domain"])
+        assertEquals(
+            "WorkBuddyAI/5.12.5 workbuddy-ai/5.12.5 Chrome/138.0.7204.251 Electron/37.10.3",
+            statusReq.headers["User-Agent"],
+        )
+        assertEquals("5.12.5", statusReq.headers["X-Client-Version"])
+        assertEquals("windows", statusReq.headers["X-Client-Platform"])
+        assertEquals("workbuddy-ai", statusReq.headers["X-Client-Product"])
+        assertEquals(32, statusReq.headers["X-Request-ID"]?.length)
+        assertNull(statusReq.headers["Cookie"])
+        assertNull(statusReq.headers["X-Device-Token"])
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
+    fun `国际版状态和领取在 v2 404 时回退无 v2 路径`() {
+        val fake = FakeTransport().apply {
+            on("/v2/billing/meter/checkin-activity-status") { throw HeyboxHttpException(404, "{}") }
+            on("/billing/meter/checkin-activity-status", Fixtures.load("workbuddy/intl_status_unsigned.json"))
+            on("/v2/billing/meter/daily-checkin") { throw HeyboxHttpException(404, "{}") }
+            on("/billing/meter/daily-checkin", Fixtures.load("workbuddy/intl_claim_ok.json"))
+            on("get-user-resource-summary", Fixtures.load("workbuddy/intl_balance_summary.json"))
+        }
+        val result = client(fake).runDaily(intlCookies(), PlatformOptions(growth = false)) {}
+
+        assertTrue(result.error ?: "", result.success)
+        assertEquals("WorkBuddy 签到成功 · +25 积分 · 本月累计 1 天 · 积分余额 19", result.summary)
+        assertTrue(fake.requests.any { it.url.endsWith("/v2/billing/meter/checkin-activity-status") })
+        assertTrue(fake.requests.any { it.url.endsWith("/billing/meter/checkin-activity-status") })
+        assertTrue(fake.requests.any { it.url.endsWith("/billing/meter/daily-checkin") })
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
+    fun `国际版今日已签不重复领取`() {
+        val fake = FakeTransport().apply {
+            on("checkin-activity-status", Fixtures.load("workbuddy/intl_status_signed.json"))
+            on("get-user-resource-summary", Fixtures.load("workbuddy/intl_balance_summary.json"))
+        }
+        val result = client(fake).runDaily(intlCookies(), PlatformOptions(growth = true)) {}
+
+        assertTrue(result.error ?: "", result.success)
+        assertEquals("WorkBuddy 今日已签到 · 本月累计 3 天 · 积分余额 19", result.summary)
+        assertEquals("finish", result.tasks["checkin"])
+        assertEquals(75L, result.rewards["credit"])
+        assertEquals(3L, result.rewards["month_days"])
+        assertEquals(50L, result.rewards["bonus"])
+        assertTrue(fake.requests.none { it.url.contains("daily-checkin") || it.url.contains("growth") })
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
+    fun `国际版领取返回 1001 按已签处理`() {
+        val fake = FakeTransport().apply {
+            on("checkin-activity-status", Fixtures.load("workbuddy/intl_status_unsigned.json"))
+            on("daily-checkin") {
+                TransportResponse(Fixtures.load("workbuddy/intl_claim_already.json"), status = 400)
+            }
+            on("get-user-resource-summary", Fixtures.load("workbuddy/intl_balance_summary.json"))
+        }
+        val result = client(fake).runDaily(intlCookies(), PlatformOptions(growth = false)) {}
+
+        assertTrue(result.error ?: "", result.success)
+        assertEquals("finish", result.tasks["checkin"])
+        assertTrue(result.summary, result.summary.contains("今日已签到"))
+        assertEquals(1, fake.requests.count { it.url.contains("daily-checkin") })
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
+    fun `国际版活动未开按跳过处理`() {
+        val fake = FakeTransport().apply {
+            on("checkin-activity-status", Fixtures.load("workbuddy/intl_status_no_activity.json"))
+            on("get-user-resource-summary", Fixtures.load("workbuddy/intl_balance_summary.json"))
+        }
+        val result = client(fake).runDaily(intlCookies(), PlatformOptions(growth = false)) {}
+
+        assertTrue(result.error ?: "", result.success)
+        assertEquals("skipped", result.tasks["checkin"])
+        assertTrue(result.summary.contains("当前没有签到活动"))
+        assertTrue(fake.requests.none { it.url.contains("daily-checkin") })
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
+    fun `国际版风控码 11140 判失败`() {
+        val fake = FakeTransport().apply {
+            on("checkin-activity-status") {
+                TransportResponse("{\"code\":11140,\"msg\":\"risk\"}", status = 200)
+            }
+        }
+        val result = client(fake).runDaily(intlCookies(), PlatformOptions(growth = false)) {}
+
+        assertFalse(result.success)
+        assertEquals(FailureKind.RATE_LIMIT, result.errorKind)
+        assertTrue(result.error.orEmpty().contains("风控"))
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
+    fun `国际版探测 401 续期走国际主机并写回`() {
+        var first = true
+        val fake = FakeTransport().apply {
+            on("checkin-activity-status") {
+                if (first) {
+                    first = false
+                    throw HeyboxHttpException(401, "Unauthorized")
+                }
+                TransportResponse(Fixtures.load("workbuddy/intl_status_signed.json"))
+            }
+            on("token/refresh", Fixtures.load("workbuddy/intl_refresh_ok.json"))
+        }
+        val result = client(fake).probeSession(intlCookies())
+
+        assertTrue(result is SessionProbeResult.Ok)
+        val refreshed = (result as SessionProbeResult.Ok).refreshedCookies
+        assertEquals("new-intl-access-token", refreshed?.get("accessToken"))
+        assertEquals("new-intl-refresh-token", refreshed?.get("refreshToken"))
+        assertEquals("intl", refreshed?.get("region"))
+        val refreshReq = fake.requests.first { it.url.contains("token/refresh") }
+        assertTrue(refreshReq.url, refreshReq.url.startsWith("https://www.workbuddy.ai/"))
+        assertEquals("test-intl-refresh-token", refreshReq.headers["X-Refresh-Token"])
+        assertEquals("www.workbuddy.ai", refreshReq.headers["X-Domain"])
+        fake.assertAllRequestsMatched()
+    }
 }

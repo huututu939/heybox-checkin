@@ -44,6 +44,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,7 @@ import androidx.webkit.WebViewFeature
 import com.heybox.checkin.core.platform.kuro.KuroLoginResult
 import com.heybox.checkin.core.platform.kuro.KuroSmsResult
 import com.heybox.checkin.core.platform.qidian.QidianCredentials
+import com.heybox.checkin.core.platform.workbuddy.WorkBuddyClient
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
@@ -1139,11 +1141,11 @@ private fun QidianLoginScreen(
 /* ------------------------------------------------------------------ WorkBuddy */
 
 /**
- * WorkBuddy 登录：走官方插件授权页。
+ * WorkBuddy 登录：走官方插件授权页，支持国内版 / 国际版。
  *
  * 打开页面前先向官方接口申请一个 `state` 和授权地址；用户在网页里登录后，
  * 授权结果由服务端按 state 记账，盒签在后台轮询把它取回来。
- * 不依赖 Cookie，网页里用微信、手机号、QQ 登录都可以。
+ * 不依赖 Cookie，国内版可用微信、手机号、QQ、邮箱登录，国际版可用 Google、Email、企业 SSO、One ID。
  */
 @Composable
 private fun WorkBuddyLoginScreen(
@@ -1152,19 +1154,20 @@ private fun WorkBuddyLoginScreen(
 ) {
     val context = LocalContext.current
     val auth = remember { PlatformAuthenticator(context) }
-    var start by remember { mutableStateOf<com.heybox.checkin.core.platform.workbuddy.WorkBuddyClient.LoginStart?>(null) }
+    var region by remember { mutableStateOf(WorkBuddyClient.Region.CN) }
+    var start by remember { mutableStateOf<WorkBuddyClient.LoginStart?>(null) }
     var preparing by remember { mutableStateOf(true) }
     var hint by remember { mutableStateOf<String?>(null) }
     var finished by remember { mutableStateOf(false) }
     var retryTick by remember { mutableStateOf(0) }
 
-    LaunchedEffect(retryTick) {
+    LaunchedEffect(retryTick, region) {
         preparing = true
         start = null
         hint = null
         finished = false
         val next = try {
-            auth.startWorkBuddyLogin()
+            auth.startWorkBuddyLogin(region)
         } catch (_: Exception) {
             null
         }
@@ -1177,13 +1180,13 @@ private fun WorkBuddyLoginScreen(
     }
 
     val currentStart = start
-    LaunchedEffect(currentStart?.state) {
+    LaunchedEffect(currentStart?.state, region) {
         val state = currentStart?.state ?: return@LaunchedEffect
         val deadline = System.currentTimeMillis() + 5 * 60_000L
         while (!finished && System.currentTimeMillis() < deadline) {
             delay(2_000L)
             val resolved = try {
-                auth.pollWorkBuddyLogin(state)
+                auth.pollWorkBuddyLogin(state, region)
             } catch (_: Exception) {
                 null
             }
@@ -1208,7 +1211,26 @@ private fun WorkBuddyLoginScreen(
         Box(modifier = Modifier.padding(horizontal = 20.dp)) {
             LoginHead(platform = Platform.WORKBUDDY, onBack = onBack)
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Ink.raised)
+                .padding(3.dp),
+        ) {
+            WorkBuddyClient.Region.entries.forEach { option ->
+                SegmentedOption(
+                    text = option.label,
+                    selected = option == region,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (region != option) region = option
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         if (preparing) {
             Text(
                 "正在申请登录授权…",
@@ -1221,23 +1243,25 @@ private fun WorkBuddyLoginScreen(
         }
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             if (currentStart != null) {
-                LoginWebView(
-                    url = currentStart.authUrl,
-                    // 官方授权页按电脑版布局渲染：手机 UA 下登录入口挤在窄列里，
-                    // 换成电脑版 UA 后整页按桌面宽度排版，用概览模式缩进屏幕，
-                    // 再给用户留一个随手放大缩小的按钮
-                    userAgent = UA_DESKTOP_CHROME,
-                    overviewMode = true,
-                    zoomControls = true,
-                    // 页面自己写的是 width=device-width，只换 UA 布局还是窄版：
-                    // 把视口宽度钉成桌面宽度，它才出电脑版那套「扫码 + 其他方式」排版。
-                    // 640 是实测里卡片最大、二维码又能直接扫的宽度
-                    desktopViewportWidth = 640,
-                    // 页面判移动端看的是 navigator.userAgentData.mobile，
-                    // 这个值在 WebView 里恒为 true，只能在文档开始前改掉
-                    desktopUserAgentData = true,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                key(region, currentStart.state) {
+                    LoginWebView(
+                        url = currentStart.authUrl,
+                        // 官方授权页按电脑版布局渲染：手机 UA 下登录入口挤在窄列里，
+                        // 换成电脑版 UA 后整页按桌面宽度排版，用概览模式缩进屏幕，
+                        // 再给用户留一个随手放大缩小的按钮
+                        userAgent = UA_DESKTOP_CHROME,
+                        overviewMode = true,
+                        zoomControls = true,
+                        // 页面自己写的是 width=device-width，只换 UA 布局还是窄版：
+                        // 把视口宽度钉成桌面宽度，它才出电脑版那套「扫码 + 其他方式」排版。
+                        // 640 是实测里卡片最大、二维码又能直接扫的宽度
+                        desktopViewportWidth = 640,
+                        // 页面判移动端看的是 navigator.userAgentData.mobile，
+                        // 这个值在 WebView 里恒为 true，只能在文档开始前改掉
+                        desktopUserAgentData = true,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         hint?.let {
@@ -1255,6 +1279,17 @@ private fun WorkBuddyLoginScreen(
                 .padding(horizontal = 20.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            currentStart?.let { link ->
+                WorkBuddyLinkAction("复制链接") {
+                    copyToClipboard(context, link.authUrl)
+                    ToastCenter.show(context, "已复制授权链接", ToastKind.Info)
+                }
+                Spacer(Modifier.width(6.dp))
+                WorkBuddyLinkAction("用浏览器打开") {
+                    openUrl(context, link.authUrl)
+                }
+                Spacer(Modifier.width(6.dp))
+            }
             Spacer(Modifier.weight(1f))
             val retrySource = remember { MutableInteractionSource() }
             Text(
@@ -1272,6 +1307,24 @@ private fun WorkBuddyLoginScreen(
             )
         }
     }
+}
+
+@Composable
+private fun WorkBuddyLinkAction(text: String, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = Ink.muted,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        modifier = Modifier
+            .pressScale(source, pressedScale = 0.94f)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Ink.raised)
+            .clickable(interactionSource = source, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+    )
 }
 
 /* ------------------------------------------------------------------ 网页 */
@@ -1713,6 +1766,8 @@ private fun LoginWebView(
                             setOf(
                                 "https://www.codebuddy.cn",
                                 "https://codebuddy.cn",
+                                "https://workbuddy.ai",
+                                "https://www.workbuddy.ai",
                                 "https://id.oppo.com",
                                 "https://hd.opposhop.cn",
                                 "https://msec.opposhop.cn",

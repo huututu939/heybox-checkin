@@ -1,10 +1,12 @@
 package com.heybox.checkin
 
+import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.ui.DayState
 import com.heybox.checkin.ui.RewardRows
 import com.heybox.checkin.ui.WeekCell
+import com.heybox.checkin.ui.todayGains
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -307,5 +309,40 @@ class RewardRowsTest {
         )
         val merged = first.withBalanceOnly(refreshed)
         assertEquals(30L, merged.rewards["beans"])
+    }
+
+    @Test
+    fun `WorkBuddy 国际版显示本月累计与含月度奖励`() {
+        val rows = RewardRows.rows(
+            Platform.WORKBUDDY,
+            cell(
+                platform = Platform.WORKBUDDY,
+                rewards = mapOf(
+                    "signed" to 1L,
+                    "credit" to 75L,
+                    "month_days" to 3L,
+                    "bonus" to 50L,
+                ),
+            ),
+        )
+        assertEquals(listOf("积分 +75", "本月累计 3 天", "含月度奖励 +50"), rows)
+    }
+
+    @Test
+    fun `WorkBuddy 国际版今日收益只算积分不重复算月度奖励`() {
+        val record = RunRecord.fromPlatform(
+            at = 1_797_000_000_000L,
+            platform = Platform.WORKBUDDY,
+            success = true,
+            summary = "WorkBuddy 签到成功 · +75 积分（含月度奖励 +50） · 本月累计 3 天",
+            rewards = mapOf(
+                "signed" to 1L,
+                "credit" to 75L,
+                "month_days" to 3L,
+                "bonus" to 50L,
+            ),
+        )
+        val gains = todayGains(mapOf(AccountRef(Platform.WORKBUDDY, 0) to record))
+        assertEquals(listOf("积分 +75"), gains.single().lines)
     }
 }

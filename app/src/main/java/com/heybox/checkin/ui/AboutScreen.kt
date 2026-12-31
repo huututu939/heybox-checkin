@@ -78,6 +78,7 @@ private const val URL_MAGPIE = "https://github.com/nircikt/magpie-kbot"
 private const val URL_ZAIMANHUA = "https://github.com/WeMingT/zaimanhua-auto-chick-in"
 private const val URL_WORKBUDDY_DAILY = "https://github.com/L0NE-6/WorkBuddy-Daily"
 private const val URL_WORKBUDDY_SIGNIN = "https://github.com/88lin/workbuddy-auto-signin"
+private const val URL_WORKBUDDY_INTL = "https://github.com/HMuSeaB/wbmux"
 private const val URL_MIHOYO_BBS = "https://github.com/Womsxd/MihoyoBBSTools"
 private const val URL_MIYOQIAN = "https://github.com/Marchen-orz/MiyoQian"
 private const val URL_REPO_GITHUB = "https://github.com/huututu939/heybox-checkin"
@@ -171,7 +172,7 @@ fun AboutScreen(
         Card {
             ChevronRow(
                 text = "参考项目",
-                note = "14 个开源项目",
+                note = "15 个开源项目",
                 onClick = { showReferences = true },
             )
         }
@@ -179,7 +180,7 @@ fun AboutScreen(
         Spacer(Modifier.height(14.dp))
         AboutCard(title = "免责声明") {
             Disclaimer("盒签直连各平台官方接口，没有中转服务器，也不采集数据。")
-            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘、vivo 社区、再漫画、起点读书、百度网盘、WorkBuddy、OPPO 商城均无任何关联或授权。")
+            Disclaimer("本工具为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘、vivo 社区、再漫画、起点读书、百度网盘、WorkBuddy（含国内版、国际版）、OPPO 商城均无任何关联或授权。")
             Disclaimer("仅供个人学习，请勿用于代签、售卖等商业行为。")
             Disclaimer("因使用本工具产生的账号风险或数据异常，由使用者自行承担。")
         }
@@ -391,6 +392,8 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             ReferenceRepo("WorkBuddy-Daily", "github.com/L0NE-6/WorkBuddy-Daily", URL_WORKBUDDY_DAILY)
             RepoDivider()
             ReferenceRepo("workbuddy-auto-signin", "github.com/88lin/workbuddy-auto-signin", URL_WORKBUDDY_SIGNIN)
+            RepoDivider()
+            ReferenceRepo("wbmux", "github.com/HMuSeaB/wbmux", URL_WORKBUDDY_INTL)
         }
 
         Spacer(Modifier.height(14.dp))
@@ -410,7 +413,7 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             ReferenceBullet("再漫画", "网页登录后的 Bearer token、任务列表与签到积分领取参考 zaimanhua-auto-chick-in；签到按公开接口实现。")
             ReferenceBullet("起点读书", "App 签到签名与福利中心接口按公开的 qdapi 协议整理实现；凭据从起点 App 抓包获取。")
             ReferenceBullet("百度网盘", "成长值签到与每日答题参考 dailycheckin 的 baiduwp 模块；PC 积分签到按客户端公开请求实现。")
-            ReferenceBullet("WorkBuddy", "插件授权登录、签到状态、成长中心领奖与错误码处理参考 WorkBuddy-Daily 与 workbuddy-auto-signin；只领取服务端已判定完成的奖励，不伪造使用事件。")
+            ReferenceBullet("WorkBuddy", "插件授权登录、签到状态、成长中心领奖与错误码处理参考 WorkBuddy-Daily 与 workbuddy-auto-signin；国际版签到协议与业务码参考 wbmux；只领取服务端已判定完成的奖励，不伪造使用事件。")
             ReferenceBullet("OPPO商城", "登录、活动发现与签到按商城官网公开请求实现；活动 id 每次从活动页动态解析。")
         }
 

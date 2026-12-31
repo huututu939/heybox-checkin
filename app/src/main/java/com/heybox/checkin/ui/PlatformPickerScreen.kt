@@ -120,7 +120,7 @@ internal fun PlatformPickerScreen(
                             Platform.ZAIMANHUA -> "网页登录"
                             Platform.QIDIAN -> "抓包凭据"
                             Platform.BAIDUPAN -> "网页登录 · 签到答题"
-                            Platform.WORKBUDDY -> "网页登录 · 签到领积分"
+                            Platform.WORKBUDDY -> "网页登录 · 国内版/国际版"
                             Platform.OPPO -> "网页登录"
                             Platform.CUSTOM -> "YAML 配方"
                         },

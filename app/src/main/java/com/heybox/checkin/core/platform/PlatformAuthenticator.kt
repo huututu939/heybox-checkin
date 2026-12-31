@@ -105,15 +105,20 @@ internal class PlatformAuthenticator(private val context: Context) {
     }
 
     /** WorkBuddy：申请一次插件授权，返回轮询用的 state 与 WebView 要打开的 authUrl。 */
-    suspend fun startWorkBuddyLogin(): WorkBuddyClient.LoginStart? = withContext(Dispatchers.IO) {
-        WorkBuddyClient(http).startLogin()
+    suspend fun startWorkBuddyLogin(
+        region: WorkBuddyClient.Region = WorkBuddyClient.Region.CN,
+    ): WorkBuddyClient.LoginStart? = withContext(Dispatchers.IO) {
+        WorkBuddyClient(http).startLogin(region)
     }
 
     /** WorkBuddy：轮询授权结果；未授权返回 null，拿到 token 后用账号信息组装凭据。 */
-    suspend fun pollWorkBuddyLogin(state: String): PlatformAuth? = withContext(Dispatchers.IO) {
+    suspend fun pollWorkBuddyLogin(
+        state: String,
+        region: WorkBuddyClient.Region = WorkBuddyClient.Region.CN,
+    ): PlatformAuth? = withContext(Dispatchers.IO) {
         val client = WorkBuddyClient(http)
-        val token = client.pollLogin(state) ?: return@withContext null
-        client.finishLogin(state, token)
+        val token = client.pollLogin(state, region) ?: return@withContext null
+        client.finishLogin(state, token, region)
     }
 
     /**
@@ -441,7 +446,7 @@ internal class PlatformAuthenticator(private val context: Context) {
                 Platform.WORKBUDDY -> WorkBuddyClient(http).profile(cookies)?.let {
                     PlatformAuth(
                         cookies = cookies.filterValues { value -> value.isNotBlank() },
-                        accountId = it.uid,
+                        accountId = WorkBuddyClient.accountIdOf(cookies) ?: it.uid,
                         displayName = it.name,
                     )
                 }
@@ -504,7 +509,7 @@ internal class PlatformAuthenticator(private val context: Context) {
         Platform.ZAIMANHUA -> ZaimanhuaClient(http).loginInfo(cookies)?.uid
         // 百度网盘和贴吧共用百度账号：不能拿 BDUSS 明文当 id，存哈希
         Platform.BAIDUPAN -> cookies["BDUSS"]?.takeIf { it.isNotBlank() }?.let { hashAccount(it) }
-        Platform.WORKBUDDY -> WorkBuddyClient.uidOf(cookies)
+        Platform.WORKBUDDY -> WorkBuddyClient.accountIdOf(cookies)
         else -> null
     }
 

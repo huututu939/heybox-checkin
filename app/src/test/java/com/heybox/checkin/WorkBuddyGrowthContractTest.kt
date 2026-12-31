@@ -10,6 +10,7 @@ import com.heybox.checkin.testing.FakeTransport
 import com.heybox.checkin.testing.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -369,6 +370,32 @@ class WorkBuddyGrowthContractTest {
 
         assertTrue("签到不该被断网拖死", result.success)
         assertEquals("finish", result.tasks["checkin"])
+        fake.assertAllRequestsMatched()
+    }
+
+    @Test
+    fun `国际版即使开着成长选项也不请求成长中心`() {
+        val fake = FakeTransport().apply {
+            on("checkin-activity-status", Fixtures.load("workbuddy/intl_status_signed.json"))
+            on("get-user-resource-summary", Fixtures.load("workbuddy/intl_balance_summary.json"))
+        }
+        val intl = mapOf(
+            "accessToken" to "test-intl-access-token",
+            "refreshToken" to "test-intl-refresh-token",
+            "uid" to "test-intl-uid-001",
+            "domain" to "www.workbuddy.ai",
+            "nickname" to "Intl User",
+            "region" to "intl",
+        )
+
+        val result = WorkBuddyClient(PlatformHttp(fake), sleep = {})
+            .runDaily(intl, PlatformOptions(growth = true)) {}
+
+        assertTrue(result.error ?: "", result.success)
+        assertEquals(mapOf("checkin" to "finish"), result.tasks)
+        assertNull(result.rewards["growth"])
+        assertNull(result.rewards["energy"])
+        assertTrue(fake.requests.none { it.url.contains("growth") })
         fake.assertAllRequestsMatched()
     }
 }

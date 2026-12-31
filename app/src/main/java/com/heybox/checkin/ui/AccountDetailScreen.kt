@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.heybox.checkin.core.platform.PlatformAuthenticator
 import com.heybox.checkin.core.platform.mihoyo.MihoyoGame
+import com.heybox.checkin.core.platform.workbuddy.WorkBuddyClient
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.FailureKind
@@ -121,6 +122,8 @@ internal fun AccountDetailScreen(
     val cookies = remember(entry.ref, cookieTick) {
         AccountRegistry.cookies(context, entry.ref).orEmpty()
     }
+    val workBuddyIntl = entry.platform == Platform.WORKBUDDY &&
+        WorkBuddyClient.regionOf(cookies) == WorkBuddyClient.Region.INTL
     val hasStoken = !cookies["stoken"].isNullOrBlank() || !cookies["stoken_v2"].isNullOrBlank()
 
     // 打开社区打卡：已有 stoken 直接开；没有就先拿 login_ticket 换，换不到再扫码
@@ -253,7 +256,7 @@ internal fun AccountDetailScreen(
         }
 
         Spacer(Modifier.height(16.dp))
-        SummaryCard(entry = entry, record = record, onRelogin = onRelogin)
+        SummaryCard(entry = entry, record = record, onRelogin = onRelogin, workBuddyIntl = workBuddyIntl)
         if (record?.error != null) {
             Spacer(Modifier.height(12.dp))
             FailureCard(
@@ -415,6 +418,7 @@ internal fun AccountDetailScreen(
                         options = options,
                         record = record,
                         onToggle = onToggleOption,
+                        showGrowth = !workBuddyIntl,
                     )
                 }
             }
@@ -620,6 +624,7 @@ private fun SummaryCard(
     entry: AccountEntry,
     record: RunRecord?,
     onRelogin: () -> Unit,
+    workBuddyIntl: Boolean = false,
 ) {
     Column(
         modifier = Modifier
@@ -1223,7 +1228,9 @@ private fun SummaryCard(
                 val credit = record?.rewards?.get("credit")
                 val growth = record?.rewards?.get("growth")
                 val days = record?.rewards?.get("days")
-                // 大字是「今天一共拿到多少积分」：签到积分 + 成长中心积分。
+                val monthDays = record?.rewards?.get("month_days")
+                val intl = workBuddyIntl || (monthDays != null && growth == null && days == null)
+                // 大字是「今天一共拿到多少积分」：签到积分 + 成长中心积分（国际版没有成长中心）。
                 val total = (credit ?: 0L) + (growth ?: 0L)
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
@@ -1257,10 +1264,11 @@ private fun SummaryCard(
                                 fontSize = 11.sp,
                             )
                         }
-                        if (days != null) {
+                        val shownDays = if (intl) monthDays else days
+                        if (shownDays != null) {
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                "连签 $days 天",
+                                if (intl) "本月累计 $shownDays 天" else "连签 $shownDays 天",
                                 style = NumberTiny,
                                 color = Ink.muted,
                                 fontSize = 11.sp,
@@ -2006,12 +2014,13 @@ private fun BaiduPanTaskRows(record: RunRecord?) {
     }
 }
 
-/** WorkBuddy：每日签到 + 成长中心领奖。 */
+/** WorkBuddy：每日签到；国内版另有成长中心领奖（国际版没有）。 */
 @Composable
 private fun WorkBuddyTaskRows(
     options: PlatformOptions,
     record: RunRecord?,
     onToggle: (String, Boolean) -> Unit,
+    showGrowth: Boolean = true,
 ) {
     val taskState = record?.taskStates?.get("checkin")
     val state = when (taskState) {
@@ -2036,19 +2045,21 @@ private fun WorkBuddyTaskRows(
             .padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         DetailTaskRow(label = "每日签到", state = state, note = note)
-        DetailTaskRow(
-            label = "成长中心",
-            state = growthState(record),
-            note = if (options.growth) "领已完成任务的奖励" else null,
-            trailing = {
-                Switch(
-                    checked = options.growth,
-                    onCheckedChange = { onToggle("growth", it) },
-                    colors = switchColors(),
-                    modifier = Modifier.semantics { contentDescription = "成长中心" },
-                )
-            },
-        )
+        if (showGrowth) {
+            DetailTaskRow(
+                label = "成长中心",
+                state = growthState(record),
+                note = if (options.growth) "领已完成任务的奖励" else null,
+                trailing = {
+                    Switch(
+                        checked = options.growth,
+                        onCheckedChange = { onToggle("growth", it) },
+                        colors = switchColors(),
+                        modifier = Modifier.semantics { contentDescription = "成长中心" },
+                    )
+                },
+            )
+        }
     }
 }
 

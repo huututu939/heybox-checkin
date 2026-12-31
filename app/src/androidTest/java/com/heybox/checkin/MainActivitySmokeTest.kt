@@ -228,6 +228,15 @@ class MainActivitySmokeTest {
         launch("preview_home" to true, "preview_platform" to "workbuddy")
 
         compose.onNodeWithText("登录WorkBuddy").assertExists()
+        compose.onNodeWithText("国内版").assertExists()
+        compose.onNodeWithText("国际版").assertExists()
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("正在申请登录授权…").fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("申请登录授权失败，请检查网络后重试")
+                    .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("国际版").performClick()
+        compose.onNodeWithText("登录WorkBuddy").assertExists()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("正在申请登录授权…").fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodesWithText("申请登录授权失败，请检查网络后重试")

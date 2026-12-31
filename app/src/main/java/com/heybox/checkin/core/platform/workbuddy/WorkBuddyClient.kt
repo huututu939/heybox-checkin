@@ -15,17 +15,16 @@ import java.util.Base64
 import java.util.UUID
 
 /**
- * WorkBuddy 协议层（国内版）。
+ * WorkBuddy 协议层（国内版 / 国际版）。
  *
  * 登录走官方插件授权：申请 state → WebView 打开 authUrl → 轮询 token → 账号信息。
  * 凭据是 accessToken / refreshToken（普通 Bearer，无签名、无设备指纹）；
  * 签到是 `POST {billing}/v2/billing/meter/checkin-activity-status` 与 `daily-checkin`，
  * 请求体都是 `{}`。
  *
- * 每日签到、连签天数、今日积分与积分余额；成长中心的领奖类操作在
- * [WorkBuddyGrowthClient] 里做（只领服务端已判定完成的奖励）。
- * 需要真实使用 WorkBuddy 才能完成的任务、跑对话与事件上报不做；
- * `workbuddy.ai` 国际版也不做。协议参考 L0NE-6/WorkBuddy-Daily（MIT）与
+ * 国内版（`www.codebuddy.cn` / `www.workbuddy.cn`）带成长中心领奖；
+ * 国际版（`www.workbuddy.ai`，`platform=workbuddy-ai`）只做每日签到与月度累计奖励，
+ * 没有成长中心。协议参考 L0NE-6/WorkBuddy-Daily（MIT）与
  * 88lin/workbuddy-auto-signin（MIT），2026-12-28 实现时**尚未用真实账号验证**。
  */
 internal class WorkBuddyClient(
@@ -34,6 +33,16 @@ internal class WorkBuddyClient(
     private val sleep: (Long) -> Unit = { ms -> Thread.sleep(ms) },
 ) {
 
+    enum class Region(val key: String, val label: String) {
+        CN("cn", "国内版"),
+        INTL("intl", "国际版");
+
+        companion object {
+            fun fromKey(value: String?): Region =
+                if (value?.trim()?.equals("intl", ignoreCase = true) == true) INTL else CN
+        }
+    }
+
     companion object {
         const val KEY_ACCESS = "accessToken"
         const val KEY_REFRESH = "refreshToken"
@@ -41,16 +50,23 @@ internal class WorkBuddyClient(
         const val KEY_ENTERPRISE = "enterpriseId"
         const val KEY_DOMAIN = "domain"
         const val KEY_NICKNAME = "nickname"
+        const val KEY_REGION = "region"
 
         private const val OAUTH_BASE = "https://www.codebuddy.cn"
         private const val CN_BILLING = "https://www.codebuddy.cn"
         private const val WORK_BILLING = "https://www.workbuddy.cn"
         private const val CN_CHAT = "https://copilot.tencent.com"
+        private const val INTL_HOST = "www.workbuddy.ai"
+        private const val INTL_BASE = "https://www.workbuddy.ai"
+        private const val INTL_PLATFORM = "workbuddy-ai"
 
         private const val OAUTH_UA =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36"
         private const val BILLING_UA = "WorkBuddy/5.11.3"
+        private const val INTL_UA =
+            "WorkBuddyAI/5.12.5 workbuddy-ai/5.12.5 Chrome/138.0.7204.251 Electron/37.10.3"
+        private const val INTL_CLIENT_VERSION = "5.12.5"
 
         private const val REFRESH_SKEW_MS = 5 * 60_000L
         private const val IN_FLIGHT_WAIT_MS = 3_000L
@@ -69,6 +85,25 @@ internal class WorkBuddyClient(
                 ?.takeIf { it.isNotEmpty() }
         }
 
+        /** 区域：优先读凭据里的 `region`，旧凭据没有时按 `domain` 推断。 */
+        fun regionOf(cookies: Map<String, String>): Region {
+            val key = cookies[KEY_REGION]?.trim().orEmpty()
+            if (key.equals(Region.INTL.key, ignoreCase = true)) return Region.INTL
+            if (key.equals(Region.CN.key, ignoreCase = true)) return Region.CN
+            val domain = cookies[KEY_DOMAIN].orEmpty().lowercase()
+            return if (domain.contains("workbuddy.ai") || domain.contains(INTL_HOST.lowercase())) {
+                Region.INTL
+            } else {
+                Region.CN
+            }
+        }
+
+        /** 账号标识：国际版加 `intl:` 前缀，避免与国内 uid 在 Store 去重时撞号。 */
+        fun accountIdOf(cookies: Map<String, String>): String? {
+            val uid = uidOf(cookies) ?: return null
+            return if (regionOf(cookies) == Region.INTL) "intl:$uid" else uid
+        }
+
         private fun jwtPayload(token: String): JSONObject? {
             val parts = token.trim().split('.')
             if (parts.size != 3 || parts[1].isEmpty()) return null
@@ -81,6 +116,7 @@ internal class WorkBuddyClient(
         private fun deriveDomain(iss: String?): String? {
             val value = iss.orEmpty().lowercase()
             return when {
+                value.contains("workbuddy.ai") || value.contains(INTL_HOST.lowercase()) -> INTL_HOST
                 value.contains("workbuddy.cn") -> "www.workbuddy.cn"
                 value.contains("codebuddy.cn") -> "www.codebuddy.cn"
                 else -> null
@@ -128,6 +164,8 @@ internal class WorkBuddyClient(
             val todayCredit: Long?,
             val activityName: String?,
             val endTime: String?,
+            val cumulativeDays: Long? = null,
+            val bonusCredit: Long? = null,
         ) : StatusResult
 
         data class NoActivity(val reason: String?) : StatusResult
@@ -140,6 +178,8 @@ internal class WorkBuddyClient(
             val credit: Long?,
             val streakDays: Long?,
             val delayed: Boolean,
+            val bonusCredit: Long? = null,
+            val cumulativeDays: Long? = null,
         ) : ClaimResult
 
         data class Already(val message: String) : ClaimResult
@@ -171,9 +211,11 @@ internal class WorkBuddyClient(
 
     /* ------------------------------------------------------------------ 登录 */
 
-    fun startLogin(): LoginStart? {
+    fun startLogin(region: Region = Region.CN): LoginStart? {
+        val base = oauthBase(region)
+        val platform = oauthPlatform(region)
         val reply = try {
-            postJson("$OAUTH_BASE/v2/plugin/auth/state?platform=workbuddy", oauthHeaders())
+            postJson("$base/v2/plugin/auth/state?platform=$platform", oauthHeaders(region))
         } catch (e: RunTimeoutException) {
             throw e
         } catch (_: Exception) {
@@ -187,17 +229,17 @@ internal class WorkBuddyClient(
         val authUrl = sequenceOf("authUrl", "auth_url", "url")
             .map { data.optString(it).trim() }
             .firstOrNull { it.isNotEmpty() }
-            ?: "$OAUTH_BASE/login?platform=workbuddy&state=$state"
+            ?: "$base/login?platform=$platform&state=$state"
         return LoginStart(state, authUrl)
     }
 
     /** 轮询授权结果：未授权返回 null（不是失败，继续等）。 */
-    fun pollLogin(state: String): LoginToken? {
+    fun pollLogin(state: String, region: Region = Region.CN): LoginToken? {
         val reply = try {
             val text = http.get(
-                "$OAUTH_BASE/v2/plugin/auth/token?state=${encode(state)}",
+                "${oauthBase(region)}/v2/plugin/auth/token?state=${encode(state)}",
                 emptyMap(),
-                oauthHeaders(),
+                oauthHeaders(region),
             )
             Reply(200, runCatching { JSONObject(text) }.getOrNull())
         } catch (e: RunTimeoutException) {
@@ -232,43 +274,53 @@ internal class WorkBuddyClient(
      *
      * 账号信息接口失败时退回 JWT 里的 sub / iss，不让一次接口抖动把登录卡死。
      */
-    fun finishLogin(state: String, token: LoginToken): PlatformAuth? {
+    fun finishLogin(state: String, token: LoginToken, region: Region = Region.CN): PlatformAuth? {
+        val base = oauthBase(region)
         val payload = jwtPayload(token.accessToken)
+        val domainHint = token.domain.ifBlank { if (region == Region.INTL) INTL_HOST else "" }
         var uid = ""
         var nickname = ""
         var enterprise = ""
-        try {
-            val headers = buildMap {
-                putAll(oauthHeaders())
-                put("Authorization", "Bearer ${token.accessToken}")
-                if (token.domain.isNotBlank()) put("X-Domain", token.domain)
+        val accountPaths = if (region == Region.INTL) {
+            listOf("/v2/plugin/login/account", "/v2/plugin/account")
+        } else {
+            listOf("/v2/plugin/login/account")
+        }
+        for (path in accountPaths) {
+            try {
+                val headers = buildMap {
+                    putAll(oauthHeaders(region))
+                    put("Authorization", "Bearer ${token.accessToken}")
+                    if (domainHint.isNotBlank()) put("X-Domain", domainHint)
+                }
+                val text = http.get(
+                    "$base$path?state=${encode(state)}",
+                    emptyMap(),
+                    headers,
+                )
+                val json = runCatching { JSONObject(text) }.getOrNull()
+                val env = envelope(Reply(200, json))
+                if (env.ok) {
+                    val data = env.data
+                    uid = sequenceOf("uid", "userId", "user_id")
+                        .map { data?.optString(it)?.trim().orEmpty() }
+                        .firstOrNull { it.isNotEmpty() }
+                        .orEmpty()
+                    nickname = sequenceOf("nickname", "nickName", "nick_name", "name")
+                        .map { data?.optString(it)?.trim().orEmpty() }
+                        .firstOrNull { it.isNotEmpty() }
+                        .orEmpty()
+                    enterprise = sequenceOf("enterpriseId", "enterprise_id", "tenantId")
+                        .map { data?.optString(it)?.trim().orEmpty() }
+                        .firstOrNull { it.isNotEmpty() }
+                        .orEmpty()
+                    if (uid.isNotEmpty()) break
+                }
+            } catch (e: RunTimeoutException) {
+                throw e
+            } catch (_: Exception) {
+                // 账号信息接口偶尔抽风：试下一个端点或后面用 JWT 兜底
             }
-            val text = http.get(
-                "$OAUTH_BASE/v2/plugin/login/account?state=${encode(state)}",
-                emptyMap(),
-                headers,
-            )
-            val json = runCatching { JSONObject(text) }.getOrNull()
-            val env = envelope(Reply(200, json))
-            if (env.ok) {
-                val data = env.data
-                uid = sequenceOf("uid", "userId", "user_id")
-                    .map { data?.optString(it)?.trim().orEmpty() }
-                    .firstOrNull { it.isNotEmpty() }
-                    .orEmpty()
-                nickname = sequenceOf("nickname", "nickName", "nick_name", "name")
-                    .map { data?.optString(it)?.trim().orEmpty() }
-                    .firstOrNull { it.isNotEmpty() }
-                    .orEmpty()
-                enterprise = sequenceOf("enterpriseId", "enterprise_id", "tenantId")
-                    .map { data?.optString(it)?.trim().orEmpty() }
-                    .firstOrNull { it.isNotEmpty() }
-                    .orEmpty()
-            }
-        } catch (e: RunTimeoutException) {
-            throw e
-        } catch (_: Exception) {
-            // 账号信息接口偶尔抽风：用 JWT 兜底，不影响已拿到的令牌
         }
         if (uid.isEmpty()) uid = payload?.optString("sub")?.trim().orEmpty()
         if (uid.isEmpty()) return null
@@ -279,6 +331,7 @@ internal class WorkBuddyClient(
                 .orEmpty()
         }
         val domain = token.domain.ifBlank { deriveDomain(payload?.optString("iss")).orEmpty() }
+            .ifBlank { if (region == Region.INTL) INTL_HOST else "" }
         val creds = linkedMapOf<String, String>()
         creds[KEY_ACCESS] = token.accessToken
         if (token.refreshToken.isNotBlank()) creds[KEY_REFRESH] = token.refreshToken
@@ -286,9 +339,10 @@ internal class WorkBuddyClient(
         if (enterprise.isNotBlank()) creds[KEY_ENTERPRISE] = enterprise
         if (domain.isNotBlank()) creds[KEY_DOMAIN] = domain
         if (nickname.isNotBlank()) creds[KEY_NICKNAME] = nickname
+        creds[KEY_REGION] = region.key
         return PlatformAuth(
             cookies = creds,
-            accountId = uid,
+            accountId = if (region == Region.INTL) "intl:$uid" else uid,
             displayName = nickname.takeIf { it.isNotBlank() },
         )
     }
@@ -312,9 +366,6 @@ internal class WorkBuddyClient(
         var creds = cookies
         if (creds[KEY_ACCESS].isNullOrBlank()) {
             return SessionProbeResult.Expired("WorkBuddy 登录已过期")
-        }
-        if (isGlobal(creds)) {
-            return SessionProbeResult.Unavailable(FailureKind.OTHER, "暂不支持 WorkBuddy 国际版账号")
         }
         var refreshed: Map<String, String>? = null
         var refreshSettled = false
@@ -392,9 +443,7 @@ internal class WorkBuddyClient(
     ): PlatformRunResult {
         var creds = cookies
         if (creds[KEY_ACCESS].isNullOrBlank()) return sessionExpired()
-        if (isGlobal(creds)) {
-            return PlatformRunResult.failure("暂不支持 WorkBuddy 国际版账号", FailureKind.OTHER)
-        }
+        val region = regionOf(creds)
 
         var refreshed: Map<String, String>? = null
         var didRefresh = false
@@ -455,6 +504,15 @@ internal class WorkBuddyClient(
         var enterprise = false
         var streak: Long? = (status as? StatusResult.Active)?.streakDays?.takeIf { it > 0L }
         var todayCredit: Long? = (status as? StatusResult.Active)?.todayCredit?.takeIf { it > 0L }
+        var cumulativeDays: Long? = (status as? StatusResult.Active)?.cumulativeDays?.takeIf { it > 0L }
+        var bonusCredit: Long? = (status as? StatusResult.Active)?.bonusCredit?.takeIf { it > 0L }
+
+        fun applyStatus(a: StatusResult.Active) {
+            a.streakDays?.takeIf { it > 0L }?.let { streak = it }
+            a.todayCredit?.takeIf { it > 0L }?.let { todayCredit = it }
+            a.cumulativeDays?.takeIf { it > 0L }?.let { cumulativeDays = it }
+            a.bonusCredit?.takeIf { it > 0L }?.let { bonusCredit = it }
+        }
 
         when (status) {
             is StatusResult.Enterprise -> {
@@ -495,21 +553,18 @@ internal class WorkBuddyClient(
                             delayed = claim.delayed
                             claim.credit?.takeIf { it > 0L }?.let { todayCredit = it }
                             claim.streakDays?.takeIf { it > 0L }?.let { streak = it }
-                            if (streak == null) {
-                                // 回执没带连签天数：回读一次，失败不影响签到结果
-                                streak = (fetchStatusQuietly(creds) as? StatusResult.Active)
-                                    ?.streakDays?.takeIf { it > 0L }
+                            claim.bonusCredit?.takeIf { it > 0L }?.let { bonusCredit = it }
+                            claim.cumulativeDays?.takeIf { it > 0L }?.let { cumulativeDays = it }
+                            if (streak == null || (region == Region.INTL && cumulativeDays == null)) {
+                                // 回执没带连签/累计天数：回读一次，失败不影响签到结果
+                                (fetchStatusQuietly(creds) as? StatusResult.Active)?.let(::applyStatus)
                             }
                         }
                         is ClaimResult.Already -> {
                             signedOk = true
                             tasks["checkin"] = "finish"
                             // 回执说已签，但刚才的状态查询可能还没刷新：再读一次拿准确的连签与今日积分
-                            val again = fetchStatusQuietly(creds)
-                            if (again is StatusResult.Active) {
-                                again.streakDays?.takeIf { it > 0L }?.let { streak = it }
-                                again.todayCredit?.takeIf { it > 0L }?.let { todayCredit = it }
-                            }
+                            (fetchStatusQuietly(creds) as? StatusResult.Active)?.let(::applyStatus)
                         }
                         is ClaimResult.Enterprise -> {
                             enterprise = true
@@ -521,7 +576,7 @@ internal class WorkBuddyClient(
                             if (again is StatusResult.Active && again.checkedIn) {
                                 signedOk = true
                                 tasks["checkin"] = "finish"
-                                again.streakDays?.takeIf { it > 0L }?.let { streak = it }
+                                applyStatus(again)
                             } else {
                                 return PlatformRunResult.failure(
                                     "WorkBuddy 签到处理中，稍后自动确认",
@@ -534,7 +589,7 @@ internal class WorkBuddyClient(
                             if (again is StatusResult.Active && again.checkedIn) {
                                 signedOk = true
                                 tasks["checkin"] = "finish"
-                                again.streakDays?.takeIf { it > 0L }?.let { streak = it }
+                                applyStatus(again)
                             } else {
                                 return PlatformRunResult.failure(
                                     claim.message.ifBlank { "WorkBuddy 签到未确认" },
@@ -562,12 +617,12 @@ internal class WorkBuddyClient(
                 .copy(refreshedCookies = refreshed)
         }
 
-        // 成长中心：只领取服务端已经判定完成的奖励，不造事件、不跑对话。
+        // 成长中心只在国内版有；国际版只做每日签到与月度累计奖励。
         // 签到已经拿到结果了，成长中心出问题不许把当天的签到判死。
         var growthCredit = 0L
         var growthEnergy = 0L
         var growthNote: String? = null
-        if (options.growth) {
+        if (region == Region.CN && options.growth) {
             onStage("正在领取成长中心奖励…")
             val growth = try {
                 WorkBuddyGrowthClient(http).run(creds) { stage -> onStage(stage) }
@@ -591,7 +646,12 @@ internal class WorkBuddyClient(
         if (signedOk) {
             rewards["signed"] = 1L
             todayCredit?.takeIf { it > 0L }?.let { rewards["credit"] = it }
-            streak?.takeIf { it > 0L }?.let { rewards["days"] = it }
+            if (region == Region.INTL) {
+                cumulativeDays?.takeIf { it > 0L }?.let { rewards["month_days"] = it }
+                bonusCredit?.takeIf { it > 0L }?.let { rewards["bonus"] = it }
+            } else {
+                streak?.takeIf { it > 0L }?.let { rewards["days"] = it }
+            }
         }
         growthCredit.takeIf { it > 0L }?.let { rewards["growth"] = it }
         growthEnergy.takeIf { it > 0L }?.let { rewards["energy"] = it }
@@ -607,12 +667,29 @@ internal class WorkBuddyClient(
                         append("（积分稍后入账）")
                     } else {
                         todayCredit?.takeIf { it > 0L }?.let { append(" · +").append(it).append(" 积分") }
+                        if (region == Region.INTL) {
+                            bonusCredit?.takeIf { it > 0L }?.let {
+                                append("（含月度奖励 +").append(it).append("）")
+                            }
+                        }
                     }
-                    streak?.takeIf { it > 0L }?.let { append(" · 连签 ").append(it).append(" 天") }
+                    if (region == Region.INTL) {
+                        cumulativeDays?.takeIf { it > 0L }?.let {
+                            append(" · 本月累计 ").append(it).append(" 天")
+                        }
+                    } else {
+                        streak?.takeIf { it > 0L }?.let { append(" · 连签 ").append(it).append(" 天") }
+                    }
                 }
                 else -> {
                     append("今日已签到")
-                    streak?.takeIf { it > 0L }?.let { append(" · 连签 ").append(it).append(" 天") }
+                    if (region == Region.INTL) {
+                        cumulativeDays?.takeIf { it > 0L }?.let {
+                            append(" · 本月累计 ").append(it).append(" 天")
+                        }
+                    } else {
+                        streak?.takeIf { it > 0L }?.let { append(" · 连签 ").append(it).append(" 天") }
+                    }
                 }
             }
             growthCredit.takeIf { it > 0L }?.let { append(" · 成长 +").append(it).append(" 积分") }
@@ -633,11 +710,26 @@ internal class WorkBuddyClient(
     /* ------------------------------------------------------------------ 接口 */
 
     private fun fetchStatus(creds: Map<String, String>): StatusResult {
+        val region = regionOf(creds)
         val base = billingBase(creds)
         val headers = billingHeaders(creds, base)
-        var reply = postJson("$base/v2/billing/meter/checkin-activity-status", headers)
-        if (reply.status == 404 || reply.status == 405) {
-            reply = postJson("$base/v2/billing/meter/checkin-status", headers)
+        val paths = if (region == Region.INTL) {
+            listOf(
+                "/v2/billing/meter/checkin-activity-status",
+                "/billing/meter/checkin-activity-status",
+                "/v2/billing/meter/checkin-status",
+                "/billing/meter/checkin-status",
+            )
+        } else {
+            listOf(
+                "/v2/billing/meter/checkin-activity-status",
+                "/v2/billing/meter/checkin-status",
+            )
+        }
+        var reply = postJson("$base${paths.first()}", headers)
+        for (path in paths.drop(1)) {
+            if (reply.status != 404 && reply.status != 405) break
+            reply = postJson("$base$path", headers)
         }
         if (reply.status == 401 || reply.status == 403) throw AuthExpired()
         if (reply.status == 429) throw ApiError(FailureKind.RATE_LIMIT, "请求太频繁，稍后再试")
@@ -645,6 +737,8 @@ internal class WorkBuddyClient(
             throw ApiError(FailureKind.SERVER, "WorkBuddy 服务异常（HTTP ${reply.status}）")
         }
         val env = envelope(reply)
+        if (isRiskDenied(env)) throw ApiError(FailureKind.RATE_LIMIT, "触发 WorkBuddy 风控，请稍后再试")
+        if (isChannelDenied(env)) throw ApiError(FailureKind.OTHER, "WorkBuddy 渠道校验未通过（11-128）")
         if (isEnterpriseDenial(reply.status, env)) return StatusResult.Enterprise(env.msg)
         if (reply.status !in 200..299) {
             if (reply.status == 400 && env.code != null) {
@@ -678,17 +772,33 @@ internal class WorkBuddyClient(
             todayCredit = longOrNull(data.opt("today_credit"))?.takeIf { it > 0L },
             activityName = data.optString("activity_name").trim().takeIf { it.isNotEmpty() },
             endTime = data.optString("end_time").trim().takeIf { it.isNotEmpty() },
+            cumulativeDays = longOrNull(data.opt("cumulative_days"))?.takeIf { it > 0L },
+            bonusCredit = longOrNull(data.opt("bonus_credit"))?.takeIf { it > 0L },
         )
     }
 
     private fun fetchClaim(creds: Map<String, String>): ClaimResult {
+        val region = regionOf(creds)
         val base = billingBase(creds)
-        val reply = postJson("$base/v2/billing/meter/daily-checkin", billingHeaders(creds, base))
+        val headers = billingHeaders(creds, base)
+        val paths = if (region == Region.INTL) {
+            listOf("/v2/billing/meter/daily-checkin", "/billing/meter/daily-checkin")
+        } else {
+            listOf("/v2/billing/meter/daily-checkin")
+        }
+        var reply = postJson("$base${paths.first()}", headers)
+        for (path in paths.drop(1)) {
+            if (reply.status != 404 && reply.status != 405) break
+            reply = postJson("$base$path", headers)
+        }
         val env = envelope(reply)
         val status = reply.status
         val msg = env.msg
+        if (isRiskDenied(env)) return ClaimResult.Failed(FailureKind.RATE_LIMIT, "触发 WorkBuddy 风控，请稍后再试")
+        if (isChannelDenied(env)) return ClaimResult.Failed(FailureKind.OTHER, "WorkBuddy 渠道校验未通过（11-128）")
         if (status == 401 || status == 403) throw AuthExpired()
         if (isEnterpriseDenial(status, env)) return ClaimResult.Enterprise(msg)
+        if (region == Region.INTL && env.code == 1001) return ClaimResult.Already(msg)
         if (looksAlready(msg)) return ClaimResult.Already(msg)
         if (status in 200..299) {
             val codeOk = env.code == 0 || (env.code == null && env.data != null)
@@ -698,6 +808,8 @@ internal class WorkBuddyClient(
                 credit = creditOf(data),
                 streakDays = longOrNull(data.opt("streak_days"))?.takeIf { it > 0L },
                 delayed = flag(data.opt("credit_delayed")),
+                bonusCredit = longOrNull(data.opt("bonus_credit"))?.takeIf { it > 0L },
+                cumulativeDays = longOrNull(data.opt("cumulative_days"))?.takeIf { it > 0L },
             )
         }
         if (status == 429) {
@@ -746,6 +858,20 @@ internal class WorkBuddyClient(
             if (!env.ok) continue
             val data = env.data ?: continue
             longOrNull(data.opt("TotalCredits"))?.let { return it }
+            val packages = data.optJSONArray("Packages") ?: data.optJSONArray("packages")
+            if (packages != null) {
+                var sum = 0.0
+                var any = false
+                for (index in 0 until packages.length()) {
+                    val item = packages.optJSONObject(index) ?: continue
+                    val value = number(item.opt("CycleRemainCapacityPrecise"))
+                        ?: number(item.opt("CycleRemainCapacity"))
+                        ?: continue
+                    sum += value
+                    any = true
+                }
+                if (any && sum.isFinite() && sum >= 0.0) return Math.floor(sum).toLong()
+            }
         }
         val reply = try {
             postJson("$base/v2/billing/meter/get-user-resource", headers)
@@ -789,17 +915,26 @@ internal class WorkBuddyClient(
     }
 
     private fun refresh(creds: Map<String, String>): RefreshResult {
+        val region = regionOf(creds)
         val refreshToken = creds[KEY_REFRESH]?.trim().orEmpty()
         if (refreshToken.isEmpty()) return RefreshResult.Rejected("没有 refreshToken")
         val access = creds[KEY_ACCESS]?.trim().orEmpty()
         val uid = creds[KEY_UID].orEmpty()
         val enterprise = creds[KEY_ENTERPRISE].orEmpty()
-        val domain = creds[KEY_DOMAIN]?.trim().orEmpty().ifEmpty { "www.workbuddy.cn" }
+        val rawDomain = creds[KEY_DOMAIN]?.trim().orEmpty()
+        val domain = when {
+            region == Region.INTL &&
+                (rawDomain.isEmpty() || rawDomain.lowercase() in setOf("workbuddy.ai", INTL_HOST.lowercase())) ->
+                INTL_HOST
+            rawDomain.isNotEmpty() -> rawDomain
+            else -> "www.workbuddy.cn"
+        }
+        val originBase = if (region == Region.INTL) INTL_BASE else OAUTH_BASE
         val headers = buildMap {
             put("Accept", "application/json")
-            put("User-Agent", BILLING_UA)
-            put("Origin", OAUTH_BASE)
-            put("Referer", "$OAUTH_BASE/")
+            put("User-Agent", if (region == Region.INTL) INTL_UA else BILLING_UA)
+            put("Origin", originBase)
+            put("Referer", "$originBase/")
             put("X-Refresh-Token", refreshToken)
             put("X-Auth-Refresh-Source", "plugin")
             put("X-Domain", domain)
@@ -812,7 +947,12 @@ internal class WorkBuddyClient(
             }
         }
         val reply = try {
-            postJson("$CN_CHAT/v2/plugin/auth/token/refresh", headers)
+            val url = if (region == Region.INTL) {
+                "$INTL_BASE/v2/plugin/auth/token/refresh"
+            } else {
+                "$CN_CHAT/v2/plugin/auth/token/refresh"
+            }
+            postJson(url, headers)
         } catch (e: RunTimeoutException) {
             throw e
         } catch (e: IOException) {
@@ -845,42 +985,77 @@ internal class WorkBuddyClient(
         merged[KEY_ACCESS] = newAccess
         merged[KEY_REFRESH] = newRefresh
         if (newDomain.isNotEmpty()) merged[KEY_DOMAIN] = newDomain
+        merged[KEY_REGION] = region.key
         return RefreshResult.Ok(merged)
     }
 
     /* ------------------------------------------------------------------ 工具 */
 
-    private fun oauthHeaders(): Map<String, String> = mapOf(
-        "Accept" to "application/json, text/plain, */*",
-        "User-Agent" to OAUTH_UA,
-        "Origin" to OAUTH_BASE,
-        "Referer" to "$OAUTH_BASE/",
-    )
+    private fun oauthBase(region: Region): String = if (region == Region.INTL) INTL_BASE else OAUTH_BASE
 
-    private fun billingBase(creds: Map<String, String>): String {
-        val domain = creds[KEY_DOMAIN].orEmpty().lowercase()
-        return if (domain.contains("workbuddy.cn")) WORK_BILLING else CN_BILLING
+    private fun oauthPlatform(region: Region): String = if (region == Region.INTL) INTL_PLATFORM else "workbuddy"
+
+    private fun oauthHeaders(region: Region = Region.CN): Map<String, String> = buildMap {
+        val base = oauthBase(region)
+        put("Accept", "application/json, text/plain, */*")
+        put("User-Agent", OAUTH_UA)
+        put("Origin", base)
+        put("Referer", "$base/")
+        if (region == Region.INTL) {
+            put("X-Domain", INTL_HOST)
+            put("X-No-Authorization", "true")
+            put("X-No-User-Id", "true")
+            put("X-No-Enterprise-Id", "true")
+            put("X-No-Department-Info", "true")
+        }
     }
 
-    private fun isGlobal(creds: Map<String, String>): Boolean =
-        creds[KEY_DOMAIN].orEmpty().lowercase().contains("workbuddy.ai")
+    private fun billingBase(creds: Map<String, String>): String {
+        val domain = creds[KEY_DOMAIN].orEmpty().trim().trimEnd('/')
+        if (regionOf(creds) == Region.INTL) {
+            val lower = domain.lowercase()
+            if (domain.isNotEmpty() && lower != "workbuddy.ai" && lower != INTL_HOST.lowercase()) {
+                if (domain.startsWith("http://", ignoreCase = true) ||
+                    domain.startsWith("https://", ignoreCase = true)
+                ) return domain
+                return "https://$domain"
+            }
+            return INTL_BASE
+        }
+        return if (domain.lowercase().contains("workbuddy.cn")) WORK_BILLING else CN_BILLING
+    }
 
     private fun billingHeaders(
         creds: Map<String, String>,
         base: String,
         accessToken: String = creds[KEY_ACCESS].orEmpty(),
     ): Map<String, String> = buildMap {
+        val region = regionOf(creds)
         val uid = creds[KEY_UID].orEmpty()
         val enterprise = creds[KEY_ENTERPRISE].orEmpty()
-        val domain = creds[KEY_DOMAIN].orEmpty()
+        val domain = creds[KEY_DOMAIN].orEmpty().trim()
+            .let { value ->
+                if (region == Region.INTL && value.lowercase() in setOf("workbuddy.ai", INTL_HOST.lowercase())) {
+                    INTL_HOST
+                } else {
+                    value
+                }
+            }
+            .ifEmpty { if (region == Region.INTL) INTL_HOST else "" }
         put("Authorization", "Bearer $accessToken")
         put("Accept", "application/json")
-        put("Accept-Language", "zh-CN")
-        put("User-Agent", BILLING_UA)
+        put("Accept-Language", if (region == Region.INTL) "en-US,en;q=0.9" else "zh-CN")
+        put("User-Agent", if (region == Region.INTL) INTL_UA else BILLING_UA)
         put("Origin", base)
         put("Referer", "$base/")
         put("X-Requested-With", "XMLHttpRequest")
         put("X-CodeBuddy-Request", "1")
+        if (region == Region.INTL) {
+            put("X-Client-Version", INTL_CLIENT_VERSION)
+            put("X-Client-Platform", "windows")
+            put("X-Client-Product", INTL_PLATFORM)
+            put("X-Request-ID", UUID.randomUUID().toString().replace("-", ""))
+        }
         if (uid.isNotEmpty()) {
             put("X-User-Id", uid)
             put("X-Machine-ID", stableId("machine", uid))
@@ -928,11 +1103,18 @@ internal class WorkBuddyClient(
 
     private fun looksAlready(message: String): Boolean = ALREADY_REGEX.containsMatchIn(message)
 
-    /** 明确的「没有签到活动」：已知业务码 10002 或文案。其它错误码不算，按失败处理。 */
+    /** 明确的「没有签到活动」：已知业务码 10002 / 1003 / 12302 或文案。其它错误码不算，按失败处理。 */
     private fun isNoActivity(env: Envelope): Boolean {
-        if (env.code == 10002) return true
+        if (env.code == 10002 || env.code == 1003 || env.code == 12302) return true
         val text = env.msg.lowercase()
         return text.contains("no activity") || env.msg.contains("没有签到活动") || env.msg.contains("无签到活动")
+    }
+
+    private fun isRiskDenied(env: Envelope): Boolean = env.code == 11140
+
+    private fun isChannelDenied(env: Envelope): Boolean {
+        val blob = env.msg + " " + env.raw?.toString().orEmpty()
+        return blob.contains("11-128")
     }
 
     private fun isEnterpriseDenial(status: Int, env: Envelope): Boolean {

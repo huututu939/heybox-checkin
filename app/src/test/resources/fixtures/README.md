@@ -14,4 +14,5 @@
 `baidupan/` 是 2026-12-28 按 Sitoi/dailycheckin 与 xvkong233/qlscript 的公开响应形状整理的比例夹具，BDUSS/STOKEN 为测试假值，尚未用真实账号复核。
 `workbuddy/` 是 2026-12-28 按 L0NE-6/WorkBuddy-Daily 与 88lin/workbuddy-auto-signin 的公开响应形状整理的比例夹具，accessToken/uid/积分为测试假值，尚未用真实账号复核。
 其中 `growth_*.json` 是成长中心领奖那一套（任务表、礼包、补偿、活动页、补登、兑换、盲盒、Buddy 旅行），同样按上游公开响应整理，尚未用真实账号复核。
+`workbuddy/intl_*.json` 是 2026-12-31 按 wbmux（HMuSeaB/wbmux）公开的 WorkBuddy AI 国际版实测响应形状整理的比例夹具，令牌/uid/积分为测试假值，插件 OAuth 路径尚未用真实国际账号复核。
 `oppo/` 是 2026-12-28 按 AutoOPPO / QL_TimingScript / rh-docs 的公开协议整理的比例夹具；`activity_page*.html` 是活动页里 `window.__DSL__` / `window.__APP__` 的形状，活动 id 与签到组件名均为测试假值，尚未用真实账号复核。

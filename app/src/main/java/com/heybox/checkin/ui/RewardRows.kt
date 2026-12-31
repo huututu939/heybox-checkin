@@ -121,6 +121,9 @@ internal object RewardRows {
             Field("growth", gain = true) { v -> "成长中心 +$v" },
             Field("energy", gain = true) { v -> "能量 +$v" },
             Field("days", gain = false) { v -> "连签 $v 天" },
+            Field("month_days", gain = false) { v -> "本月累计 $v 天" },
+            // 月度奖励已计入当天的 credit，只是说明，不重复当增量
+            Field("bonus", gain = false, visible = { it > 0 }) { v -> "含月度奖励 +$v" },
         )
         Platform.OPPO -> listOf(
             Field("points", gain = true) { v -> "积分 +$v" },

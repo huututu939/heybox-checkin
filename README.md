@@ -35,7 +35,7 @@
 | 再漫画 | 网页登录 | 每日签到领积分 |
 | 起点读书 | App 抓包凭据 | 每日签到，查看连签天数与本周进度 |
 | 百度网盘 | 百度账号网页登录 | 成长值签到（超级会员）、每日答题、PC 积分签到 |
-| WorkBuddy | 官方授权页登录 | 每日签到领积分，并领取成长中心里已完成任务的奖励、礼包、补登与兑换 |
+| WorkBuddy | 官方授权页登录（国内版 / 国际版） | 每日签到领积分；国内版另领成长中心里已完成任务的奖励、礼包、补登与兑换，国际版看当月累计 3/7/14 天奖励 |
 | OPPO商城 | 网页登录 | 每日签到领积分，累计签到到档位时领券 |
 | 自定义配方 | 粘贴或导入 YAML 配方 | 按配方里的步骤签到与领奖，支持 Cookie 与 md5 / hmac 签名（最多 20 份） |
 
@@ -111,7 +111,7 @@
 | 再漫画 | 再漫画官方网页登录：账号密码、手机验证码或 QQ、微博登录 |
 | 起点读书 | 从起点读书 App 的「福利中心」抓包一次，粘贴 QDInfo、SDKSign、ywkey、ywguid 四项凭据；ywkey 过期后需要重新抓 |
 | 百度网盘 | 百度账号官方登录页；已经在盒签登录过贴吧的话，同一份百度账号会话多半还在，确认一下即可 |
-| WorkBuddy | 官方授权页：手机号、微信、QQ 或邮箱登录，完成后自动保存凭据 |
+| WorkBuddy | 官方授权页：登录页顶部可选国内版或国际版；国内版用手机号、微信、QQ 或邮箱，国际版用 Google、Email、企业 SSO 或 One ID；应用内打不开时可用系统浏览器打开授权链接 |
 | OPPO商城 | OPPO 账号官方网页登录（手机号 + 短信验证码）；任意手机号都能注册 OPPO 账号 |
 
 自定义配方走单独入口：在「添加平台 → 自定义配方」粘贴或导入 YAML 配方，填好配方声明的凭据（公开接口配方可以没有凭据）并试运行通过后启用；也可从「Agent 模式」配合仓库里的 [agent-skill](agent-skill/) 让电脑上的 Agent 写草稿，启用同样要你自己在 App 里点。
@@ -258,6 +258,6 @@ keyPassword=密钥密码
 
 本项目以 **MIT License** 发布，完整文本见 [LICENSE](LICENSE)。
 
-小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与游戏签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）、[`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）；米游社社区打卡的 BBS 接口与 DS 参考 [`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；杉果的签到接口按官网任务中心的公开请求实现；微博的超话列表与签到按网页端公开请求实现；天翼云盘的扫码登录、换会话与续期参考并移植自 [`wes-lin/cloud189-sdk`](https://github.com/wes-lin/cloud189-sdk)（MIT）；什么值得买的 App 签到签名与 `sk` 生成参考并移植自 [`hex-ci/smzdm_script`](https://github.com/hex-ci/smzdm_script)（MIT）；夸克网盘的扫码登录与凭据计算参考并移植自 [`nircikt/magpie-kbot`](https://github.com/nircikt/magpie-kbot)（MIT）；vivo 社区的签到接口按官网社区页的公开请求实现；再漫画的网页登录与签到流程参考 [`WeMingT/zaimanhua-auto-chick-in`](https://github.com/WeMingT/zaimanhua-auto-chick-in)（MIT）；起点读书的 App 签到签名与福利中心接口按公开的 qdapi 实现整理；百度网盘的成长值签到与每日答题参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）的 baiduwp 模块，PC 积分签到按客户端公开请求实现；WorkBuddy 的授权登录、签到状态/领取错误码处理与成长中心领奖流程参考 [`L0NE-6/WorkBuddy-Daily`](https://github.com/L0NE-6/WorkBuddy-Daily)（MIT）与 [`88lin/workbuddy-auto-signin`](https://github.com/88lin/workbuddy-auto-signin)（MIT）；OPPO商城的登录、活动发现与签到按商城官网公开请求实现。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于盒签 → 开源许可」展示同一份文本。
+小黑盒的签到与分享流程、请求签名、设备指纹实现参考并移植自 [`Cansiny0320/heybox-daily`](https://github.com/Cansiny0320/heybox-daily)（MIT）与 [`XiaHouSheng/heybox-core`](https://github.com/XiaHouSheng/heybox-core)（MIT）；贴吧、网易云音乐的登录态判定与签到流程参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）；米游社的 DS 签名与游戏签到接口参考 [`seriaati/genshin.py`](https://github.com/seriaati/genshin.py)（MIT）、[`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；森空岛的 cred / sign 流程参考 [`GuGuMur/nonebot-plugin-skland-arksign`](https://github.com/GuGuMur/nonebot-plugin-skland-arksign)（MIT）；库街区的鸣潮活动签到参考 [`NameHitherto/browser-checkin`](https://github.com/NameHitherto/browser-checkin)（MIT）；米游社社区打卡的 BBS 接口与 DS 参考 [`Womsxd/MihoyoBBSTools`](https://github.com/Womsxd/MihoyoBBSTools)（MIT）与 [`Marchen-orz/MiyoQian`](https://github.com/Marchen-orz/MiyoQian)（MIT）；杉果的签到接口按官网任务中心的公开请求实现；微博的超话列表与签到按网页端公开请求实现；天翼云盘的扫码登录、换会话与续期参考并移植自 [`wes-lin/cloud189-sdk`](https://github.com/wes-lin/cloud189-sdk)（MIT）；什么值得买的 App 签到签名与 `sk` 生成参考并移植自 [`hex-ci/smzdm_script`](https://github.com/hex-ci/smzdm_script)（MIT）；夸克网盘的扫码登录与凭据计算参考并移植自 [`nircikt/magpie-kbot`](https://github.com/nircikt/magpie-kbot)（MIT）；vivo 社区的签到接口按官网社区页的公开请求实现；再漫画的网页登录与签到流程参考 [`WeMingT/zaimanhua-auto-chick-in`](https://github.com/WeMingT/zaimanhua-auto-chick-in)（MIT）；起点读书的 App 签到签名与福利中心接口按公开的 qdapi 实现整理；百度网盘的成长值签到与每日答题参考 [`Sitoi/dailycheckin`](https://github.com/Sitoi/dailycheckin)（MIT）的 baiduwp 模块，PC 积分签到按客户端公开请求实现；WorkBuddy 的授权登录、签到状态/领取错误码处理与成长中心领奖流程参考 [`L0NE-6/WorkBuddy-Daily`](https://github.com/L0NE-6/WorkBuddy-Daily)（MIT）、[`88lin/workbuddy-auto-signin`](https://github.com/88lin/workbuddy-auto-signin)（MIT）与 [`HMuSeaB/wbmux`](https://github.com/HMuSeaB/wbmux)（MIT）；OPPO商城的登录、活动发现与签到按商城官网公开请求实现。第三方许可全文见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，App 内「关于盒签 → 开源许可」展示同一份文本。
 
-> 本项目为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘、vivo 社区、再漫画、起点读书、百度网盘、WorkBuddy、OPPO商城官方均无任何关联或授权。因使用本工具产生的账号风险或数据异常，由使用者自行承担。
+> 本项目为非官方客户端，与小黑盒、哔哩哔哩、百度贴吧、网易云音乐、米哈游、鹰角网络、库洛游戏、杉果、微博、中国电信、什么值得买、夸克网盘、vivo 社区、再漫画、起点读书、百度网盘、WorkBuddy（含国内版、国际版）、OPPO商城官方均无任何关联或授权。因使用本工具产生的账号风险或数据异常，由使用者自行承担。
