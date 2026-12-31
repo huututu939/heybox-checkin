@@ -17,6 +17,7 @@ import com.heybox.checkin.ui.DayState
 import com.heybox.checkin.ui.RewardRows
 import com.heybox.checkin.ui.WeekCell
 import com.heybox.checkin.ui.todayGains
+import com.heybox.checkin.work.platformExecutionReady
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -60,6 +61,20 @@ class CustomPlatformTest {
         assertNull(AccountRef.parse("custom:-1"))
         assertEquals(AccountRef(Platform.BILIBILI, 1), AccountRef.parse("bilibili:1"))
         assertNull(AccountRef.parse("bilibili:2"))
+    }
+
+    @Test
+    fun `不用凭据的自定义配方也能通过执行前检查`() {
+        // 公开接口配方没有声明任何凭据：Cookie 为空不算未登录
+        assertTrue(platformExecutionReady(Platform.CUSTOM, null, hasCredentials = true))
+        assertTrue(platformExecutionReady(Platform.CUSTOM, emptyMap(), hasCredentials = true))
+        // 声明了凭据却没填齐：还是要拦住
+        assertFalse(platformExecutionReady(Platform.CUSTOM, null, hasCredentials = false))
+        assertFalse(platformExecutionReady(Platform.CUSTOM, mapOf("session" to ""), hasCredentials = false))
+        // 内置平台规则不变：没有 Cookie 就是未登录
+        assertFalse(platformExecutionReady(Platform.BILIBILI, null, hasCredentials = false))
+        assertFalse(platformExecutionReady(Platform.BILIBILI, emptyMap(), hasCredentials = true))
+        assertTrue(platformExecutionReady(Platform.BILIBILI, mapOf("SESSDATA" to "x"), hasCredentials = true))
     }
 
     @Test

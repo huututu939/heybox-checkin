@@ -522,11 +522,18 @@ class CheckInService : Service() {
         lease: RunLock.Lease,
     ) {
         val cookies = AccountRegistry.cookies(this, ref)
-        if (cookies.isNullOrEmpty()) {
+        // 自定义配方可以完全不声明凭据（公开接口就能签到），此时没有 Cookie 不是未登录；
+        // 就绪与否看配方声明的凭据键是否填齐。内置平台仍按有没有 Cookie 判断。
+        val hasCredentials = AccountRegistry.hasCredentials(this, ref)
+        if (!platformExecutionReady(ref.platform, cookies, hasCredentials)) {
             finish(
                 ref,
                 false,
-                "还没有登录${ref.platform.label}账号，打开 App 登录一次再开启定时",
+                if (ref.platform == Platform.CUSTOM) {
+                    "自定义配方凭据还没填完，打开 App 补全后再执行"
+                } else {
+                    "还没有登录${ref.platform.label}账号，打开 App 登录一次再开启定时"
+                },
                 runDay = runDay,
             )
             return
@@ -543,7 +550,7 @@ class CheckInService : Service() {
             context = this,
             platform = ref.platform,
             ref = ref,
-            cookies = cookies,
+            cookies = cookies.orEmpty(),
             options = options,
             transport = Platforms.budgetTransport(this, budget),
             skipShare = skipShare,
@@ -1233,3 +1240,16 @@ class CheckInService : Service() {
         }
     }
 }
+
+/**
+ * 执行前是否具备凭据。
+ *
+ * 内置平台必须有凭据（Cookie）才算登录；自定义配方可以完全不声明凭据
+ * （纯公开接口就能签到），这时凭据为空不代表未登录，以配方声明的凭据键
+ * 是否填齐（[hasCredentials]）为准。
+ */
+internal fun platformExecutionReady(
+    platform: Platform,
+    cookies: Map<String, String>?,
+    hasCredentials: Boolean,
+): Boolean = if (platform == Platform.CUSTOM) hasCredentials else !cookies.isNullOrEmpty()
