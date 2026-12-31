@@ -18,6 +18,7 @@ import com.heybox.checkin.core.recipe.RecipeEngine
 import com.heybox.checkin.core.recipe.RecipeValidationException
 import com.heybox.checkin.core.recipe.RecipeYaml
 import com.heybox.checkin.core.recipe.UrlProbeHttp
+import com.heybox.checkin.core.recipe.initiallyRequiredCredentialKeys
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetAddress
@@ -68,11 +69,13 @@ internal class AndroidAgentRepository(context: Context) : AgentRepository {
     private val store = CustomStore(appContext)
     private val platformStore = PlatformStore(appContext)
 
-    private fun credentialsComplete(recipeId: String, origin: String?, spec: CredentialSpec): Boolean {
-        if (spec.allKeys.isEmpty()) return true
+    private fun credentialsComplete(recipe: Recipe?, recipeId: String, origin: String?): Boolean {
+        if (recipe == null) return false
+        val required = recipe.initiallyRequiredCredentialKeys()
+        if (required.isEmpty()) return true
         if (origin.isNullOrEmpty()) return false
         val stored = store.credentialsFor(recipeId, origin)
-        return spec.allKeys.all { !stored[it].isNullOrBlank() }
+        return required.all { !stored[it].isNullOrBlank() }
     }
 
     private fun draftSummary(draft: CustomDraft): AgentRecipeSummary {
@@ -86,7 +89,7 @@ internal class AndroidAgentRepository(context: Context) : AgentRepository {
             enabled = false,
             pendingUpdate = draft.pendingForEnabled,
             credentialKeys = spec,
-            hasCredentials = recipe != null && credentialsComplete(draft.recipeId, recipe.origin, spec),
+            hasCredentials = recipe != null && credentialsComplete(recipe, draft.recipeId, recipe.origin),
             updatedAt = draft.updatedAt,
         )
     }
@@ -104,7 +107,7 @@ internal class AndroidAgentRepository(context: Context) : AgentRepository {
             enabled = true,
             pendingUpdate = false,
             credentialKeys = spec,
-            hasCredentials = recipe != null && credentialsComplete(account.recipeId, origin, spec),
+            hasCredentials = recipe != null && credentialsComplete(recipe, account.recipeId, origin),
             slot = account.slot,
             paused = platformStore.paused(ref),
             updatedAt = account.enabledAt,
@@ -145,7 +148,7 @@ internal class AndroidAgentRepository(context: Context) : AgentRepository {
             recipeId = account.recipeId,
             name = account.name,
             baseUrl = account.baseUrl,
-            hasCredentials = recipe != null && credentialsComplete(account.recipeId, origin, spec),
+            hasCredentials = recipe != null && credentialsComplete(recipe, account.recipeId, origin),
             paused = platformStore.paused(ref),
             lastResult = platformStore.lastResult(ref),
             lastRunAt = runCatching { platformStore.history(ref).firstOrNull()?.at }.getOrNull(),

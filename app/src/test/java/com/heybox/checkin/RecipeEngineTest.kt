@@ -9,6 +9,7 @@ import com.heybox.checkin.core.recipe.RecipeClient
 import com.heybox.checkin.core.recipe.RecipeEngine
 import com.heybox.checkin.core.recipe.RecipeResult
 import com.heybox.checkin.core.recipe.RecipeYaml
+import com.heybox.checkin.core.recipe.initiallyRequiredCredentialKeys
 import com.heybox.checkin.data.FailureKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -528,5 +529,121 @@ class RecipeEngineTest {
         assertFalse(fail.success)
         assertEquals(FailureKind.SESSION, fail.errorKind)
         assertEquals(true, fail.sessionExpired)
+    }
+
+    private val loginYaml = """
+        schema: heybox-recipe/1
+        id: login-test.daily
+        name: 登录签到
+        baseUrl: https://example.com
+        credential:
+          cookies: [token, session, PHPSESSID]
+          secrets: [account, password]
+        steps:
+          - name: login
+            method: POST
+            path: /api/login
+            body:
+              type: json
+              content:
+                account: "{{ cred.account }}"
+                password: "{{ cred.password }}"
+            expect: { http: 200 }
+            save_credential:
+              token: "$.token"
+          - name: sign
+            path: /api/sign
+            expect: { http: 200 }
+        success:
+          all: ["http_status == 200"]
+    """.trimIndent()
+
+    @Test
+    fun `账号密码登录配方可以先留空 Cookie`() {
+        val recipe = RecipeYaml.parse(loginYaml)
+        assertEquals(listOf("account", "password"), recipe.initiallyRequiredCredentialKeys())
+        assertEquals(listOf("session"), RecipeYaml.parse(t0Yaml).initiallyRequiredCredentialKeys())
+
+        val transport = FakeTransport { request ->
+            when (request.url) {
+                "https://example.com/api/login" -> {
+                    assertNull(request.headers["Cookie"])
+                    assertTrue(request.body.orEmpty().contains("\"account\":\"u\""))
+                    assertTrue(request.body.orEmpty().contains("\"password\":\"p\""))
+                    resp(
+                        """{"token":"t1"}""",
+                        headers = mapOf(
+                            "Set-Cookie" to listOf("session=s1; Path=/", "PHPSESSID=p1; Path=/"),
+                        ),
+                    )
+                }
+                "https://example.com/api/sign" -> {
+                    val cookie = request.headers["Cookie"].orEmpty()
+                    assertTrue(cookie, cookie.contains("token=t1"))
+                    assertTrue(cookie, cookie.contains("session=s1"))
+                    assertTrue(cookie, cookie.contains("PHPSESSID=p1"))
+                    resp("ok")
+                }
+                else -> throw AssertionError("意外请求：${request.url}")
+            }
+        }
+        val result = run(
+            loginYaml,
+            mapOf(
+                "token" to "",
+                "session" to "",
+                "PHPSESSID" to "",
+                "account" to "u",
+                "password" to "p",
+            ),
+            transport,
+        )
+        assertTrue(result.error, result.success)
+        assertEquals(mapOf("token" to "t1", "session" to "s1", "PHPSESSID" to "p1"), result.refreshedCookies)
+        assertEquals(2, transport.requests.size)
+    }
+
+    @Test
+    fun `可选凭据在运行时仍未产出时直接报缺少凭据`() {
+        val yaml = """
+            schema: heybox-recipe/1
+            id: login-skip.daily
+            name: 登录跳过
+            baseUrl: https://example.com
+            credential:
+              cookies: [token]
+              secrets: [account, password]
+            steps:
+              - name: login
+                if: "1 == 2"
+                method: POST
+                path: /api/login
+                body:
+                  type: json
+                  content:
+                    account: "{{ cred.account }}"
+                    password: "{{ cred.password }}"
+                expect: { http: 200 }
+                save_credential:
+                  token: "$.token"
+              - name: sign
+                path: /api/sign
+                headers:
+                  X-Token: "{{ cred.token }}"
+                expect: { http: 200 }
+            success:
+              all: ["http_status == 200"]
+        """.trimIndent()
+        val transport = FakeTransport { _ -> resp("ok") }
+        val result = run(
+            yaml,
+            mapOf("token" to "", "account" to "u", "password" to "p"),
+            transport,
+        )
+        assertFalse(result.success)
+        assertEquals("缺少凭据：token", result.error)
+        assertTrue(transport.requests.isEmpty())
+        assertEquals(1, result.steps.size)
+        assertTrue(result.steps.single().skipped)
     }
 }

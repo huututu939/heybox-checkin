@@ -91,13 +91,14 @@ internal object RecipeEngine {
         private val creds = initialCredentials.toMutableMap()
         private val vars = mutableMapOf<String, Any?>()
         private val env = Expr.buildEnv(nowMs, slot, userAgent)
+        private val declaredCredentials = recipe.credential.allKeys.toSet()
         private val steps = mutableListOf<RecipeStepOutcome>()
         private var cookiesChanged = false
         private var secretsChanged = false
         private var lastCtx: ExprContext? = null
 
         fun run(): RecipeResult {
-            val missing = recipe.credential.allKeys.filter { initialMissing(it) }
+            val missing = recipe.initiallyRequiredCredentialKeys().filter { initialMissing(it) }
             if (missing.isNotEmpty()) {
                 return failureResult(
                     message = "缺少凭据：${missing.joinToString("、")}",
@@ -126,6 +127,16 @@ internal object RecipeEngine {
                         )
                         continue
                     }
+                }
+
+                val missingNow = recipe.credential.allKeys.filter { key ->
+                    key in step.requestCredentialKeys(declaredCredentials) && initialMissing(key)
+                }
+                if (missingNow.isNotEmpty()) {
+                    return failureResult(
+                        message = "缺少凭据：${missingNow.joinToString("、")}",
+                        kind = FailureKind.OTHER,
+                    )
                 }
 
                 val urlText = try {

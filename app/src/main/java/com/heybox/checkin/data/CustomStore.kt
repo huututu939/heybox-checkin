@@ -5,6 +5,7 @@ import com.heybox.checkin.core.recipe.NetworkGuard
 import com.heybox.checkin.core.recipe.Recipe
 import com.heybox.checkin.core.recipe.RecipeValidationException
 import com.heybox.checkin.core.recipe.RecipeYaml
+import com.heybox.checkin.core.recipe.initiallyRequiredCredentialKeys
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -236,15 +237,17 @@ internal class CustomStore(context: Context) {
     }
 
     /**
-     * 声明过的凭据键都填了才算有凭据；没有声明凭据的配方直接算就绪。
+     * 首次执行前必须填写的凭据键都填了才算有凭据；没有声明凭据的配方直接算就绪。
+     * 配方步骤会在运行时产出的键（如登录换取的 Cookie）可以不填。
      */
     fun hasCredentials(ref: AccountRef): Boolean {
         val account = account(ref) ?: return false
         val recipe = parseRecipe(account.yaml) ?: return false
-        if (recipe.credential.allKeys.isEmpty()) return true
+        val required = recipe.initiallyRequiredCredentialKeys()
+        if (required.isEmpty()) return true
         val origin = NetworkGuard.originOf(account.baseUrl) ?: return false
         val stored = credentialsFor(account.recipeId, origin)
-        return recipe.credential.allKeys.all { !stored[it].isNullOrBlank() }
+        return required.all { !stored[it].isNullOrBlank() }
     }
 
     fun credentialsFor(recipeId: String, origin: String): Map<String, String> {

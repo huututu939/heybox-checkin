@@ -67,7 +67,7 @@ python3 agent-skill/client/heybox_agent.py "heybox-agent://..." test-recipe exam
    - 可选 `rewards`（自定义奖励不进今日收益卡与月报，只进记录摘要与导出历史）。
 4. **提交草稿**：`put-recipe` / `PUT_RECIPE`；校验失败会返回 `VALIDATION_FAILED` 与字段路径，按提示改 YAML 再提交。若 `id` 已启用，新提交是「待确认更新草稿」，原配方继续生效，直到用户在 App 里确认。
 5. **凭据**：
-   - 告诉用户需要在盒签 App 的「填写凭据」里填哪些项；或者
+   - 告诉用户需要在盒签 App 的「填写凭据」里填哪些项（由前序步骤 `save_credential` 或同源 `Set-Cookie` 产出的键会自动补齐，可留空）；或者
    - 在用户明确同意并已把值交给你的情况下调用 `SET_CREDENTIAL`（只提交配方声明的键；传空字符串清除该项）；值不回显、不进日志。
 6. **试运行**：`test-recipe` / `TEST_RECIPE` 干跑（不写历史、不进收益汇总、不写回 Cookie）；按返回的步骤摘要和失败信息修配方。
 7. **让用户启用**：交给用户在盒签 App 里点「启用」；你不能替用户启用或停用。
@@ -83,7 +83,7 @@ python3 agent-skill/client/heybox_agent.py "heybox-agent://..." test-recipe exam
 | `id` / `name` | 是 | 稳定 id（字母数字与 `. _ -`）/ 显示名 |
 | `baseUrl` | 是 | 根地址；相对路径基于它拼接，凭据只认同源域名（scheme+host+port） |
 | `note` | 否 | 备注 |
-| `credential.cookies` / `.secrets` | 否 | 需要用户填写的键名列表（不是值）；cookies 会在同源请求自动附在 Cookie 头里 |
+| `credential.cookies` / `.secrets` | 否 | 凭据键名列表（不是值）；cookies 会在同源请求自动附在 Cookie 头里。首次执行前用不到、会由前序步骤产出的键可以留空 |
 | `steps[]` | 是 | 顺序执行的步骤；`name` / `method`（GET/POST/PUT/PATCH/DELETE）/ `path` / `headers` / `query` / `body` / `if` / `expect.http` / `expect.json` / `save` / `save_credential` |
 | `success` | 是 | 成功条件（`all` 或 `any` 表达式列表） |
 | `rewards[]` | 否 | `key` / `label` / `unit` / `from`，结果进记录摘要与导出历史 |

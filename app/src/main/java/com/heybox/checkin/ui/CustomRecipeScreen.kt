@@ -64,6 +64,7 @@ import com.heybox.checkin.core.recipe.RecipeEngine
 import com.heybox.checkin.core.recipe.RecipeResult
 import com.heybox.checkin.core.recipe.RecipeValidationException
 import com.heybox.checkin.core.recipe.RecipeYaml
+import com.heybox.checkin.core.recipe.initiallyRequiredCredentialKeys
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AgentModeState
 import com.heybox.checkin.data.AccountRegistry
@@ -621,6 +622,7 @@ private fun RecipeReviewPage(
     val initialCredentials = remember(recipe.id, recipe.origin) {
         store.credentialsFor(recipe.id, recipe.origin)
     }
+    val requiredKeys = remember(recipe) { recipe.initiallyRequiredCredentialKeys() }
     val credValues = remember(recipe.id, recipe.origin) {
         mutableStateMapOf<String, String>().apply {
             recipe.credential.allKeys.forEach { key -> put(key, initialCredentials[key].orEmpty()) }
@@ -639,7 +641,7 @@ private fun RecipeReviewPage(
         )
 
     fun runTest() {
-        val missing = recipe.credential.allKeys.filter { credValues[it].isNullOrBlank() }
+        val missing = recipe.credential.allKeys.filter { it in requiredKeys && credValues[it].isNullOrBlank() }
         if (missing.isNotEmpty()) {
             error = "请先填写凭据：${missing.joinToString("、")}"
             return
@@ -744,8 +746,9 @@ private fun RecipeReviewPage(
             Spacer(Modifier.height(8.dp))
             for (key in recipe.credential.allKeys) {
                 val isCookie = recipe.credential.isCookie(key)
+                val optional = key !in requiredKeys
                 Text(
-                    "$key · ${if (isCookie) "Cookie" else "Secret"}",
+                    "$key · ${if (isCookie) "Cookie" else "Secret"}${if (optional) " · 可留空" else ""}",
                     style = MaterialTheme.typography.labelSmall,
                     color = Ink.muted,
                 )

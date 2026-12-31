@@ -71,6 +71,57 @@ internal object Expr {
         forEachTemplateExpr(template) { expression -> validateExpression(expression) }
     }
 
+    /**
+     * 表达式里引用到的 `cred.<key>` 键。遇到动态下标（如 `cred[var]`）时保守返回全部声明键。
+     */
+    fun credentialRefs(expression: String, declared: Set<String>): Set<String> {
+        if (declared.isEmpty()) return emptySet()
+        val out = LinkedHashSet<String>()
+        collectCredentialRefs(Parser(expression).parse(), declared, out)
+        return out
+    }
+
+    /** 模板里所有 `{{ ... }}` 表达式引用到的 `cred.<key>` 键。 */
+    fun credentialRefsInTemplate(template: String, declared: Set<String>): Set<String> {
+        if (declared.isEmpty()) return emptySet()
+        val out = LinkedHashSet<String>()
+        forEachTemplateExpr(template) { expression ->
+            out += credentialRefs(expression, declared)
+        }
+        return out
+    }
+
+    private fun collectCredentialRefs(node: Node, declared: Set<String>, out: MutableSet<String>) {
+        when (node) {
+            is Field -> {
+                val base = node.base
+                if (base is Root && base.name == "cred") {
+                    if (node.name in declared) out += node.name
+                } else {
+                    collectCredentialRefs(base, declared, out)
+                }
+            }
+            is Index -> {
+                val base = node.base
+                if (base is Root && base.name == "cred") {
+                    val literal = (node.key as? Lit)?.value
+                    if (literal is String && literal in declared) out += literal else out += declared
+                } else {
+                    collectCredentialRefs(base, declared, out)
+                }
+                collectCredentialRefs(node.key, declared, out)
+            }
+            is Unary -> collectCredentialRefs(node.operand, declared, out)
+            is Binary -> {
+                collectCredentialRefs(node.left, declared, out)
+                collectCredentialRefs(node.right, declared, out)
+            }
+            is Call -> node.args.forEach { collectCredentialRefs(it, declared, out) }
+            is Group -> collectCredentialRefs(node.inner, declared, out)
+            else -> Unit
+        }
+    }
+
     fun eval(expression: String, ctx: ExprContext): Any? = evalNode(Parser(expression).parse(), ctx)
 
     fun render(template: String, ctx: ExprContext): String {
