@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +64,8 @@ import com.heybox.checkin.data.PlatformOptions
 import com.heybox.checkin.data.PlatformStore
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.failureGuidance
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.NumberStyle
@@ -160,21 +164,13 @@ internal fun AccountDetailScreen(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
-        Spacer(Modifier.height(6.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-                Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-            }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BackCircleButton(onBack = onBack)
             Spacer(Modifier.weight(1f))
-            PlatformIcon(platform = entry.platform, iconSize = 30, description = null)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                entry.platform.label,
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 11.sp,
-            )
-            Spacer(Modifier.width(10.dp))
             val relogin = entry.expired || !entry.hasCredentials
             val resumeAction: () -> Unit = { onTogglePause(false) }
             val action: (() -> Unit)? = when {
@@ -184,52 +180,81 @@ internal fun AccountDetailScreen(
                 busy -> null
                 else -> onRun
             }
+            val actionLabel = when {
+                running -> "执行中"
+                relogin -> "重新登录"
+                entry.paused -> "继续"
+                busy -> "稍候"
+                else -> "执行"
+            }
             val actionSource = remember { MutableInteractionSource() }
-            Text(
-                when {
-                    running -> "执行中"
-                    relogin -> "重新登录"
-                    entry.paused -> "继续"
-                    busy -> "稍候"
-                    else -> "执行"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = when {
-                    relogin || running -> Ink.onAccent
-                    busy -> Ink.muted
-                    else -> Ink.onInk
-                },
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .pressScale(actionSource, pressedScale = 0.94f, enabled = action != null)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(
-                        when {
-                            relogin || running -> Ink.accent
-                            entry.paused -> Ink.ink
-                            busy -> Ink.raised
-                            else -> Ink.ink
-                        },
-                    )
-                    .then(
-                        if (action == null) {
-                            Modifier
-                        } else {
-                            Modifier.clickable(interactionSource = actionSource, onClick = action, role = Role.Button)
-                        },
-                    )
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+            if (relogin || running || busy) {
+                Text(
+                    actionLabel,
+                    style = AppType.button,
+                    color = when {
+                        busy -> Ink.ink2
+                        running || relogin -> Ink.accentText
+                        else -> Ink.ink
+                    },
+                    modifier = Modifier
+                        .pressScale(actionSource, pressedScale = 0.94f, enabled = action != null)
+                        .then(
+                            if (action == null) {
+                                Modifier
+                            } else {
+                                Modifier.clickable(
+                                    interactionSource = actionSource,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = action,
+                                )
+                            },
+                        )
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 4.dp, vertical = 13.dp),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .pressScale(actionSource, pressedScale = 0.94f, enabled = action != null)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(if (action != null) Ink.glow else Ink.well)
+                        .then(
+                            if (action == null) {
+                                Modifier
+                            } else {
+                                Modifier.clickable(
+                                    interactionSource = actionSource,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = action,
+                                )
+                            },
+                        )
+                        .padding(horizontal = 18.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(actionLabel, style = AppType.button, color = if (action != null) Ink.onGlow else Ink.ink2)
+                }
+            }
         }
-
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "${entry.platform.label} · 今日",
+            style = AppType.eyebrow,
+            color = Ink.ink2,
+            modifier = Modifier.padding(start = 2.dp),
+        )
+        Spacer(Modifier.height(2.dp))
         Text(
             entry.label,
-            style = MaterialTheme.typography.displayLarge,
+            style = AppType.detailName,
             color = Ink.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 2.dp),
         )
 
         if (running) {
@@ -239,9 +264,8 @@ internal fun AccountDetailScreen(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     stage.ifBlank { "正在执行…" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Ink.accent,
-                    fontSize = 13.sp,
+                    style = AppType.rowSub,
+                    color = Ink.accentText,
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -250,8 +274,8 @@ internal fun AccountDetailScreen(
                     .fillMaxWidth()
                     .height(4.dp)
                     .clip(RoundedCornerShape(2.dp)),
-                color = Ink.accent,
-                trackColor = Ink.raised,
+                color = Ink.accentText,
+                trackColor = Ink.well,
             )
         }
 
@@ -261,7 +285,8 @@ internal fun AccountDetailScreen(
             Spacer(Modifier.height(12.dp))
             FailureCard(
                 record = record,
-                onRelogin = onRelogin,
+                // 页头已经常驻「重新登录」时，失败卡不再重复同一个动作
+                onRelogin = if (entry.expired || !entry.hasCredentials) null else onRelogin,
                 onRun = onRun,
                 onOpenFaq = { section, question ->
                     failureFaqSection = section
@@ -434,74 +459,72 @@ internal fun AccountDetailScreen(
                     val store = remember(entry.ref) { com.heybox.checkin.data.CustomStore(context) }
                     val account = remember(entry.ref) { store.account(entry.ref) }
                     val open = onOpenCustomRecipe
-                    val customSource = remember { MutableInteractionSource() }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(
-                                if (open != null) {
-                                    Modifier
-                                        .pressScale(customSource, pressedScale = 0.98f)
-                                        .clickable(interactionSource = customSource, onClick = open)
-                                } else {
-                                    Modifier
-                                },
-                            )
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            account?.baseUrl ?: "本地 YAML 配方",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Ink.ink,
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f),
+                    InsetList {
+                        InsetRow(
+                            title = account?.baseUrl ?: "本地 YAML 配方",
+                            showDivider = false,
+                            onClick = open,
+                            trailing = if (open != null) {
+                                {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            "管理配方",
+                                            style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
+                                            color = Ink.accentText,
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
+                                    }
+                                }
+                            } else {
+                                null
+                            },
                         )
-                        if (open != null) {
-                            Spacer(Modifier.width(8.dp))
-                            Text("管理配方", style = MaterialTheme.typography.bodySmall, color = Ink.accent, fontSize = 12.sp)
-                            Spacer(Modifier.width(4.dp))
-                            Text("›", style = MaterialTheme.typography.titleMedium, color = Ink.muted, fontSize = 18.sp)
-                        }
                     }
                 }
             }
         }
 
         Spacer(Modifier.height(18.dp))
-        DetailSection("最近七天") {
-            WeekRow(cells)
-        }
+        Text(
+            "最近七天",
+            style = AppType.sectionLabel,
+            color = Ink.ink2,
+            modifier = Modifier.padding(start = 2.dp, bottom = 8.dp),
+        )
+        WeekRow(cells)
 
         Spacer(Modifier.height(18.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glass(24.dp, raised = false)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-        ) {
-            DetailTaskRow(
-                label = "暂停此账号",
-                state = null,
+        Text(
+            "账号",
+            style = AppType.sectionLabel,
+            color = Ink.ink2,
+            modifier = Modifier.padding(start = 2.dp, bottom = 8.dp),
+        )
+        InsetList {
+            InsetRow(
+                title = "暂停此账号",
+                showDivider = false,
                 trailing = {
-                    Switch(
+                    AppSwitch(
                         checked = entry.paused,
                         onCheckedChange = { onTogglePause(it) },
-                        colors = switchColors(),
-                        modifier = Modifier.semantics { contentDescription = "暂停此账号" },
+                        contentDescription = "暂停此账号",
                     )
                 },
             )
+            RowDivider(inset = 18.dp)
             val deleteSource = remember { MutableInteractionSource() }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .pressScale(deleteSource, pressedScale = 0.975f)
-                    .clickable(interactionSource = deleteSource) { askDelete = true },
+                    .heightIn(min = 54.dp)
+                    .pressScale(deleteSource, pressedScale = 0.985f)
+                    .clickable(interactionSource = deleteSource, role = Role.Button) { askDelete = true }
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("删除账号", style = MaterialTheme.typography.bodyMedium, color = Ink.error, fontSize = 14.sp)
+                Text("删除账号", style = AppType.rowTitle, color = Ink.error)
             }
         }
 
@@ -565,7 +588,7 @@ internal fun AccountDetailScreen(
 @Composable
 private fun FailureCard(
     record: RunRecord,
-    onRelogin: () -> Unit,
+    onRelogin: (() -> Unit)?,
     onRun: () -> Unit,
     onOpenFaq: (section: String, question: String?) -> Unit,
     onOpenStartupHelp: () -> Unit,
@@ -574,44 +597,42 @@ private fun FailureCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp)
-            .padding(16.dp),
+            .glass(AppRadius.Panel, raised = true)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "本次未签到",
-                style = MaterialTheme.typography.titleMedium,
+                style = AppType.sectionLabel,
                 color = Ink.error,
                 modifier = Modifier.weight(1f),
             )
-            Text(kind.label, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 11.5.sp)
+            Text(kind.label, style = AppType.caption, color = Ink.error)
         }
         Spacer(Modifier.height(6.dp))
         Text(
             record.error ?: "没有留下失败原因",
-            style = MaterialTheme.typography.bodyMedium,
+            style = AppType.note,
             color = Ink.ink,
-            fontSize = 13.sp,
         )
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             failureGuidance(kind),
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
-            lineHeight = 17.sp,
+            style = AppType.caption,
+            color = Ink.ink2,
+            lineHeight = 18.sp,
         )
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (kind) {
-                FailureKind.SESSION -> SmallAction("重新登录", Ink.error, onRelogin)
-                FailureKind.CAPTCHA -> SmallAction("查看处理方法", Ink.accent) {
+                FailureKind.SESSION -> if (onRelogin != null) SmallAction("重新登录", Ink.error, onRelogin)
+                FailureKind.CAPTCHA -> SmallAction("查看处理方法", Ink.accentText) {
                     onOpenFaq("checkin", "提示需要人机验证")
                 }
-                FailureKind.STALLED -> SmallAction("检查后台限制", Ink.accent, onOpenStartupHelp)
-                else -> SmallAction("立即重试", Ink.accent, onRun)
+                FailureKind.STALLED -> SmallAction("检查后台限制", Ink.accentText, onOpenStartupHelp)
+                else -> SmallAction("立即重试", Ink.accentText, onRun)
             }
-            SmallAction("常见问题", Ink.muted) {
+            SmallAction("常见问题", Ink.ink2) {
                 onOpenFaq(if (kind == FailureKind.SESSION) "login" else "checkin", null)
             }
         }
@@ -629,8 +650,8 @@ private fun SummaryCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp)
-            .padding(18.dp),
+            .glass(AppRadius.Hero, raised = true)
+            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 16.dp),
     ) {
         // 凭据快到期：先提醒，别等签到失败才发现登录掉了
         val daysLeft = entry.expiresAt?.let {
@@ -642,587 +663,307 @@ private fun SummaryCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pressScale(reloginSource, pressedScale = 0.975f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Ink.raised)
+                    .pressScale(reloginSource, pressedScale = 0.98f)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Ink.well)
                     .clickable(interactionSource = reloginSource, onClick = onRelogin, role = Role.Button)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(Ink.accent),
-                )
+                Box(Modifier.size(5.dp).clip(CircleShape).background(Ink.tint))
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "登录态 $daysLeft 天后到期",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = AppType.rowSub,
                     color = Ink.ink,
-                    fontSize = 12.sp,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
                     "重新登录",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                    fontSize = 12.sp,
+                    style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
+                    color = Ink.accentText,
                 )
             }
             Spacer(Modifier.height(14.dp))
         }
         when (entry.platform) {
             Platform.HEYBOX -> {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        record?.let { "H币 +${it.coinDelta}" } ?: "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            record?.let { "余额 ${it.coin}" } ?: "余额 —",
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            record?.let { "经验 ${it.exp}" } ?: "经验 —",
-                            style = NumberTiny,
-                            color = Ink.muted,
-                            fontSize = 11.sp,
-                        )
-                    }
-                }
-                if (record?.signUnpaid == true) {
-                    Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(5.dp).clip(CircleShape).background(Ink.accent))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "签到奖励暂未入账",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ink.muted,
-                            fontSize = 11.5.sp,
-                        )
-                    }
-                }
+                SummaryHero(
+                    big = record?.let { "+${it.coinDelta}" } ?: "—",
+                    unit = "H币",
+                    meta = listOf(
+                        record?.let { "余额 ${it.coin}" } ?: "余额 —",
+                        record?.let { "经验 ${it.exp}" } ?: "经验 —",
+                    ),
+                    notes = if (record?.signUnpaid == true) {
+                        listOf("签到奖励暂未入账" to Ink.accent)
+                    } else {
+                        emptyList()
+                    },
+                )
             }
             Platform.BILIBILI -> {
                 val exp = record?.rewards?.get("exp")
                 val balance = record?.balance
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (exp != null) "经验 +$exp" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (balance != null) "B币余额 $balance" else "B币余额 —",
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
-                        )
-                        // 任务确认完成、经验流水里却没有这笔。
-                        // 只说服务端没记这笔，别写成「平台侧限制」：结算慢也会这样，
-                        // 写成限制等于替 B 站宣布账号被风控。
-                        if (record?.signUnpaid == true) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "经验未入账 · 服务端未记账",
-                                style = NumberTiny,
-                                color = Ink.accent,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                SummaryHero(
+                    big = if (exp != null) "+$exp" else "—",
+                    unit = if (exp != null) "经验" else null,
+                    meta = listOf(if (balance != null) "B币余额 $balance" else "B币余额 —"),
+                    notes = if (record?.signUnpaid == true) {
+                        listOf("经验未入账 · 服务端未记账" to Ink.accent)
+                    } else {
+                        emptyList()
+                    },
+                )
             }
             Platform.TIEBA -> {
                 val forums = record?.rewards?.get("forums")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (forums != null) "$forums" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("个吧", style = NumberSmall, color = Ink.muted, fontSize = 13.sp)
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            record?.summary?.lineSequence()?.firstOrNull() ?: "—",
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                // 大数字已经说明「28 个吧」；副行只留失败/屏蔽这种异常信息，不再复述已签到数
+                val tiebaMeta = record?.summary
+                    ?.split("·")
+                    ?.map { it.trim() }
+                    ?.filter { it.isNotBlank() && !it.endsWith("已签到") }
+                    .orEmpty()
+                SummaryHero(
+                    big = forums?.toString() ?: "—",
+                    unit = if (forums != null) "个吧" else null,
+                    meta = tiebaMeta,
+                )
             }
             Platform.NETEASE -> {
                 val point = record?.rewards?.get("point")
                 val yunbei = record?.rewards?.get("yunbei")
                 val yunbeiState = record?.taskStates?.get("yunbei")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        when {
-                            point != null -> "成长值 +$point"
-                            record?.signed == true -> "今天已签"
-                            else -> "—"
-                        },
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            when {
-                                yunbei != null -> "云贝 +$yunbei"
-                                yunbeiState == "failed" -> "云贝签到失败"
-                                yunbeiState == "finish" -> "云贝已领"
-                                record?.signed == true -> "云贝未签"
-                                else -> "云贝 —"
-                            },
-                            style = NumberSmall,
-                            color = if (yunbeiState == "failed") Ink.error else Ink.muted,
-                            fontSize = 12.sp,
-                        )
-                    }
+                val yunbeiLine = when {
+                    yunbei != null -> "云贝 +$yunbei"
+                    yunbeiState == "failed" -> "云贝签到失败"
+                    yunbeiState == "finish" -> "云贝已领"
+                    record?.signed == true -> "云贝未签"
+                    else -> "云贝 —"
                 }
+                val yunbeiFailed = yunbeiState == "failed"
+                SummaryHero(
+                    big = if (point != null) "+$point" else "—",
+                    unit = if (point != null) "成长值" else null,
+                    meta = buildList {
+                        if (point == null) add(if (record?.signed == true) "今日已签" else "今日未签")
+                        if (!yunbeiFailed) add(yunbeiLine)
+                    },
+                    notes = if (yunbeiFailed) listOf(yunbeiLine to Ink.error) else emptyList(),
+                )
             }
             Platform.MIHOYO -> {
                 val signed = record?.rewards?.get("signed")
                 val roles = record?.rewards?.get("roles")
                 // 社区打卡给的米游币：以前采集了却从没显示过
                 val points = record?.rewards?.get("bbs_points")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (signed != null) "$signed 个角色" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (record?.signed == true) "今日已签" else "今日未签",
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
-                        )
-                        if (roles != null && roles > (signed ?: 0L)) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "共绑定 $roles 个角色",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                        if (points != null && points > 0L) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "米游币 +$points",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                SummaryHero(
+                    big = signed?.toString() ?: "—",
+                    unit = if (signed != null) "个角色" else null,
+                    meta = buildList {
+                        add(if (record?.signed == true) "今日已签" else "今日未签")
+                        if (roles != null && roles > (signed ?: 0L)) add("共绑定 $roles 个角色")
+                        if (points != null && points > 0L) add("米游币 +$points")
+                    },
+                )
             }
             Platform.SKLAND -> {
                 val signed = record?.rewards?.get("signed")
                 val roles = record?.rewards?.get("roles")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (signed != null) "$signed 个角色" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (record?.signed == true) "今日已签" else "今日未签",
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
-                        )
-                        if (roles != null && roles > (signed ?: 0L)) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "共绑定 $roles 个角色",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                SummaryHero(
+                    big = signed?.toString() ?: "—",
+                    unit = if (signed != null) "个角色" else null,
+                    meta = buildList {
+                        add(if (record?.signed == true) "今日已签" else "今日未签")
+                        if (roles != null && roles > (signed ?: 0L)) add("共绑定 $roles 个角色")
+                    },
+                )
             }
             Platform.KURO -> {
                 val signed = record?.rewards?.get("signed")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (signed != null) "$signed 个游戏" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (record?.signed == true) "今日已签" else "今日未签",
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
+                SummaryHero(
+                    big = signed?.toString() ?: "—",
+                    unit = if (signed != null) "个游戏" else null,
+                    meta = listOf(if (record?.signed == true) "今日已签" else "今日未签"),
+                )
             }
             Platform.SONKWO -> {
                 val beans = record?.rewards?.get("beans")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (beans != null) "+$beans 果豆" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (record?.signed == true) "今日已签" else "今日未签",
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
+                SummaryHero(
+                    big = if (beans != null) "+$beans" else "—",
+                    unit = if (beans != null) "果豆" else null,
+                    meta = listOf(if (record?.signed == true) "今日已签" else "今日未签"),
+                )
             }
             Platform.WEIBO -> {
                 val topics = record?.rewards?.get("topics")
                 val signed = record?.rewards?.get("signed")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (signed != null) "$signed 个超话" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (record?.signed == true) "今日已签" else "今日未签",
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
-                        )
-                        if (topics != null && topics > (signed ?: 0L)) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "关注 $topics 个超话",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                SummaryHero(
+                    big = signed?.toString() ?: "—",
+                    unit = if (signed != null) "个超话" else null,
+                    meta = buildList {
+                        add(if (record?.signed == true) "今日已签" else "今日未签")
+                        if (topics != null && topics > (signed ?: 0L)) add("关注 $topics 个超话")
+                    },
+                )
             }
             Platform.CLOUD189 -> {
                 val bonus = record?.rewards?.get("bonus")
                 val capacity = record?.rewards?.get("capacity")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (bonus != null) "+$bonus MB" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (record?.signed == true) "今日已签" else "今日未签",
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
-                        )
-                        if (capacity != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "总容量 ${formatCloudCapacity(capacity)}",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                SummaryHero(
+                    big = if (bonus != null) "+$bonus" else "—",
+                    unit = if (bonus != null) "MB" else null,
+                    meta = buildList {
+                        add(if (record?.signed == true) "今日已签" else "今日未签")
+                        if (capacity != null) add("总容量 ${formatCloudCapacity(capacity)}")
+                    },
+                )
             }
             Platform.SMZDM -> {
                 val days = record?.rewards?.get("days")
                 val gold = record?.rewards?.get("gold")
                 val silver = record?.rewards?.get("silver")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (days != null) "$days 天" else if (record?.signed == true) "已签" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                SummaryHero(
+                    big = days?.toString() ?: "—",
+                    unit = if (days != null) "天" else null,
+                    meta = buildList {
+                        add(
                             when {
                                 record?.signed != true -> "今日未签"
                                 days != null -> "连续签到"
                                 else -> "今日已签"
                             },
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
                         )
                         if (gold != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
+                            add(
                                 buildString {
                                     append("金币余额 $gold")
                                     if (silver != null) append(" · 碎银余额 $silver")
                                 },
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
                             )
                         }
-                    }
-                }
+                    },
+                )
             }
             Platform.QUARK -> {
                 val bonus = record?.rewards?.get("bonus")
                 val capacity = record?.rewards?.get("capacity")
                 val days = record?.rewards?.get("days")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (bonus != null) "+$bonus MB" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                SummaryHero(
+                    big = if (bonus != null) "+$bonus" else "—",
+                    unit = if (bonus != null) "MB" else null,
+                    meta = buildList {
+                        add(
                             when {
                                 record?.signed != true -> "今日未签"
                                 days != null -> "连续签到 $days 天"
                                 else -> "今日已签"
                             },
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
                         )
-                        if (capacity != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "总容量 ${formatCloudCapacity(capacity)}",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                        if (capacity != null) add("总容量 ${formatCloudCapacity(capacity)}")
+                    },
+                )
             }
             Platform.VIVO -> {
                 val points = record?.rewards?.get("points")
                 val days = record?.rewards?.get("days")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        when {
-                            points != null -> "+$points 积分"
-                            days != null -> "$days 天"
-                            record?.signed == true -> "已签"
-                            else -> "—"
-                        },
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                SummaryHero(
+                    big = when {
+                        points != null -> "+$points"
+                        days != null -> days.toString()
+                        else -> "—"
+                    },
+                    unit = when {
+                        points != null -> "积分"
+                        days != null -> "天"
+                        else -> null
+                    },
+                    meta = buildList {
+                        add(
                             when {
                                 record?.signed != true -> "今日未签"
                                 points != null -> "今日签到积分"
                                 days != null -> "连续签到"
                                 else -> "今日已签"
                             },
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
                         )
-                        if (days != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "连签 $days 天",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                        if (days != null && points != null) add("连签 $days 天")
+                    },
+                )
             }
             Platform.ZAIMANHUA -> {
                 val points = record?.rewards?.get("points")
                 val days = record?.rewards?.get("days")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        when {
-                            points != null -> "+$points 积分"
-                            days != null -> "$days 天"
-                            record?.signed == true -> "已签"
-                            else -> "—"
-                        },
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                SummaryHero(
+                    big = when {
+                        points != null -> "+$points"
+                        days != null -> days.toString()
+                        else -> "—"
+                    },
+                    unit = when {
+                        points != null -> "积分"
+                        days != null -> "天"
+                        else -> null
+                    },
+                    meta = buildList {
+                        add(
                             when {
                                 record?.signed != true -> "今日未签"
                                 points != null -> "今日签到积分"
                                 days != null -> "连续签到"
                                 else -> "今日已签"
                             },
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
                         )
-                        if (days != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "连签 $days 天",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                        if (days != null && points != null) add("连签 $days 天")
+                    },
+                )
             }
             Platform.QIDIAN -> {
                 val days = record?.rewards?.get("days")
                 val week = record?.rewards?.get("week")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        when {
-                            days != null -> "$days 天"
-                            record?.signed == true -> "已签"
-                            else -> "—"
-                        },
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                SummaryHero(
+                    big = days?.toString() ?: "—",
+                    unit = if (days != null) "天" else null,
+                    meta = buildList {
+                        add(
                             when {
                                 record?.signed != true -> "今日未签"
                                 days != null -> "连续签到"
                                 else -> "今日已签"
                             },
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
                         )
-                        if (week != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "本周签到 $week/7 天",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                        record?.balance?.let {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "点币余额 $it",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                        if (week != null) add("本周签到 $week/7 天")
+                        record?.balance?.let { add("点币余额 $it") }
+                    },
+                )
             }
             Platform.BAIDUPAN -> {
                 val growth = record?.rewards?.get("growth")
                 val days = record?.rewards?.get("days")
                 val growthValue = record?.rewards?.get("growth_value")
                 val points = record?.rewards?.get("points") ?: record?.balance
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        when {
-                            growth != null -> "+$growth"
-                            record?.signed == true -> "已签"
-                            else -> "—"
-                        },
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                SummaryHero(
+                    big = if (growth != null) "+$growth" else "—",
+                    unit = if (growth != null) "成长值" else null,
+                    meta = buildList {
+                        add(
                             when {
                                 record?.signed != true -> "今日未签"
                                 growth != null -> "今日成长值"
                                 else -> "今日已签"
                             },
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
                         )
                         if (days != null || growthValue != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
+                            add(
                                 listOfNotNull(
                                     days?.let { "连签 $it 天" },
                                     growthValue?.let { "成长值 $it" },
                                 ).joinToString(" · "),
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
                             )
                         }
-                        if (points != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "积分余额 $points",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                        if (points != null) add("积分余额 $points")
+                    },
+                )
             }
             Platform.WORKBUDDY -> {
                 val credit = record?.rewards?.get("credit")
@@ -1232,135 +973,55 @@ private fun SummaryCard(
                 val intl = workBuddyIntl || (monthDays != null && growth == null && days == null)
                 // 大字是「今天一共拿到多少积分」：签到积分 + 成长中心积分（国际版没有成长中心）。
                 val total = (credit ?: 0L) + (growth ?: 0L)
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        when {
-                            total > 0L -> "+$total"
-                            record?.signed == true -> "已签"
-                            else -> "—"
-                        },
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                val shownDays = if (intl) monthDays else days
+                SummaryHero(
+                    big = if (total > 0L) "+$total" else "—",
+                    unit = if (total > 0L) "积分" else null,
+                    meta = buildList {
+                        add(
                             when {
                                 record?.signed != true -> "今日未签"
                                 total > 0L -> "今日积分"
                                 else -> "今日已签"
                             },
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
                         )
-                        if (growth != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "成长中心 +$growth",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                        val shownDays = if (intl) monthDays else days
+                        if (growth != null) add("成长中心 +$growth")
                         if (shownDays != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                if (intl) "本月累计 $shownDays 天" else "连签 $shownDays 天",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
+                            add(if (intl) "本月累计 $shownDays 天" else "连签 $shownDays 天")
                         }
-                        record?.balance?.let {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "积分余额 $it",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                        record?.balance?.let { add("积分余额 $it") }
+                    },
+                )
             }
             Platform.OPPO -> {
                 val points = record?.rewards?.get("points")
                 val days = record?.rewards?.get("days")
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        when {
-                            points != null -> "+$points 积分"
-                            record?.signed == true -> "已签"
-                            else -> "—"
-                        },
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                SummaryHero(
+                    big = if (points != null) "+$points" else "—",
+                    unit = if (points != null) "积分" else null,
+                    meta = buildList {
+                        add(
                             when {
                                 record?.signed != true -> "今日未签"
                                 points != null -> "今日积分"
                                 else -> "今日已签"
                             },
-                            style = NumberSmall,
-                            color = Ink.muted,
-                            fontSize = 12.sp,
                         )
-                        if (days != null) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "累计 $days 天",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                        record?.balance?.let {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "积分余额 $it",
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 11.sp,
-                            )
-                        }
-                    }
-                }
+                        if (days != null) add("累计 $days 天")
+                        record?.balance?.let { add("积分余额 $it") }
+                    },
+                )
             }
             Platform.CUSTOM -> {
                 val rewardText = (record?.rewards ?: emptyMap()).entries
                     .sortedBy { it.key }
                     .joinToString(" · ") { "${it.key} +${it.value}" }
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        if (record?.signed == true) "今日已签" else "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
-                    val subtitle = when {
-                        record?.signed != true -> "今日未签"
-                        rewardText.isNotEmpty() -> rewardText
-                        else -> ""
-                    }
-                    if (subtitle.isNotEmpty()) {
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                subtitle,
-                                style = NumberSmall,
-                                color = Ink.muted,
-                                fontSize = 12.sp,
-                            )
-                        }
-                    }
+                val subtitle = when {
+                    record?.signed != true -> "今日未签"
+                    rewardText.isNotEmpty() -> rewardText
+                    else -> "今日已签"
                 }
+                SummaryHero(big = "—", meta = listOf(subtitle))
             }
         }
         // 天翼云盘、什么值得买的余额快照对账：详情页也标一句，不只藏在记录日历里
@@ -1371,11 +1032,48 @@ private fun SummaryCard(
             Spacer(Modifier.height(8.dp))
             Text(
                 "签到奖励暂未入账 · 平台账本里还没有这笔",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.accent,
-                fontSize = 11.5.sp,
+                style = AppType.rowSub,
+                color = Ink.accentText,
             )
         }
+    }
+}
+
+/** 摘要卡的 hero 内容：64/500 面板大数字 + 26 单位 + 一行说明 + 附注。 */
+@Composable
+private fun SummaryHero(
+    big: String,
+    unit: String? = null,
+    meta: List<String> = emptyList(),
+    notes: List<Pair<String, Color>> = emptyList(),
+) {
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(
+            big,
+            style = AppType.panelNumber,
+            color = Ink.ink,
+            maxLines = 1,
+        )
+        if (!unit.isNullOrBlank()) {
+            Text(
+                unit,
+                style = AppType.panelUnit,
+                color = Ink.ink2,
+                modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
+            )
+        }
+    }
+    if (meta.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            meta.filter { it.isNotBlank() }.joinToString(" · "),
+            style = AppType.rowSub,
+            color = Ink.ink2,
+        )
+    }
+    notes.forEach { (text, color) ->
+        Spacer(Modifier.height(4.dp))
+        Text(text, style = AppType.rowSub, color = color)
     }
 }
 
@@ -1397,8 +1095,13 @@ internal fun formatCloudCapacity(mb: Long): String {
 /** 详情页的小节标题 + 内容槽。 */
 @Composable
 internal fun DetailSection(title: String, content: @Composable () -> Unit) {
-    Text(title, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
-    Spacer(Modifier.height(10.dp))
+    Text(
+        title,
+        style = AppType.sectionLabel,
+        color = Ink.ink2,
+        modifier = Modifier.padding(start = 2.dp),
+    )
+    Spacer(Modifier.height(8.dp))
     content()
 }
 
@@ -1412,8 +1115,7 @@ private fun HeyboxTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "签到",
@@ -1424,8 +1126,11 @@ private fun HeyboxTaskRows(
             },
             trailing = null,
         )
+        TaskRowDivider()
         ShareTaskRow("分享帖子", SHARE_POST, enabledShares, onToggleShare)
+        TaskRowDivider()
         ShareTaskRow("分享游戏", SHARE_GAME, enabledShares, onToggleShare)
+        TaskRowDivider()
         ShareTaskRow("分享游戏评价", SHARE_REVIEW, enabledShares, onToggleShare)
     }
 }
@@ -1441,11 +1146,10 @@ private fun ShareTaskRow(
         label = label,
         state = null,
         trailing = {
-            Switch(
+            AppSwitch(
                 checked = id in enabledShares,
                 onCheckedChange = { onToggleShare(id) },
-                colors = switchColors(),
-                modifier = Modifier.semantics { contentDescription = label },
+                contentDescription = label,
             )
         },
     )
@@ -1461,21 +1165,20 @@ private fun BilibiliTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "观看视频",
             state = null,
             trailing = {
-                Switch(
+                AppSwitch(
                     checked = options.watch,
                     onCheckedChange = { onToggle("watch", it) },
-                    colors = switchColors(),
-                    modifier = Modifier.semantics { contentDescription = "观看视频" },
+                    contentDescription = "观看视频",
                 )
             },
         )
+        TaskRowDivider()
         val shareState = record?.taskStates?.get("share")
         DetailTaskRow(
             label = "分享视频",
@@ -1488,35 +1191,34 @@ private fun BilibiliTaskRows(
             },
             note = if (shareState == "blocked") "B站风控，过几天再试" else "会发动态",
             trailing = {
-                Switch(
+                AppSwitch(
                     checked = options.share,
                     onCheckedChange = { onToggle("share", it) },
-                    colors = switchColors(),
-                    modifier = Modifier.semantics { contentDescription = "分享视频" },
+                    contentDescription = "分享视频",
                 )
             },
         )
+        TaskRowDivider()
         DetailTaskRow(
             label = "漫画签到",
             state = null,
             trailing = {
-                Switch(
+                AppSwitch(
                     checked = options.manga,
                     onCheckedChange = { onToggle("manga", it) },
-                    colors = switchColors(),
-                    modifier = Modifier.semantics { contentDescription = "漫画签到" },
+                    contentDescription = "漫画签到",
                 )
             },
         )
+        TaskRowDivider()
         DetailTaskRow(
             label = "大会员权益",
             state = null,
             trailing = {
-                Switch(
+                AppSwitch(
                     checked = options.vip,
                     onCheckedChange = { onToggle("vip", it) },
-                    colors = switchColors(),
-                    modifier = Modifier.semantics { contentDescription = "大会员权益" },
+                    contentDescription = "大会员权益",
                 )
             },
         )
@@ -1532,15 +1234,15 @@ private fun TiebaTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "关注吧签到",
             state = null,
-            note = "失败不影响其它",
+            note = null,
             trailing = null,
         )
+        TaskRowDivider()
         DetailTaskRow(
             label = "单次上限",
             state = null,
@@ -1561,8 +1263,7 @@ private fun NeteaseTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "每日签到",
@@ -1573,6 +1274,7 @@ private fun NeteaseTaskRows(
             },
             trailing = null,
         )
+        TaskRowDivider()
         val yunbeiState = record?.taskStates?.get("yunbei")
         DetailTaskRow(
             label = "云贝签到",
@@ -1583,6 +1285,7 @@ private fun NeteaseTaskRows(
             },
             trailing = null,
         )
+        TaskRowDivider()
         val vipState = record?.taskStates?.get("vip")
         DetailTaskRow(
             label = "黑胶乐签",
@@ -1595,24 +1298,23 @@ private fun NeteaseTaskRows(
             },
             note = if (options.vipSign) "会员领成长值" else null,
             trailing = {
-                Switch(
+                AppSwitch(
                     checked = options.vipSign,
                     onCheckedChange = { onToggle("vip_sign", it) },
-                    colors = switchColors(),
-                    modifier = Modifier.semantics { contentDescription = "黑胶乐签" },
+                    contentDescription = "黑胶乐签",
                 )
             },
         )
+        TaskRowDivider()
         DetailTaskRow(
             label = "登录态续期",
             state = null,
             note = "过期自动换一张",
             trailing = {
-                Switch(
+                AppSwitch(
                     checked = options.autoRenew,
                     onCheckedChange = { onToggle("auto_renew", it) },
-                    colors = switchColors(),
-                    modifier = Modifier.semantics { contentDescription = "登录态续期" },
+                    contentDescription = "登录态续期",
                 )
             },
         )
@@ -1629,11 +1331,11 @@ private fun MihoyoTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         // 游戏清单按枚举来：以后加新游戏只改 MihoyoGame 一处
-        MihoyoGame.entries.forEach { game ->
+        MihoyoGame.entries.forEachIndexed { index, game ->
+            if (index > 0) TaskRowDivider()
             MihoyoGameRow(game.label, game.id, options, record, onToggle)
         }
     }
@@ -1649,10 +1351,10 @@ private fun SklandTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         MihoyoGameRow("明日方舟", "arknights", options, record, onToggle)
+        TaskRowDivider()
         MihoyoGameRow("终末地", "endfield", options, record, onToggle)
     }
 }
@@ -1678,11 +1380,10 @@ private fun MihoyoGameRow(
             else -> null
         },
         trailing = {
-            Switch(
+            AppSwitch(
                 checked = enabled,
                 onCheckedChange = { onToggle(key, it) },
-                colors = switchColors(),
-                modifier = Modifier.semantics { contentDescription = label },
+                contentDescription = label,
             )
         },
     )
@@ -1707,8 +1408,7 @@ private fun MihoyoBbsRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "酒馆打卡",
@@ -1730,12 +1430,11 @@ private fun MihoyoBbsRow(
                 else -> null
             },
             trailing = {
-                Switch(
+                AppSwitch(
                     checked = enabled,
                     onCheckedChange = onToggle,
                     enabled = !busy,
-                    colors = switchColors(),
-                    modifier = Modifier.semantics { contentDescription = "酒馆打卡" },
+                    contentDescription = "酒馆打卡",
                 )
             },
         )
@@ -1744,15 +1443,15 @@ private fun MihoyoBbsRow(
         if (enabled && !captcha) {
             Text(
                 "重新扫码",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.accent,
-                fontSize = 12.sp,
+                style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
+                color = Ink.accentText,
                 modifier = Modifier
+                    .padding(start = 18.dp, bottom = 10.dp)
                     .pressScale(rescanSource, pressedScale = 0.92f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.accent.copy(alpha = 0.12f))
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Ink.tint.copy(alpha = 0.12f))
                     .clickable(interactionSource = rescanSource) { onRescan() }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
     }
@@ -1768,10 +1467,10 @@ private fun KuroTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         MihoyoGameRow("鸣潮", "wuthering", options, record, onToggle)
+        TaskRowDivider()
         MihoyoGameRow("战双", "pgr", options, record, onToggle)
     }
 }
@@ -1782,8 +1481,7 @@ private fun SonkwoTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "每日签到",
@@ -1802,8 +1500,7 @@ private fun WeiboTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "超话签到",
@@ -1823,8 +1520,7 @@ private fun Cloud189TaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "每日签到",
@@ -1844,8 +1540,7 @@ private fun SmzdmTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "每日签到",
@@ -1867,8 +1562,7 @@ private fun QuarkTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "每日签到",
@@ -1890,8 +1584,7 @@ private fun VivoTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "每日签到",
@@ -1913,8 +1606,7 @@ private fun ZaimanhuaTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "每日签到",
@@ -1936,8 +1628,7 @@ private fun OppoTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "每日签到",
@@ -1967,8 +1658,7 @@ private fun QidianTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(
             label = "每日签到",
@@ -2005,11 +1695,12 @@ private fun BaiduPanTaskRows(record: RunRecord?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(label = "成长值签到", state = state("growth"), note = note("growth"))
+        TaskRowDivider()
         DetailTaskRow(label = "每日答题", state = state("answer"), note = note("answer"))
+        TaskRowDivider()
         DetailTaskRow(label = "积分签到", state = state("points"), note = note("points"))
     }
 }
@@ -2041,21 +1732,20 @@ private fun WorkBuddyTaskRows(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .glass(AppRadius.Panel, raised = true),
     ) {
         DetailTaskRow(label = "每日签到", state = state, note = note)
         if (showGrowth) {
+            TaskRowDivider()
             DetailTaskRow(
                 label = "成长中心",
                 state = growthState(record),
                 note = if (options.growth) "领已完成任务的奖励" else null,
                 trailing = {
-                    Switch(
+                    AppSwitch(
                         checked = options.growth,
                         onCheckedChange = { onToggle("growth", it) },
-                        colors = switchColors(),
-                        modifier = Modifier.semantics { contentDescription = "成长中心" },
+                        contentDescription = "成长中心",
                     )
                 },
             )
@@ -2098,19 +1788,18 @@ private fun DetailTaskRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .padding(vertical = 6.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium, color = Ink.ink, fontSize = 14.sp)
+            Text(label, style = AppType.rowTitle, color = Ink.ink)
             if (note != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     note,
-                    style = NumberTiny,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -2122,6 +1811,12 @@ private fun DetailTaskRow(
         }
         trailing?.invoke()
     }
+}
+
+/** 任务行之间的分隔线：左缩进 18dp，与面板行对齐。 */
+@Composable
+private fun TaskRowDivider() {
+    RowDivider(inset = 18.dp)
 }
 
 private enum class TaskMark { DONE, TODO, FAIL, SKIP }
@@ -2136,9 +1831,9 @@ private fun DetailTaskStatus(state: String) {
         "未开放", "无角色" -> Row(verticalAlignment = Alignment.CenterVertically) {
             TaskStatusMark(TaskMark.SKIP, state)
             Spacer(Modifier.width(5.dp))
-            Text(state, style = NumberTiny, color = Ink.muted, fontSize = 11.sp, maxLines = 1)
+            Text(state, style = AppType.rowValue, color = Ink.ink2, maxLines = 1)
         }
-        else -> Text(state, style = NumberTiny, color = Ink.muted, fontSize = 12.sp, maxLines = 1)
+        else -> Text(state, style = AppType.rowValue, color = Ink.ink2, maxLines = 1)
     }
 }
 
@@ -2147,22 +1842,16 @@ private fun TaskStatusMark(kind: TaskMark, state: String) {
     val color = when (kind) {
         TaskMark.DONE -> Ink.success
         TaskMark.FAIL -> Ink.error
-        else -> Ink.muted
-    }
-    val bg = when (kind) {
-        TaskMark.DONE -> Ink.success.copy(alpha = 0.14f)
-        TaskMark.FAIL -> Ink.error.copy(alpha = 0.14f)
-        else -> Ink.raised
+        TaskMark.TODO -> Ink.ink2
+        TaskMark.SKIP -> Ink.ink2
     }
     Box(
         modifier = Modifier
             .size(20.dp)
-            .clip(CircleShape)
-            .background(bg)
             .semantics { contentDescription = state },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(12.dp)) {
+        Canvas(Modifier.size(13.dp)) {
             val w = size.width
             val h = size.height
             val stroke = 1.6.dp.toPx()
@@ -2175,7 +1864,7 @@ private fun TaskStatusMark(kind: TaskMark, state: String) {
                     drawLine(color, Offset(w * 0.22f, h * 0.22f), Offset(w * 0.78f, h * 0.78f), strokeWidth = stroke, cap = StrokeCap.Round)
                     drawLine(color, Offset(w * 0.78f, h * 0.22f), Offset(w * 0.22f, h * 0.78f), strokeWidth = stroke, cap = StrokeCap.Round)
                 }
-                TaskMark.TODO -> drawCircle(color = color, radius = w * 0.32f, style = Stroke(width = 1.5.dp.toPx()))
+                TaskMark.TODO -> drawCircle(color = color, radius = w * 0.34f, style = Stroke(width = 1.5.dp.toPx()))
                 TaskMark.SKIP -> drawLine(color, Offset(w * 0.18f, h * 0.5f), Offset(w * 0.82f, h * 0.5f), strokeWidth = stroke, cap = StrokeCap.Round)
             }
         }
@@ -2195,61 +1884,12 @@ internal fun maxForumStepIndex(value: Int): Int {
 private fun MaxForumsStepper(value: Int, onChange: (Int) -> Unit) {
     val steps = MaxForumSteps
     val index = maxForumStepIndex(value)
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Ink.raised.copy(alpha = 0.7f))
-            .padding(horizontal = 2.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val decSource = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .pressScale(decSource, pressedScale = 0.88f, enabled = index > 0)
-                .clip(CircleShape)
-                .clickable(
-                    interactionSource = decSource,
-                    enabled = index > 0,
-                    role = Role.Button,
-                ) { onChange(steps[index - 1]) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "−",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (index == 0) Ink.muted else Ink.ink,
-                fontSize = 15.sp,
-            )
-        }
-        SpringStepValue(
-            value = "$value",
-            style = NumberSmall,
-            color = Ink.ink,
-            fontSize = 13.sp,
-            modifier = Modifier
-                .widthIn(min = 28.dp)
-                .heightIn(min = 20.dp),
-        )
-        val incSource = remember { MutableInteractionSource() }
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .pressScale(incSource, pressedScale = 0.88f, enabled = index < steps.lastIndex)
-                .clip(CircleShape)
-                .clickable(
-                    interactionSource = incSource,
-                    enabled = index < steps.lastIndex,
-                    role = Role.Button,
-                ) { onChange(steps[index + 1]) },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                "＋",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (index == steps.lastIndex) Ink.muted else Ink.ink,
-                fontSize = 15.sp,
-            )
-        }
-    }
+    MiniStepper(
+        value = "$value",
+        canDec = index > 0,
+        canInc = index < steps.lastIndex,
+        onDec = { onChange(steps[index - 1]) },
+        onInc = { onChange(steps[index + 1]) },
+        contentDescription = "单次上限 $value",
+    )
 }

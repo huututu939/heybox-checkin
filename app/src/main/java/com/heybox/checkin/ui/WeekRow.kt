@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.ui.theme.Ink
@@ -45,39 +47,53 @@ internal fun WeekRow(cells: List<WeekCell>) {
 
 @Composable
 private fun DayCell(cell: WeekCell) {
-    val accent = when (cell.state) {
-        DayState.DONE -> Ink.success
+    val markColor = when (cell.state) {
+        DayState.DONE -> if (cell.today) Ink.accentText else Ink.success
         DayState.FAILED -> Ink.error
-        DayState.SKIPPED, DayState.NONE -> Ink.muted
+        DayState.SKIPPED, DayState.NONE -> Ink.ink2
     }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(38.dp)) {
-        Text(cell.weekday, style = MaterialTheme.typography.labelSmall, color = Ink.muted, fontSize = 10.sp)
-        Spacer(Modifier.height(5.dp))
+    val borderColor = if (cell.today) Ink.tint else Ink.hairline
+    val stateText = when (cell.state) {
+        DayState.DONE -> "已完成"
+        DayState.FAILED -> "失败"
+        DayState.SKIPPED -> "已由其它入口完成"
+        DayState.NONE -> "没有记录"
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(38.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "${cell.monthDay} ${cell.weekday} $stateText"
+            },
+    ) {
+        Text(cell.weekday, style = com.heybox.checkin.ui.theme.AppType.caption, color = Ink.ink2)
+        Spacer(Modifier.height(6.dp))
         Box(
             modifier = Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(
-                    if (cell.today) Ink.success.copy(alpha = 0.14f)
-                    else Ink.surface.copy(alpha = 0.5f),
-                )
-                .border(1.dp, if (cell.today) Ink.success.copy(alpha = 0.14f) else Ink.line, RoundedCornerShape(10.dp)),
+                .size(30.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .border(1.dp, borderColor, androidx.compose.foundation.shape.CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             when (cell.state) {
-                DayState.DONE -> MiniCheck(accent)
+                DayState.DONE -> MiniCheck(markColor)
                 DayState.SKIPPED, DayState.FAILED, DayState.NONE ->
-                    Text("–", style = NumberTiny, color = accent.copy(alpha = 0.7f))
+                    Text("–", style = NumberTiny, color = markColor.copy(alpha = 0.8f))
             }
         }
-        Spacer(Modifier.height(5.dp))
-        Text(cell.monthDay, style = NumberTiny, color = Ink.muted, fontSize = 10.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            cell.monthDay,
+            style = com.heybox.checkin.ui.theme.AppType.caption.copy(fontFeatureSettings = "tnum"),
+            color = Ink.ink2,
+        )
     }
 }
 
 @Composable
 private fun MiniCheck(color: androidx.compose.ui.graphics.Color) {
-    Canvas(Modifier.size(12.dp)) {
+    Canvas(Modifier.size(14.dp)) {
         val path = Path().apply {
             moveTo(size.width * 0.15f, size.height * 0.53f)
             lineTo(size.width * 0.42f, size.height * 0.8f)
@@ -86,7 +102,7 @@ private fun MiniCheck(color: androidx.compose.ui.graphics.Color) {
         drawPath(
             path,
             color = color,
-            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
 }

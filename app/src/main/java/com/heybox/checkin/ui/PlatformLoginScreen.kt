@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,6 +61,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -72,6 +74,8 @@ import com.heybox.checkin.core.platform.kuro.KuroSmsResult
 import com.heybox.checkin.core.platform.qidian.QidianCredentials
 import com.heybox.checkin.core.platform.workbuddy.WorkBuddyClient
 import com.heybox.checkin.data.Platform
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
@@ -289,21 +293,12 @@ private fun BilibiliLoginScreen(
 
 @Composable
 private fun LoginTabs(selected: LoginMethod, onSelect: (LoginMethod) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Ink.raised)
-            .padding(3.dp),
-    ) {
-        LoginMethod.entries.forEach { method ->
-            SegmentedOption(
-                text = method.label,
-                selected = method == selected,
-                modifier = Modifier.weight(1f),
-            ) { onSelect(method) }
-        }
-    }
+    SegmentedControl(
+        options = LoginMethod.entries,
+        selected = selected,
+        onSelect = onSelect,
+        label = { it.label },
+    )
 }
 
 /* ------------------------------------------------------------------ 扫码 */
@@ -352,16 +347,13 @@ private fun SklandLoginScreen(
             LoginHead(platform = Platform.SKLAND, onBack = onBack)
         }
         Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Ink.raised)
-                .padding(3.dp),
-        ) {
-            SegmentedOption("扫码", !web, Modifier.weight(1f)) { web = false }
-            SegmentedOption("网页", web, Modifier.weight(1f)) { web = true }
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            SegmentedControl(
+                options = listOf("扫码", "网页"),
+                selected = if (web) "网页" else "扫码",
+                onSelect = { web = it == "网页" },
+                label = { it },
+            )
         }
         Spacer(Modifier.height(10.dp))
         if (web) {
@@ -599,9 +591,8 @@ private fun SklandWebLoginPane(
         hint?.let {
             Text(
                 it,
-                style = MaterialTheme.typography.bodySmall,
+                style = AppType.rowSub,
                 color = Ink.error,
-                fontSize = 12.sp,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
             )
         }
@@ -615,16 +606,14 @@ private fun SklandWebLoginPane(
             val readSource = remember { MutableInteractionSource() }
             Text(
                 "我已登录",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Ink.onInk,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                style = AppType.toolbarPill.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                color = Ink.onGlow,
                 modifier = Modifier
                     .pressScale(readSource, pressedScale = 0.94f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.ink)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Ink.glow)
                     .clickable(interactionSource = readSource) { readNow() }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
             )
         }
     }
@@ -761,9 +750,8 @@ private fun QrLoginScreen(
         Spacer(Modifier.height(10.dp))
         Text(
             note,
-            style = NumberTiny,
-            color = Ink.muted,
-            fontSize = 11.sp,
+            style = AppType.rowSub,
+            color = Ink.ink2,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
         Spacer(Modifier.height(8.dp))
@@ -900,31 +888,38 @@ private fun QrLoginPane(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(Color.White)
-                .padding(20.dp),
+                .glass(AppRadius.Hero, raised = true)
+                .padding(12.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val bitmap = qr
-            if (bitmap == null) {
-                Text(
-                    error ?: "正在取二维码…",
-                    style = NumberTiny,
-                    color = Color(0xFF6B7176),
-                    fontSize = 12.sp,
-                )
-            } else {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "登录二维码",
-                    modifier = Modifier
-                        .fillMaxWidth(0.72f)
-                        .aspectRatio(1f),
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.White)
+                    .padding(20.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val bitmap = qr
+                if (bitmap == null) {
+                    Text(
+                        error ?: "正在取二维码…",
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
+                    )
+                } else {
+                    Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = "登录二维码",
+                        modifier = Modifier
+                            .fillMaxWidth(0.72f)
+                            .aspectRatio(1f),
+                    )
+                }
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
         Text(
             when (val s = state) {
                 is QrState.Waiting -> "用${platform.label} App 扫一扫"
@@ -934,43 +929,31 @@ private fun QrLoginPane(
                 is QrState.Failed -> s.message
                 is QrState.Blocked -> s.message
             },
-            style = MaterialTheme.typography.bodyMedium,
+            style = AppType.rowTitle,
             color = Ink.ink,
-            fontSize = 14.sp,
         )
         if (platform == Platform.NETEASE) {
             Spacer(Modifier.height(4.dp))
             Text(
                 "同一台手机装了网易云时，用另一台设备扫码",
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
         }
         if (state is QrState.Blocked && onUsePhone != null) {
-            Spacer(Modifier.height(12.dp))
-            val phoneSource = remember { MutableInteractionSource() }
-            Text(
-                "改用手机号登录 →",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Ink.accent,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
-                modifier = Modifier
-                    .pressScale(phoneSource, pressedScale = 0.94f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.accent.copy(alpha = 0.12f))
-                    .clickable(interactionSource = phoneSource) { onUsePhone() }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            Spacer(Modifier.height(10.dp))
+            TextAction(
+                text = "改用手机号登录 →",
+                onClick = onUsePhone,
+                color = Ink.accentText,
             )
         }
         if (platform == Platform.CLOUD189) {
             Spacer(Modifier.height(4.dp))
             Text(
                 "小翼管家、支付宝也能扫",
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
         }
         Spacer(Modifier.weight(1f))
@@ -1070,68 +1053,37 @@ private fun QidianLoginScreen(
         ) {
             Text(
                 "在起点读书 App 的「福利中心」抓包一次。",
-                style = MaterialTheme.typography.bodyMedium,
+                style = AppType.rowTitle,
                 color = Ink.ink,
-                fontSize = 13.sp,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "用抓包工具抓 h5.if.qidian.com 的请求，选「复制为 cURL」直接粘到下面；也可以手动填四项：\n" +
                     "· QDInfo —— Cookie\n" +
                     "· SDKSign —— 请求头\n" +
                     "· ywkey —— Cookie（会过期，过期后要重新抓）\n" +
                     "· ywguid —— Cookie",
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 12.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
+                lineHeight = 21.sp,
             )
             Spacer(Modifier.height(14.dp))
-            OutlinedTextField(
+            NativeEditorPanel(
                 value = text,
                 onValueChange = { text = it },
+                placeholder = "QDInfo=...; SDKSign=...; ywkey=...; ywguid=...",
                 minLines = 6,
                 maxLines = 12,
-                placeholder = {
-                    Text(
-                        "QDInfo=...; SDKSign=...; ywkey=...; ywguid=...",
-                        style = NumberTiny,
-                        color = Ink.muted,
-                        fontSize = 11.sp,
-                    )
-                },
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Ink.raised,
-                    unfocusedContainerColor = Ink.raised,
-                    focusedBorderColor = Ink.accent,
-                    unfocusedBorderColor = Ink.line,
-                    focusedTextColor = Ink.ink,
-                    unfocusedTextColor = Ink.ink,
-                    cursorColor = Ink.accent,
-                ),
-                textStyle = NumberTiny,
-                modifier = Modifier.fillMaxWidth(),
             )
             error?.let {
                 Spacer(Modifier.height(8.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 12.sp)
+                Text(it, style = AppType.rowSub, color = Ink.error)
             }
             Spacer(Modifier.height(16.dp))
-            val loginSource = remember { MutableInteractionSource() }
-            Text(
-                if (loggingIn) "正在读取账号…" else "登录",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Ink.onInk,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pressScale(loginSource, pressedScale = 0.97f, enabled = !loggingIn)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (loggingIn) Ink.muted else Ink.ink)
-                    .clickable(interactionSource = loginSource, enabled = !loggingIn) { login() }
-                    .padding(vertical = 13.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            GlowButton(
+                text = if (loggingIn) "正在读取账号…" else "登录",
+                onClick = { login() },
+                enabled = !loggingIn,
             )
             Spacer(Modifier.height(20.dp))
         }
@@ -1212,31 +1164,20 @@ private fun WorkBuddyLoginScreen(
             LoginHead(platform = Platform.WORKBUDDY, onBack = onBack)
         }
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Ink.raised)
-                .padding(3.dp),
-        ) {
-            WorkBuddyClient.Region.entries.forEach { option ->
-                SegmentedOption(
-                    text = option.label,
-                    selected = option == region,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    if (region != option) region = option
-                }
-            }
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            SegmentedControl(
+                options = WorkBuddyClient.Region.entries,
+                selected = region,
+                onSelect = { if (region != it) region = it },
+                label = { it.label },
+            )
         }
         Spacer(Modifier.height(8.dp))
         if (preparing) {
             Text(
                 "正在申请登录授权…",
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
                 modifier = Modifier.padding(horizontal = 20.dp),
             )
             Spacer(Modifier.height(8.dp))
@@ -1267,9 +1208,8 @@ private fun WorkBuddyLoginScreen(
         hint?.let {
             Text(
                 it,
-                style = MaterialTheme.typography.bodySmall,
+                style = AppType.rowSub,
                 color = Ink.error,
-                fontSize = 12.sp,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp),
             )
         }
@@ -1294,16 +1234,14 @@ private fun WorkBuddyLoginScreen(
             val retrySource = remember { MutableInteractionSource() }
             Text(
                 "重试",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Ink.onInk,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                style = AppType.toolbarPill.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                color = Ink.onGlow,
                 modifier = Modifier
                     .pressScale(retrySource, pressedScale = 0.94f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.ink)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Ink.glow)
                     .clickable(interactionSource = retrySource) { retryTick += 1 }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
             )
         }
     }
@@ -1314,16 +1252,13 @@ private fun WorkBuddyLinkAction(text: String, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Text(
         text,
-        style = MaterialTheme.typography.bodySmall,
-        color = Ink.muted,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.sp,
+        style = AppType.rowSub.copy(fontWeight = FontWeight.Medium),
+        color = Ink.ink2,
         modifier = Modifier
             .pressScale(source, pressedScale = 0.94f)
-            .clip(RoundedCornerShape(999.dp))
-            .background(Ink.raised)
+            .glass(shape = RoundedCornerShape(percent = 50), raised = false, clear = true)
             .clickable(interactionSource = source, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
+            .padding(horizontal = 12.dp, vertical = 14.dp),
     )
 }
 
@@ -1431,9 +1366,8 @@ private fun WebLoginPane(
         note?.let {
             Text(
                 it,
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
             )
         }
@@ -1467,7 +1401,7 @@ private fun WebLoginPane(
                         .background(Ink.canvas.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("正在读取账号…", style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
+                    Text("正在读取账号…", style = AppType.rowSub, color = Ink.ink2)
                 }
             }
         }
@@ -1477,9 +1411,8 @@ private fun WebLoginPane(
         hint?.let {
             Text(
                 it,
-                style = MaterialTheme.typography.bodySmall,
+                style = AppType.rowSub,
                 color = Ink.error,
-                fontSize = 12.sp,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
             )
         }
@@ -1489,33 +1422,19 @@ private fun WebLoginPane(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val pasteSource = remember { MutableInteractionSource() }
-            Text(
-                "粘贴 Cookie",
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .pressScale(pasteSource, pressedScale = 0.92f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.surface.copy(alpha = 0.9f))
-                    .clickable(interactionSource = pasteSource) { pasteOpen = true }
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            GlassButton(text = "粘贴 Cookie", onClick = { pasteOpen = true })
             Spacer(Modifier.weight(1f))
             val checkSource = remember { MutableInteractionSource() }
             Text(
                 "我已登录",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Ink.onInk,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                style = AppType.toolbarPill.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                color = Ink.onGlow,
                 modifier = Modifier
                     .pressScale(checkSource, pressedScale = 0.94f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.ink)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Ink.glow)
                     .clickable(interactionSource = checkSource) { checkNow() }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
             )
         }
     }
@@ -1543,47 +1462,28 @@ private fun WebLoginPane(
                     if (platform == Platform.NETEASE) "\nMUSIC_U 是 HttpOnly，要从请求头里复制。" else "",
             )
             Spacer(Modifier.height(10.dp))
-            OutlinedTextField(
+            NativeEditorPanel(
                 value = pasteText,
                 onValueChange = { pasteText = it },
+                placeholder = when (platform) {
+                    Platform.TIEBA -> "BDUSS=...; STOKEN=..."
+                    Platform.NETEASE -> "MUSIC_U=...; __csrf=..."
+                    Platform.MIHOYO -> "ltoken=...; ltuid=...; cookie_token=..."
+                    Platform.SONKWO -> "access_token=...; id=...; refresh_token=..."
+                    Platform.WEIBO -> "SUB=...; SUBP=..."
+                    Platform.SMZDM -> "sess=...; smzdm_id=..."
+                    Platform.VIVO -> "refresh_token=...; BBS-CSRF-TOKEN=..."
+                    Platform.ZAIMANHUA -> "lginfo=...; addinfo=...; token=..."
+                    Platform.BAIDUPAN -> "BDUSS=...=..."
+                    Platform.OPPO -> "source_type=504; s_channel=h5_m; ..."
+                    else -> "SESSDATA=...; bili_jct=...; DedeUserID=..."
+                },
                 minLines = 3,
                 maxLines = 6,
-                placeholder = {
-                    Text(
-                        when (platform) {
-                            Platform.TIEBA -> "BDUSS=...; STOKEN=..."
-                            Platform.NETEASE -> "MUSIC_U=...; __csrf=..."
-                            Platform.MIHOYO -> "ltoken=...; ltuid=...; cookie_token=..."
-                            Platform.SONKWO -> "access_token=...; id=...; refresh_token=..."
-                            Platform.WEIBO -> "SUB=...; SUBP=..."
-                            Platform.SMZDM -> "sess=...; smzdm_id=..."
-                            Platform.VIVO -> "refresh_token=...; BBS-CSRF-TOKEN=..."
-                            Platform.ZAIMANHUA -> "lginfo=...; addinfo=...; token=..."
-                            Platform.BAIDUPAN -> "BDUSS=...=..."
-                            Platform.OPPO -> "source_type=504; s_channel=h5_m; ..."
-                            else -> "SESSDATA=...; bili_jct=...; DedeUserID=..."
-                        },
-                        style = NumberTiny,
-                        color = Ink.muted,
-                        fontSize = 11.sp,
-                    )
-                },
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Ink.raised,
-                    unfocusedContainerColor = Ink.raised,
-                    focusedBorderColor = Ink.accent,
-                    unfocusedBorderColor = Ink.line,
-                    focusedTextColor = Ink.ink,
-                    unfocusedTextColor = Ink.ink,
-                    cursorColor = Ink.accent,
-                ),
-                textStyle = NumberTiny,
-                modifier = Modifier.fillMaxWidth(),
             )
             pasteError?.let {
                 Spacer(Modifier.height(6.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 12.sp)
+                Text(it, style = AppType.rowSub, color = Ink.error)
             }
             DialogActions(
                 primary = "登录",
@@ -1655,20 +1555,28 @@ private fun WebLoginPane(
 
 @Composable
 private fun LoginHead(platform: Platform, onBack: () -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
-        Spacer(Modifier.weight(1f))
-        PlatformIcon(platform = platform, iconSize = 26)
-        Spacer(Modifier.width(6.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BackCircleButton(onBack = onBack)
+        Spacer(Modifier.width(10.dp))
         Text(
             "登录${platform.label}",
-            style = MaterialTheme.typography.bodyMedium,
+            style = AppType.pageTitle,
             color = Ink.ink,
-            fontWeight = FontWeight.Medium,
-            fontSize = 15.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
+        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+            PlatformIcon(
+                platform = platform,
+                iconSize = 22,
+                description = null,
+                boxed = false,
+            )
+        }
     }
 }
 
@@ -2012,24 +1920,13 @@ private fun KuroLoginScreen(
             LoginHead(platform = Platform.KURO, onBack = onBack)
         }
         Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Ink.raised)
-                .padding(3.dp),
-        ) {
-            SegmentedOption(
-                text = "网页登录",
-                selected = web,
-                modifier = Modifier.weight(1f),
-            ) { web = true }
-            SegmentedOption(
-                text = "手机号",
-                selected = !web,
-                modifier = Modifier.weight(1f),
-            ) { web = false }
+        Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            SegmentedControl(
+                options = listOf("网页登录", "手机号"),
+                selected = if (web) "网页登录" else "手机号",
+                onSelect = { web = it == "网页登录" },
+                label = { it },
+            )
         }
         Spacer(Modifier.height(10.dp))
         if (web) {
@@ -2181,9 +2078,8 @@ private fun KuroWebLoginPane(
         hint?.let {
             Text(
                 it,
-                style = MaterialTheme.typography.bodySmall,
+                style = AppType.rowSub,
                 color = Ink.error,
-                fontSize = 12.sp,
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp),
             )
         }
@@ -2197,16 +2093,14 @@ private fun KuroWebLoginPane(
             val readSource = remember { MutableInteractionSource() }
             Text(
                 "我已登录",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Ink.onInk,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 13.sp,
+                style = AppType.toolbarPill.copy(fontSize = 15.sp, lineHeight = 20.sp),
+                color = Ink.onGlow,
                 modifier = Modifier
                     .pressScale(readSource, pressedScale = 0.94f)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.ink)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Ink.glow)
                     .clickable(interactionSource = readSource) { readNow() }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
             )
         }
     }
@@ -2327,106 +2221,51 @@ private fun KuroPhoneForm(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glass(24.dp)
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-        ) {
-            OutlinedTextField(
+        ListPanel {
+            NativeFieldRow(
                 value = phone,
                 onValueChange = { phone = it.filter(Char::isDigit).take(11) },
-                singleLine = true,
-                placeholder = {
-                    Text("手机号", style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
-                },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Ink.raised,
-                    unfocusedContainerColor = Ink.raised,
-                    focusedBorderColor = Ink.accent,
-                    unfocusedBorderColor = Ink.line,
-                    focusedTextColor = Ink.ink,
-                    unfocusedTextColor = Ink.ink,
-                    cursorColor = Ink.accent,
-                ),
-                textStyle = NumberTiny,
-                modifier = Modifier.fillMaxWidth(),
+                label = "手机号",
+                keyboardType = KeyboardType.Phone,
             )
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it.filter(Char::isDigit) },
-                    singleLine = true,
-                    placeholder = {
-                        Text("短信验证码", style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
-                    },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Ink.raised,
-                        unfocusedContainerColor = Ink.raised,
-                        focusedBorderColor = Ink.accent,
-                        unfocusedBorderColor = Ink.line,
-                        focusedTextColor = Ink.ink,
-                        unfocusedTextColor = Ink.ink,
-                        cursorColor = Ink.accent,
-                    ),
-                    textStyle = NumberTiny,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(10.dp))
-                val codeSource = remember { MutableInteractionSource() }
-                Text(
-                    when {
-                        sending -> "发送中…"
-                        countdown > 0 -> "${countdown}s"
-                        else -> "获取验证码"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (sending || countdown > 0) Ink.muted else Ink.accent,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    modifier = Modifier
-                        .pressScale(codeSource, pressedScale = 0.92f, enabled = !sending && countdown == 0)
-                        .clip(RoundedCornerShape(999.dp))
-                        .clickable(
-                            interactionSource = codeSource,
-                            enabled = !sending && countdown == 0,
-                        ) { sendCode() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                )
-            }
-
-            hint?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
-            }
-            error?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 12.sp)
-            }
-
-            Spacer(Modifier.height(16.dp))
-            val loginSource = remember { MutableInteractionSource() }
-            Text(
-                if (loggingIn) "正在登录…" else "登录",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Ink.onInk,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .pressScale(loginSource, pressedScale = 0.97f, enabled = !loggingIn)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (loggingIn) Ink.muted else Ink.ink)
-                    .clickable(interactionSource = loginSource, enabled = !loggingIn) { login() }
-                    .padding(vertical = 13.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            RowDivider(inset = 18.dp)
+            NativeFieldRow(
+                value = code,
+                onValueChange = { code = it.filter(Char::isDigit) },
+                label = "短信验证码",
+                keyboardType = KeyboardType.Number,
+                trailing = {
+                    val codeSource = remember { MutableInteractionSource() }
+                    TextAction(
+                        text = when {
+                            sending -> "发送中…"
+                            countdown > 0 -> "${countdown}s"
+                            else -> "获取验证码"
+                        },
+                        onClick = { sendCode() },
+                        enabled = !sending && countdown == 0,
+                        color = Ink.accentText,
+                    )
+                },
             )
         }
+
+        hint?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, style = AppType.rowSub, color = Ink.ink2)
+        }
+        error?.let {
+            Spacer(Modifier.height(8.dp))
+            Text(it, style = AppType.rowSub, color = Ink.error)
+        }
+
+        Spacer(Modifier.height(16.dp))
+        GlowButton(
+            text = if (loggingIn) "正在登录…" else "登录",
+            onClick = { login() },
+            enabled = !loggingIn,
+        )
+        Spacer(Modifier.height(20.dp))
     }
 }
 

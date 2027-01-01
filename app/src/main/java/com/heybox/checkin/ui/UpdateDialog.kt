@@ -33,6 +33,7 @@ import com.heybox.checkin.BuildConfig
 import com.heybox.checkin.data.ApkInstaller
 import com.heybox.checkin.data.AutoUpdate
 import com.heybox.checkin.data.UpdateInfo
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import java.io.File
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -182,37 +183,36 @@ internal fun UpdateDialog(
                 Row(verticalAlignment = Alignment.Top) {
                     Text(
                         item.section,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Ink.accent,
-                        fontSize = 10.sp,
-                        letterSpacing = 0.sp,
+                        style = AppType.caption.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                        color = Ink.accentText,
                         maxLines = 1,
                         modifier = Modifier
                             // 大字体下让标签自己变宽，别把「新增」压成两行
-                            .widthIn(min = 30.dp)
+                            .widthIn(min = 32.dp)
                             .padding(top = 2.dp, end = 8.dp),
                     )
                     Text(
                         item.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        lineHeight = 18.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
+                        lineHeight = 20.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(6.dp))
             }
             if (info.changes.size > shown.size) {
                 Spacer(Modifier.height(2.dp))
                 val changesSource = remember { MutableInteractionSource() }
                 Text(
                     "全部 ${info.changes.size} 条改动 →",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
+                    style = AppType.rowSub.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                    color = Ink.accentText,
                     modifier = Modifier
                         .pressScale(changesSource, pressedScale = 0.94f)
-                        .clickable(interactionSource = changesSource) { openUrl(context, info.url) },
+                        .clickable(interactionSource = changesSource) { openUrl(context, info.url) }
+                        .padding(vertical = 14.dp),
                 )
             }
         } else {
@@ -221,9 +221,9 @@ internal fun UpdateDialog(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     notes,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    lineHeight = 18.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
+                    lineHeight = 20.sp,
                 )
             }
         }
@@ -235,7 +235,7 @@ internal fun UpdateDialog(
                 DialogBody("覆盖安装，登录态与历史保留。")
                 if (cellular) {
                     Spacer(Modifier.height(6.dp))
-                    DialogBody("移动网络，建议连 WiFi 再下。", color = Ink.accent)
+                    DialogBody("移动网络，建议连 WiFi 再下。", color = Ink.accentText)
                 }
             }
 
@@ -254,15 +254,15 @@ internal fun UpdateDialog(
                     LinearProgressIndicator(
                         progress = { p },
                         modifier = Modifier.fillMaxWidth(),
-                        color = Ink.accent,
-                        trackColor = Ink.raised,
+                        color = Ink.accentText,
+                        trackColor = Ink.well,
                         strokeCap = StrokeCap.Round,
                     )
                 } else {
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth(),
-                        color = Ink.accent,
-                        trackColor = Ink.raised,
+                        color = Ink.accentText,
+                        trackColor = Ink.well,
                     )
                 }
             }
@@ -275,41 +275,43 @@ internal fun UpdateDialog(
 
             is UpdateStage.Failed -> DialogBody(
                 "更新失败：${s.reason}",
-                color = MaterialTheme.colorScheme.error,
+                color = Ink.error,
             )
         }
 
         Spacer(Modifier.height(10.dp))
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             val downloadSource = remember { MutableInteractionSource() }
             Text(
                 "浏览器下载",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.accent,
+                style = AppType.rowSub.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                color = Ink.accentText,
                 modifier = Modifier
                     .pressScale(downloadSource, pressedScale = 0.94f)
                     .clickable(interactionSource = downloadSource) {
                         openUrl(context, info.url)
                         onDismiss()
-                    },
+                    }
+                    .padding(vertical = 14.dp),
             )
             if (onSkip != null) {
                 Text(
                     " · ",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.line,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                 )
                 val skipSource = remember { MutableInteractionSource() }
                 Text(
                     "跳过这个版本",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                     modifier = Modifier
                         .pressScale(skipSource, pressedScale = 0.94f)
                         .clickable(interactionSource = skipSource) {
                             onSkip()
                             onDismiss()
-                        },
+                        }
+                        .padding(vertical = 14.dp),
                 )
             }
         }

@@ -161,7 +161,7 @@ internal fun AchievementCelebrationDialog(
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        listOf(Color(0xFF2F2619), Color(0xFF14100C), Color(0xFF090807)),
+                        listOf(Color(0xFF2B2114), Color(0xFF120F0B), Color(0xFF050506)),
                     ),
                 )
                 .clickable(
@@ -184,7 +184,7 @@ internal fun AchievementCelebrationDialog(
                         val inner = min(size.width, size.height) * 0.18f
                         val outer = max(size.width, size.height) * 0.72f
                         drawLine(
-                            color = Color(0xFFFFD28C).copy(alpha = if (i % 2 == 0) 0.13f else 0.06f),
+                            color = Color(0xFFF3CB84).copy(alpha = if (i % 2 == 0) 0.13f else 0.06f),
                             start = Offset(cx + dx * inner, cy + dy * inner),
                             end = Offset(cx + dx * outer, cy + dy * outer),
                             strokeWidth = if (i % 2 == 0) 2.2f else 1.2f,
@@ -200,7 +200,7 @@ internal fun AchievementCelebrationDialog(
                     val y = size.height * (0.18f + r2 * 0.46f) - drift * size.height * 0.12f
                     val alpha = (if (drift < 0.25f) drift / 0.25f else (1f - drift) / 0.75f).coerceIn(0f, 1f) * 0.7f
                     drawCircle(
-                        color = Color(0xFFFFE8AD).copy(alpha = alpha),
+                        color = Color(0xFFF3CB84).copy(alpha = alpha),
                         radius = 1.8f + (i % 4),
                         center = Offset(x, y),
                     )
@@ -221,10 +221,10 @@ internal fun AchievementCelebrationDialog(
                 ) {
                     Text(
                         if (hero.hidden) "隐藏勋章 · 解锁" else "${hero.rarity.label}勋章 · 解锁",
-                        color = Color(0xFFD8B87A),
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.2.sp,
+                        color = Color(0xFFF3CB84),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.2.sp,
                     )
                     Spacer(Modifier.height(10.dp))
                     Box(
@@ -260,9 +260,9 @@ internal fun AchievementCelebrationDialog(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         hero.title,
-                        color = Color(0xFFF8F1E4),
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF5F5F7),
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -271,9 +271,9 @@ internal fun AchievementCelebrationDialog(
                     Text(
                         if (sorted.size > 1) "同一批解锁 ${sorted.size} 枚勋章"
                         else "新勋章已收入你的成就墙",
-                        color = Color(0xFFF8F1E4).copy(alpha = 0.66f),
-                        fontSize = 10.5.sp,
-                        lineHeight = 16.sp,
+                        color = Color(0xFFF5F5F7).copy(alpha = 0.66f),
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
                         textAlign = TextAlign.Center,
                     )
                     if (sorted.size > 1) {
@@ -296,8 +296,8 @@ internal fun AchievementCelebrationDialog(
                                     Spacer(Modifier.height(5.dp))
                                     Text(
                                         def.title,
-                                        color = Color(0xFFF8F1E4).copy(alpha = 0.82f),
-                                        fontSize = 8.5.sp,
+                                        color = Color(0xFFF5F5F7).copy(alpha = 0.82f),
+                                        fontSize = 11.sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         textAlign = TextAlign.Center,
@@ -311,21 +311,21 @@ internal fun AchievementCelebrationDialog(
                     Box(
                         modifier = Modifier
                             .pressScale(buttonSource, pressedScale = 0.95f)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFFFFF1D6).copy(alpha = 0.10f))
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(Color(0xFFF3CB84))
                             .clickable(
                                 interactionSource = buttonSource,
                                 role = Role.Button,
                                 onClick = onDismiss,
                             )
-                            .padding(horizontal = 38.dp, vertical = 11.dp),
+                            .padding(horizontal = 38.dp, vertical = 14.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             "收下",
-                            color = Color(0xFFF8F1E4),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF111113),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }

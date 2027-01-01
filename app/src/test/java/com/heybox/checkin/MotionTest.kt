@@ -12,7 +12,7 @@ import kotlin.math.PI
 /**
  * 弹簧 token 与进场闸门。
  *
- * 参数是动效原型里跟用户一起调定的「活泼」档，钉住它们防止手滑改漂；
+ * 参数是动效原型里和用户一起调定的「沉稳」档，钉住它们防止手滑改漂；
  * 换算与缩放规则同样锁住——系统动画倍率为 0 时必须直接到位。
  */
 class MotionTest {
@@ -22,25 +22,25 @@ class MotionTest {
     }
 
     @Test
-    fun `活泼档六个 token 数值定稿`() {
-        assertClose(0.20f, MotionToken.Press.response, message = "Press response")
-        assertClose(0.48f, MotionToken.Press.damping, message = "Press damping")
-        assertClose(0.30f, MotionToken.Control.response, message = "Control response")
-        assertClose(0.58f, MotionToken.Control.damping, message = "Control damping")
+    fun `沉稳档六个 token 数值定稿`() {
+        assertClose(0.22f, MotionToken.Press.response, message = "Press response")
+        assertClose(0.80f, MotionToken.Press.damping, message = "Press damping")
+        assertClose(0.32f, MotionToken.Control.response, message = "Control response")
+        assertClose(0.86f, MotionToken.Control.damping, message = "Control damping")
         assertClose(0.42f, MotionToken.Bounce.response, message = "Bounce response")
-        assertClose(0.52f, MotionToken.Bounce.damping, message = "Bounce damping")
+        assertClose(0.82f, MotionToken.Bounce.damping, message = "Bounce damping")
         assertClose(0.46f, MotionToken.Page.response, message = "Page response")
-        assertClose(0.68f, MotionToken.Page.damping, message = "Page damping")
-        assertClose(0.40f, MotionToken.Sheet.response, message = "Sheet response")
-        assertClose(0.62f, MotionToken.Sheet.damping, message = "Sheet damping")
-        assertClose(0.35f, MotionToken.Settle.response, message = "Settle response")
+        assertClose(0.95f, MotionToken.Page.damping, message = "Page damping")
+        assertClose(0.42f, MotionToken.Sheet.response, message = "Sheet response")
+        assertClose(0.90f, MotionToken.Sheet.damping, message = "Sheet damping")
+        assertClose(0.36f, MotionToken.Settle.response, message = "Settle response")
         assertClose(1.00f, MotionToken.Settle.damping, message = "Settle damping")
     }
 
     @Test
     fun `response 换算成弹簧刚度`() {
         // k = (2π / response)²
-        val expected = ((2.0 * PI / 0.20).toFloat() * (2.0 * PI / 0.20).toFloat())
+        val expected = ((2.0 * PI / 0.22).toFloat() * (2.0 * PI / 0.22).toFloat())
         assertClose(expected, MotionToken.Press.stiffness(1f), tolerance = 0.5f, message = "Press 刚度")
         assertTrue("周期越短越硬", MotionToken.Bounce.stiffness(1f) < MotionToken.Press.stiffness(1f))
         assertTrue("周期越长越软", MotionToken.Bounce.stiffness(1f) < MotionToken.Control.stiffness(1f))

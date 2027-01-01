@@ -62,6 +62,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.heybox.checkin.ui.theme.Ink
+import com.heybox.checkin.ui.theme.LocalAtmosphere
+import com.heybox.checkin.ui.theme.nativeAtmosphere
 import kotlin.math.abs
 import kotlinx.coroutines.launch
 import com.heybox.checkin.core.platform.PlatformRecordSync
@@ -202,6 +204,8 @@ internal fun HomeScreen(
     previewRunning: Boolean = false,
     /** 走查用：循环演示「待执行 → 执行中 → 已完成」，专门看完成那一刻的动效。 */
     previewMotion: Boolean = false,
+    /** 走查用：所有账号都已完成（看「重跑全部」长按按钮与全完成首屏）。 */
+    previewAllDone: Boolean = false,
     /** 走查用：直接打开运行状态页。 */
     previewStatus: Boolean = false,
     /** 走查用：直接打开保活向导。 */
@@ -398,7 +402,13 @@ internal fun HomeScreen(
         accounts, resumeTick, previewHistory, dataTick, runningRef, stage, dayTick, motionPhase,
     ) {
         if (previewHistory != null) {
-            val base = previewStates(accounts, previewPendingAt)
+            val base = if (previewAllDone) {
+                accounts.associate { entry ->
+                    entry.ref to AccountCardState(AccountState.DONE, "已完成", "09:12")
+                }
+            } else {
+                previewStates(accounts, previewPendingAt)
+            }
             val target = accounts.firstOrNull { it.hasCredentials && !it.paused }?.ref
             if (previewMotion && target != null) {
                 base + (target to when (motionPhase) {
@@ -896,11 +906,10 @@ internal fun HomeScreen(
     // 不在「今天」页时，系统返回先回今天，而不是直接退出 App
     BackHandler(enabled = tab != HomeTab.Today && !secondaryVisible) { tab = HomeTab.Today }
 
-    // 页面层的后景由 App 层传进来（弹窗也要折射它）
-    // 底栏平时只折射静态背景层：页面层每帧要把整页重录一遍（等于整页画两遍），
-    // 滚动时那一半的开销全在它身上。弹窗打开时才用页面层，那时页面也不动。
-    val rootBackdrop = LocalBackdrop.current
-    val barBackdrop = rootBackdrop ?: pageBackdrop
+    // Native 氛围档位：今天（且没有二级页 / 搜索）用 Scenic，其余页 Quiet
+    val atmosphere = LocalAtmosphere.current
+    val scenic = tab == HomeTab.Today && !secondaryVisible
+    androidx.compose.runtime.SideEffect { atmosphere.scenic = scenic }
 
     val pendingCount = accounts.count {
         val kind = states[it.ref]?.kind
@@ -922,17 +931,16 @@ internal fun HomeScreen(
         }
     }
     val nextText = when {
-        // N 已经在「执行 N」按钮和分组标题里；这里只说最近一次什么时候跑
+        // 进度说「签了几个」，这里只说下一次什么时候跑；待签到/要处理由 Hero 状态行自己报
         pendingCount > 0 && soonestPending != null ->
-            "最近 ${formatClock(soonestPending, System.currentTimeMillis())}"
+            "下次 ${formatClock(soonestPending, System.currentTimeMillis())}"
         pendingCount > 0 -> ""
-        accounts.isEmpty() -> "还没有账号"
-        states.values.any { it.kind == AccountState.EXPIRED || it.kind == AccountState.NONE } ->
-            "有账号需要重新登录"
+        accounts.isEmpty() -> ""
+        // 要处理已经显示在 Hero 状态行里，不再重复一句「有账号需要重新登录」
+        states.values.any { it.kind == AccountState.EXPIRED || it.kind == AccountState.NONE } -> ""
         // 暂停的账号没有待执行，但也不能算「全部已完成」——它今天可能压根没跑
         pausedCount > 0 && pausedCount == accounts.size -> "全部账号已暂停"
         pausedCount > 0 -> "另有 $pausedCount 个账号已暂停"
-        // 全部完成时数字、绿色和分段条已经把状态说清，不再写一句「全部已完成」
         else -> ""
     }
 
@@ -1531,6 +1539,7 @@ internal fun HomeScreen(
                             onStatus = { showStatus = true },
                             onKeepAlive = { showKeepAlive = true },
                             onRewardAudit = { showAudit = true },
+                            onSearch = { searchOpen = true },
                             store = store,
                         )
                     }
@@ -1539,11 +1548,12 @@ internal fun HomeScreen(
 
             LiquidBottomBar(
                 modifier = Modifier.align(Alignment.BottomCenter),
-                backdrop = barBackdrop,
-                pageBackdrop = pageBackdrop,
                 tab = tab,
-                darkTheme = darkTheme,
                 onTab = { tab = it },
+                onAddPlatform = {
+                    reloginRef = null
+                    showPicker = true
+                },
             )
 
             GlobalSearchOverlay(
@@ -1922,7 +1932,8 @@ private fun PageLayer(
     anim: LayerAnim,
     content: @Composable (HomePage) -> Unit,
 ) {
-    val bg = Ink.canvas
+    val atmosphere = LocalAtmosphere.current
+    val scenic = page == HomePage.Main && atmosphere.scenic
     // 这一页的内容**永远**从下面那个 Box 里画出去。
     // Compose 按调用点分组：同一个页面的内容换个调用点画，这一层的组合就被拆掉重建，
     // remember 全丢——今天页的进场进度、滚动位置、列表状态全归零，
@@ -1930,6 +1941,7 @@ private fun PageLayer(
     Box(
         Modifier
             .fillMaxSize()
+            .nativeAtmosphere(scenic = scenic)
             .graphicsLayer {
                 // 最上面那页整层滑动（含底色），推进时它从右边盖进来
                 if (role == LayerRole.Top && anim.active) {
@@ -1940,8 +1952,7 @@ private fun PageLayer(
                         size.width * p
                     }
                 }
-            }
-            .background(bg),
+            },
     ) {
         Box(
             Modifier

@@ -45,6 +45,8 @@ internal fun Modifier.pressScale(
         val s = 1f - progress.value * (1f - pressedScale)
         scaleX *= s
         scaleY *= s
+        // Native 按压反馈：透明度 0.7 + 轻微缩小
+        alpha *= 1f - 0.3f * progress.value
     }
 }
 

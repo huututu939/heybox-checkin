@@ -59,7 +59,9 @@ import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.ui.theme.HeyboxTheme
+import com.heybox.checkin.ui.theme.AtmosphereState
 import com.heybox.checkin.ui.theme.GlassBackdrop
+import com.heybox.checkin.ui.theme.LocalAtmosphere
 import com.heybox.checkin.ui.theme.LocalBackdrop
 import com.heybox.checkin.ui.theme.ProvideGlassQuality
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -167,13 +169,17 @@ class MainActivity : ComponentActivity() {
                 val pageBackdrop = rememberLayerBackdrop()
                 // 弹窗宿主：弹窗不再开独立窗口，改成同窗口 overlay
                 val dialogHost = remember { DialogOverlayHost() }
+                val atmosphere = remember { AtmosphereState() }
+                androidx.compose.runtime.CompositionLocalProvider(
+                    LocalAtmosphere provides atmosphere,
+                ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .layerBackdrop(bgBackdrop),
                     ) {
-                        GlassBackdrop()
+                        GlassBackdrop(scenic = atmosphere.scenic)
                     }
                     androidx.compose.runtime.CompositionLocalProvider(
                         LocalBackdrop provides bgBackdrop,
@@ -217,6 +223,7 @@ class MainActivity : ComponentActivity() {
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+                }
                 }
                 }
             }
@@ -1025,6 +1032,12 @@ private fun App(
         val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
         previewsAllowed && activity?.intent?.getBooleanExtra("preview_motion", false) == true
     }
+    // 设计走查用：所有账号都已完成（看「重跑全部」的长按按钮与全完成首屏）
+    val previewAllDone = remember {
+        val activity = context as? ComponentActivity
+        val previewsAllowed = com.heybox.checkin.BuildConfig.PREVIEW_ENABLED
+        previewsAllowed && activity?.intent?.getBooleanExtra("preview_all_done", false) == true
+    }
     // 设计走查用：直接打开运行状态页
     val previewStatus = remember {
         val activity = context as? ComponentActivity
@@ -1227,6 +1240,7 @@ private fun App(
                     previewTab = previewTab,
                     previewRunning = previewRunning,
                     previewMotion = previewMotion,
+                    previewAllDone = previewAllDone,
                     previewStatus = previewStatus,
                     previewKeepAlive = previewKeepAlive,
                     previewKeepAliveRom = previewKeepAliveRom,

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +57,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -77,6 +79,8 @@ import kotlin.math.abs
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.NumberTiny
@@ -218,7 +222,7 @@ internal fun DashboardTab(
         if (swipedRef == ref) swipedRef = null
     }
     val haptic = LocalHapticFeedback.current
-    val gapPx = with(LocalDensity.current) { 10.dp.toPx() }
+    val gapPx = 0f
     val openAccount: (AccountRef) -> Unit = { ref ->
         swipedRef = null
         onOpenAccount(ref)
@@ -246,31 +250,24 @@ internal fun DashboardTab(
     ) {
         item(key = "header") {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 val titleEnter = rememberEnter(key = "title", startMs = TodayMotion.TitleStartMs)
                 val inboxEnter = rememberEnter(key = "inbox", startMs = TodayMotion.TitleStartMs)
-                Column(
-                    modifier = Modifier.enterReveal(titleEnter, distance = 12.dp, fromScale = 0.99f),
-                ) {
-                    Text(
-                        "今天",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = Ink.ink,
-                        fontSize = 22.sp,
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        remember(dayStamp) { formatDay(System.currentTimeMillis()) },
-                        style = NumberTiny,
-                        color = Ink.muted,
-                        fontSize = 11.sp,
+                Box(Modifier.weight(1f)) {
+                    ToolbarPill(
+                        text = remember(dayStamp) { formatDay(System.currentTimeMillis()) },
+                        icon = { CalendarGlyph(Modifier.size(14.dp), color = Ink.accentText) },
+                        modifier = Modifier.enterReveal(titleEnter, distance = 12.dp, fromScale = 0.99f),
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 Row(
-                    modifier = Modifier.enterReveal(inboxEnter, distance = 12.dp, fromScale = 0.90f),
+                    modifier = Modifier
+                        .enterReveal(inboxEnter, distance = 12.dp, fromScale = 0.90f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -278,7 +275,7 @@ internal fun DashboardTab(
                     InboxButton(unread = inboxUnread, onClick = onInbox)
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(2.dp))
         }
 
         if (accounts.isNotEmpty()) {
@@ -286,43 +283,52 @@ internal fun DashboardTab(
                 // 暂停的账号不参与进度：它今天不会跑，算进分母会出现「已完成 0/1 + 全部已完成」
                 val counted = accounts.filter { states[it.ref]?.kind != AccountState.PAUSED }
                 val done = counted.count { states[it.ref]?.kind == AccountState.DONE }
-                // 可重跑的账号：有凭据、没暂停、登录没过期（过期的只能先重登）
+                val problemCount = groups[BoardGroup.PROBLEM].orEmpty().size
+                ProgressHeader(
+                    done = done,
+                    total = counted.size,
+                    pending = groups[BoardGroup.PENDING].orEmpty().size,
+                    problem = problemCount,
+                    nextText = nextText,
+                    running = running,
+                    runningLabel = runningEntry?.let { "${it.platform.label} · ${it.label}" },
+                    onProblemClick = if (grouped && problemCount > 0) {
+                        { scope.launch { scroll.animateScrollToItem(3) } }
+                    } else {
+                        null
+                    },
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+
+            // 单一主行动：待签到是单击即执行；只有全部完成后的「重跑全部」才需要长按
+            item(key = "action") {
                 val runnable = accounts.count { it.hasCredentials && !it.paused && !it.expired }
                 val actionLabel = todayActionLabel(
                     running = running,
                     pendingCount = pendingCount,
                     runnable = runnable,
                 )
-                val action = when {
-                    actionLabel == null -> null
-                    pendingCount > 0 -> onRunAll
-                    else -> onRunAllForce
+                Spacer(Modifier.height(2.dp))
+                when {
+                    running -> PrimaryRunningPill()
+                    pendingCount > 0 && actionLabel != null -> GlowButton(
+                        text = actionLabel,
+                        onClick = onRunAll,
+                        icon = { PlayGlyph(Modifier.size(18.dp), color = Ink.onGlow) },
+                    )
+                    actionLabel != null -> HoldToConfirmButton(
+                        label = actionLabel,
+                        onConfirm = onRunAllForce,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    else -> GlowButton(
+                        text = "执行",
+                        onClick = {},
+                        enabled = false,
+                    )
                 }
-                ProgressHeader(
-                    done = done,
-                    total = counted.size,
-                    nextText = nextText,
-                    actionLabel = actionLabel,
-                    onAction = action,
-                    segments = accounts.map { states[it.ref]?.kind ?: AccountState.NONE },
-                    running = running,
-                    runningLabel = runningEntry?.let { "${it.platform.label} · ${it.label}" },
-                )
-                Spacer(Modifier.height(14.dp))
-            }
-        }
-
-        // 今日收益：进度卡说「签了几个」，这张卡说「领到了什么」。
-        // 只在真有收益时出现——今天还没跑的时候没有可说的。
-        if (gains.isNotEmpty()) {
-            item(key = "gains") {
-                val (shown, rest) = splitGains(gains, GainsVisiblePlatforms)
-                TodayGainCard(
-                    gains = shown,
-                    restCount = rest,
-                    onOpenAll = onOpenGains,
-                )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(4.dp))
             }
         }
 
@@ -344,6 +350,7 @@ internal fun DashboardTab(
                     enterIndex = index,
                     groupIndex = index,
                     first = index == 0,
+                    last = index == sorted.lastIndex,
                     group = null,
                     groupItems = sorted,
                     scroll = scroll,
@@ -367,6 +374,16 @@ internal fun DashboardTab(
                         onReorder(next)
                     },
                 )
+            }
+            if (gains.isNotEmpty()) {
+                item(key = "gains") {
+                    Column {
+                        // 和上面的账号列表分开：两块面板贴在一起会像被裁掉一截
+                        Spacer(Modifier.height(16.dp))
+                        TodayGainCard(totalPlatforms = gains.size, onOpenAll = onOpenGains)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
             }
         } else {
             val problem = groups[BoardGroup.PROBLEM].orEmpty()
@@ -392,6 +409,7 @@ internal fun DashboardTab(
                         enterIndex = index,
                     groupIndex = index,
                         first = index == 0,
+                        last = index == problem.lastIndex,
                         group = BoardGroup.PROBLEM,
                     groupItems = problem,
                         scroll = scroll,
@@ -437,6 +455,7 @@ internal fun DashboardTab(
                         enterIndex = problem.size + index,
                         groupIndex = index,
                         first = index == 0,
+                        last = index == pending.lastIndex,
                         group = BoardGroup.PENDING,
                         groupItems = pending,
                         scroll = scroll,
@@ -463,6 +482,18 @@ internal fun DashboardTab(
                 }
             }
 
+            // 收益排在待办之后：先回答「还差什么」，再说「领到了什么」
+            if (gains.isNotEmpty()) {
+                item(key = "gains") {
+                    Column {
+                        // 和上面的账号列表分开：两块面板贴在一起会像被裁掉一截
+                        Spacer(Modifier.height(16.dp))
+                        TodayGainCard(totalPlatforms = gains.size, onOpenAll = onOpenGains)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+            }
+
             if (done.isNotEmpty()) {
                 item(key = "summary_done") {
                     BoardSummaryRow(
@@ -484,6 +515,7 @@ internal fun DashboardTab(
                                 enterIndex = 0,
                                 groupIndex = index,
                                 first = index == 0,
+                                last = index == done.lastIndex,
                                 group = BoardGroup.DONE,
                                 groupItems = done,
                                 scroll = scroll,
@@ -533,6 +565,7 @@ internal fun DashboardTab(
                                 enterIndex = 0,
                                 groupIndex = index,
                                 first = index == 0,
+                                last = index == paused.lastIndex,
                                 group = BoardGroup.PAUSED,
                                 groupItems = paused,
                                 scroll = scroll,
@@ -562,12 +595,6 @@ internal fun DashboardTab(
             }
         }
 
-        if (accounts.isNotEmpty() && accounts.size < MAX_ACCOUNTS_TOTAL) {
-            item(key = "add") {
-                Spacer(Modifier.height(2.dp))
-                AddPlatformRow(onAddPlatform)
-            }
-        }
         // 底栏是浮在内容上面的玻璃：留白放在列表末尾（而不是列表容器的 padding），
         // 这样内容才能滑到栏底下去——那正是玻璃该有的样子。
         item(key = "tail") { Spacer(Modifier.height(TAB_BOTTOM)) }
@@ -677,6 +704,8 @@ private fun AccountItem(
     /** 这一张属于哪一组；平铺（不分组）时是 null。 */
     group: BoardGroup?,
     first: Boolean,
+    /** 这一组里的最后一行：下圆角与分隔线靠它判断。 */
+    last: Boolean = true,
     groupItems: List<AccountEntry>,
     scroll: LazyListState,
     states: Map<AccountRef, AccountCardState>,
@@ -791,13 +820,14 @@ private fun AccountItem(
                 )
             },
     ) {
-        if (!first) Spacer(Modifier.height(10.dp))
         val state = states[entry.ref] ?: AccountCardState(AccountState.NONE, "—")
         SwipeableAccountCard(
             entry = entry,
             state = state,
             runningAny = running,
             dragRing = isDragged,
+            first = first,
+            last = last,
             enterIndex = enterIndex,
             open = swipeOpen,
             onOpenChange = onSwipeOpen,
@@ -863,6 +893,8 @@ private fun SwipeableAccountCard(
     state: AccountCardState,
     runningAny: Boolean,
     dragRing: Boolean,
+    first: Boolean,
+    last: Boolean,
     enterIndex: Int,
     open: Boolean,
     onOpenChange: (Boolean) -> Unit,
@@ -917,22 +949,22 @@ private fun SwipeableAccountCard(
                     .width(SwipeRevealDp.dp)
                     .fillMaxHeight()
                     .graphicsLayer { alpha = revealFraction }
-                    .background(Ink.raised, RoundedCornerShape(24.dp))
+                    .background(Ink.well, RoundedCornerShape(AppRadius.Panel))
                     .padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 actions.forEach { action ->
                     val isExec = action.tone == SwipeTone.Exec
-                    val tint = if (isExec) Ink.accent else Ink.ink
-                    val bg = if (isExec) Ink.accent.copy(alpha = 0.16f) else Ink.surface
+                    val tint = if (isExec) Ink.accentText else Ink.ink
+                    val bg = if (isExec) Ink.glow.copy(alpha = 0.28f) else Ink.surface
                     val source = remember(action.key) { MutableInteractionSource() }
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .pressScale(source, pressedScale = 0.93f, enabled = open)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(AppRadius.Tile))
                             .background(bg)
                             .clickable(
                                 interactionSource = source,
@@ -953,10 +985,8 @@ private fun SwipeableAccountCard(
                         Spacer(Modifier.height(3.dp))
                         Text(
                             action.label,
-                            style = MaterialTheme.typography.bodySmall,
+                            style = AppType.toolbarPill.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp),
                             color = tint,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 12.sp,
                         )
                     }
                 }
@@ -1019,6 +1049,8 @@ private fun SwipeableAccountCard(
                 state = state,
                 runningAny = runningAny,
                 dragRing = dragRing,
+                first = first,
+                last = last,
                 onClick = {
                     if (openState) {
                         openState = false
@@ -1091,40 +1123,10 @@ private fun SwipeGlyph(key: String, tint: Color) {
     }
 }
 
-/**
- * 组标题：一个小点 + 名字 + 几个。
- *
- * 「要处理」那组要点成琥珀色、字也重一点——它要处理的事跟别的不一样。
- */
+/** 组标题：section label + 计数；「要处理」用朱砂橙提醒。 */
 @Composable
 private fun BoardGroupHeader(label: String, count: Int, warn: Boolean = false) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 2.dp, top = 18.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            Modifier
-                .size(6.dp)
-                .clip(CircleShape)
-                .background(if (warn) Ink.accent else Ink.muted.copy(alpha = 0.45f)),
-        )
-        Spacer(Modifier.width(7.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (warn) Ink.ink else Ink.muted,
-            fontSize = 12.sp,
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            "($count)",
-            style = MaterialTheme.typography.labelSmall,
-            color = Ink.muted.copy(alpha = 0.75f),
-            fontSize = 12.sp,
-        )
-    }
+    SectionHeader(label = label, count = "$count 个账号", warn = warn)
 }
 
 /**
@@ -1154,9 +1156,12 @@ private fun BoardSummaryRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(pressSource, pressedScale = 0.975f)
+            .padding(top = 8.dp)
+            .heightIn(min = 54.dp)
+            .pressScale(pressSource, pressedScale = 0.985f)
+            .glass(AppRadius.Panel, raised = true)
             .clickable(interactionSource = pressSource, onClick = onToggle, role = Role.Button)
-            .padding(start = 2.dp, end = 2.dp, top = 13.dp, bottom = 13.dp),
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (marked) {
@@ -1166,37 +1171,32 @@ private fun BoardSummaryRow(
                 modifier = Modifier
                     .size(18.dp)
                     .clip(CircleShape)
-                    .background(Ink.raised),
+                    .background(Ink.well),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("–", color = Ink.muted, fontSize = 11.sp)
+                Text("–", color = Ink.ink2, fontSize = 12.sp)
             }
         }
-        Spacer(Modifier.width(9.dp))
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = Ink.muted,
-            fontSize = 13.sp,
-        )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(12.dp))
+        Text(label, style = AppType.rowTitle, color = Ink.ink)
+        Spacer(Modifier.weight(1f))
         Text(
             "$count",
-            style = NumberSmall,
-            color = Ink.ink,
-            fontSize = 13.sp,
+            style = AppType.rowValue,
+            color = Ink.ink2,
             modifier = Modifier.graphicsLayer {
                 scaleX = popScale.value
                 scaleY = popScale.value
             },
         )
-        Text(" 个", style = MaterialTheme.typography.bodyMedium, color = Ink.muted, fontSize = 13.sp)
-        Spacer(Modifier.weight(1f))
-        Text(
-            "›",
-            color = Ink.muted,
-            fontSize = 16.sp,
-            modifier = Modifier.graphicsLayer { rotationZ = rotation },
+        Text(" 个", style = AppType.rowSub, color = Ink.ink2)
+        Spacer(Modifier.width(8.dp))
+        ChevronIcon(
+            Modifier
+                .size(13.dp)
+                .graphicsLayer { rotationZ = rotation },
+            color = Ink.ink2,
+            strokeWidth = 1.8.dp,
         )
     }
 }
@@ -1210,69 +1210,52 @@ private fun BoardSummaryRow(
 internal fun todayActionLabel(running: Boolean, pendingCount: Int, runnable: Int): String? = when {
     // 正在执行时别再给按钮：重复点会起第二条串行循环，同一账号可能被跑两次
     running -> null
-    pendingCount > 0 -> "执行 $pendingCount"
-    runnable > 0 -> "一键执行"
+    pendingCount > 0 -> "执行 $pendingCount 个待签到"
+    runnable > 0 -> "重跑全部"
     else -> null
+}
+
+/** 正在执行时的占位胶囊：禁用态，只说明「在跑」，不给人再点。 */
+@Composable
+private fun PrimaryRunningPill() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 50.dp)
+            .glass(shape = RoundedCornerShape(percent = 50), raised = true)
+            .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { MarkSpinner() }
+        Spacer(Modifier.width(8.dp))
+        Text("执行中…", style = AppType.button, color = Ink.accentText)
+    }
 }
 
 /** 一个账号都还没有时的样子：只给一个入口，不堆说明。 */
 @Composable
 private fun EmptyBoard(onAddPlatform: () -> Unit) {
-    val addSource = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp, raised = false)
+            .glass(AppRadius.Panel, raised = true)
             .padding(vertical = 28.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             "还没有账号",
-            style = MaterialTheme.typography.titleMedium,
+            style = AppType.statement,
             color = Ink.ink,
-            fontSize = 15.sp,
         )
         Spacer(Modifier.height(16.dp))
-        Text(
-            "添加平台",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Ink.onInk,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 13.sp,
-            modifier = Modifier
-                .pressScale(addSource, pressedScale = 0.94f)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Ink.ink)
-                .clickable(interactionSource = addSource, onClick = onAddPlatform, role = Role.Button)
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-        )
+        Box(Modifier.width(180.dp)) {
+            GlowButton(text = "添加平台", onClick = onAddPlatform)
+        }
     }
 }
 
-/** 列表末尾的「添加平台」：虚线框，和账号卡明显不同。 */
-@Composable
-private fun AddPlatformRow(onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(52.dp)
-            .pressScale(source, pressedScale = 0.97f)
-            .clip(RoundedCornerShape(20.dp))
-            .border(
-                1.dp,
-                Ink.muted.copy(alpha = 0.45f),
-                RoundedCornerShape(20.dp),
-            )
-            .clickable(interactionSource = source, onClick = onClick, role = Role.Button),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text("＋", style = MaterialTheme.typography.titleMedium, color = Ink.muted, fontSize = 15.sp)
-        Spacer(Modifier.width(6.dp))
-        Text("添加平台", style = MaterialTheme.typography.bodyMedium, color = Ink.muted, fontSize = 13.sp)
-    }
-}
+/** 列表末尾的「添加平台」已收进底栏 FAB，正常列表不再重复这个入口。 */
 
 /**
  * 一次拖拽的现场。

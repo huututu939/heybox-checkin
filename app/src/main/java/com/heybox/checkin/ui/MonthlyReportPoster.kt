@@ -21,13 +21,13 @@ internal object MonthlyReportPoster {
     private const val WIDTH = 1080
     private const val PAD = 72
 
-    private val canvasColor = Color.parseColor("#F7F5F0")
-    private val ink = Color.parseColor("#15181A")
-    private val muted = Color.parseColor("#5F666B")
-    private val accent = Color.parseColor("#A05A12")
-    private val success = Color.parseColor("#2F7D57")
-    private val error = Color.parseColor("#A8452B")
-    private val line = Color.parseColor("#E4E1DA")
+    private val canvasColor = Color.parseColor("#F6F6F4")
+    private val ink = Color.parseColor("#111113")
+    private val muted = Color.parseColor("#6E6E73")
+    private val accent = Color.parseColor("#B4791F")
+    private val success = Color.parseColor("#3F7D58")
+    private val error = Color.parseColor("#C2452D")
+    private val line = Color.parseColor("#DCDCD8")
 
     fun render(report: MonthlyReport): Bitmap {
         val platformRows = report.platforms.size.coerceAtLeast(1)

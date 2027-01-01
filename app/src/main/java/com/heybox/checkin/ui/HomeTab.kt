@@ -12,6 +12,6 @@ internal enum class HomeTab(val label: String, val icon: TabIcon) {
 /**
  * 底栏上方要留出的滚动空间。
  *
- * 底栏是悬浮的玻璃条（64dp 高 + 16dp 离底），内容滚到底时不能被它压住。
+ * 底栏是悬浮的玻璃胶囊（62dp 高 + 20dp 离底），内容滚到底时不能被它压住。
  */
-internal val TAB_BOTTOM = 190.dp
+internal val TAB_BOTTOM = 112.dp

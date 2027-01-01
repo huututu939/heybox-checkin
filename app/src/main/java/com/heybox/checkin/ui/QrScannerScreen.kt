@@ -278,7 +278,7 @@ private fun ScanButton(text: String, primary: Boolean, onClick: () -> Unit) {
             .clip(RoundedCornerShape(999.dp))
             .background(if (primary) Color(0xFFF2F4F5) else Color.White.copy(alpha = 0.12f))
             .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(

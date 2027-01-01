@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,12 +14,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -45,12 +47,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.glass
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** 顶部胶囊提示的种类：只影响左边的小图形和颜色。 */
+/** 胶囊提示的种类：只影响左边的小图形和颜色。 */
 internal enum class ToastKind { Ok, Info, Error, Achievement }
 
 internal data class ToastMessage(
@@ -62,7 +64,7 @@ internal data class ToastMessage(
 )
 
 /**
- * 顶部胶囊提示的状态。
+ * 胶囊提示的状态。
  *
  * 一次只显示一条：新消息直接顶掉旧的。宿主挂在 MainActivity 根层，
  * 所以在任何页面、任何弹窗上面都能看见；不参与 `hasDialogs`，
@@ -115,19 +117,18 @@ internal object ToastCenter {
 }
 
 /**
- * 顶部胶囊提示的宿主。
+ * 胶囊提示的宿主：Native 的深色半透明胶囊，从底部居中浮起。
  *
- * 从状态栏下方落下来，先是一小颗圆点，再横向展开露出图标和文字；
- * 2.4 秒后自己上滑淡出。点一下或向上滑都能提前收起。
+ * 2.4 秒后自己淡出；点一下或向下滑都能提前收起。
  */
 @Composable
 internal fun ToastOverlayHost(host: ToastHost, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        contentAlignment = Alignment.TopCenter,
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 34.dp),
+        contentAlignment = Alignment.BottomCenter,
     ) {
         host.current?.let { message ->
             key(message.id) {
@@ -145,10 +146,10 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
     val scale = rememberMotionScale()
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val startPx = with(density) { 56.dp.toPx() }
+    val startPx = with(density) { 20.dp.toPx() }
     val swipeDismissPx = with(density) { 24.dp.toPx() }
 
-    val y = remember { Animatable(if (scale <= 0f) 0f else -startPx) }
+    val y = remember { Animatable(if (scale <= 0f) 0f else startPx) }
     val exitAlpha = remember { Animatable(1f) }
     val achievementPulse = remember { Animatable(1f) }
     var expanded by remember { mutableStateOf(scale <= 0f) }
@@ -156,7 +157,6 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
 
     LaunchedEffect(message.id, message.kind) {
         if (message.kind != ToastKind.Achievement || scale <= 0f) return@LaunchedEffect
-        // 勋章胶囊：图标先缩一下再弹开，配合外环的扩散，像盖了一枚章
         achievementPulse.snapTo(0.72f)
         achievementPulse.animateTo(1.1f, MotionToken.Bounce.spec(scale))
         achievementPulse.animateTo(1f, MotionToken.Bounce.spec(scale))
@@ -166,7 +166,7 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
         if (dismissing) return
         dismissing = true
         if (scale > 0f) {
-            y.animateTo(-startPx, MotionToken.Sheet.spec(scale))
+            y.animateTo(startPx, MotionToken.Sheet.spec(scale))
             exitAlpha.animateTo(0f, MotionToken.Control.spec(scale))
         }
         onDone()
@@ -187,10 +187,13 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
 
     val tint = when (message.kind) {
         ToastKind.Ok -> Ink.success
-        ToastKind.Info -> Ink.accent
+        ToastKind.Info -> Ink.tint
         ToastKind.Error -> Ink.error
-        ToastKind.Achievement -> Ink.accent
+        ToastKind.Achievement -> Ink.tint
     }
+    val pillColor = if (Ink.isDark) Color(0xE62C2C30) else Color(0xDB111113)
+    val textColor = Color.White
+    val pillShape = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
     Row(
         modifier = Modifier
             .graphicsLayer {
@@ -198,7 +201,15 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
                 alpha = exitAlpha.value
             }
             .animateContentSize(MotionToken.Control.spec(scale))
-            .glass(radius = 999.dp)
+            .shadow(
+                10.dp,
+                pillShape,
+                clip = false,
+                ambientColor = Color.Black.copy(alpha = 0.24f),
+                spotColor = Color.Black.copy(alpha = 0.24f),
+            )
+            .clip(pillShape)
+            .background(pillColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -212,11 +223,11 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
                         dragTotal += dragAmount
-                        scope.launch { y.snapTo((y.value + dragAmount).coerceAtMost(0f)) }
+                        scope.launch { y.snapTo((y.value + dragAmount).coerceAtLeast(0f)) }
                     },
                     onDragEnd = {
                         scope.launch {
-                            if (dragTotal < -swipeDismissPx) {
+                            if (dragTotal > swipeDismissPx) {
                                 playExit()
                             } else if (scale > 0f) {
                                 y.animateTo(0f, MotionToken.Bounce.spec(scale))
@@ -229,14 +240,14 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
                 )
             }
             .semantics { liveRegion = LiveRegionMode.Polite }
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         val isAchievement = message.kind == ToastKind.Achievement
         Box(
             modifier = Modifier
-                .size(if (isAchievement) 24.dp else 20.dp)
+                .size(if (isAchievement) 22.dp else 18.dp)
                 .graphicsLayer {
                     if (isAchievement) {
                         scaleX = achievementPulse.value
@@ -246,13 +257,12 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
                 .clip(CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.size(if (isAchievement) 24.dp else 20.dp)) {
+            Canvas(Modifier.size(if (isAchievement) 22.dp else 18.dp)) {
                 if (isAchievement) {
-                    drawCircle(tint.copy(alpha = 0.16f))
-                    drawCircle(tint.copy(alpha = 0.12f), radius = size.minDimension / 2f)
+                    drawCircle(tint.copy(alpha = 0.22f))
                     drawCircle(tint, radius = 0.78f * size.minDimension / 2f, style = Stroke(width = 1.5.dp.toPx()))
                 } else {
-                    drawCircle(color = tint.copy(alpha = 0.16f))
+                    drawCircle(color = tint.copy(alpha = 0.20f))
                 }
                 val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
                 when (message.kind) {
@@ -285,7 +295,6 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
                         )
                     }
                     ToastKind.Achievement -> {
-                        drawCircle(tint.copy(alpha = 0.42f), radius = 0.5f * size.minDimension / 2f, style = Stroke(width = 1.dp.toPx()))
                         val path = Path().apply {
                             moveTo(size.width * 0.33f, size.height * 0.51f)
                             lineTo(size.width * 0.45f, size.height * 0.64f)
@@ -300,10 +309,8 @@ private fun ToastPill(message: ToastMessage, onDone: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = message.text,
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 12.5.sp,
+                style = AppType.rowSub.copy(fontWeight = FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp),
+                color = textColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )

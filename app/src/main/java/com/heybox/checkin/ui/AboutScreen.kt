@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +58,8 @@ import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.UpdateCheck
 import com.heybox.checkin.data.UpdateInfo
 import com.heybox.checkin.data.sanitizeFeedbackEmail
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.ui.theme.NumberSmall
@@ -129,27 +132,24 @@ fun AboutScreen(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(
-            onClick = onBack,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-        ) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onBack)
 
         Spacer(Modifier.height(12.dp))
         Text(
-            "关于",
-            style = MaterialTheme.typography.displayLarge,
+            "关于盒签",
+            style = AppType.pageTitle,
             color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
         )
         Spacer(Modifier.height(2.dp))
         Text(
-                "盒签 · 多平台自动签到",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Ink.muted,
+            "盒签 · 多平台自动签到",
+            style = AppType.note,
+            color = Ink.ink2,
+            modifier = Modifier.padding(start = 2.dp),
         )
 
         Spacer(Modifier.height(20.dp))
@@ -228,22 +228,20 @@ fun AboutScreen(
                     val mailSource = remember { MutableInteractionSource() }
                     Text(
                         "写封反馈 →",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.accent,
-                        fontSize = 12.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.accentText,
                         modifier = Modifier
                             .pressScale(mailSource, pressedScale = 0.94f)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(interactionSource = mailSource) { writeFeedbackEmail(context, email) }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 14.dp),
                     )
                     Spacer(Modifier.width(10.dp))
                     val copySource = remember { MutableInteractionSource() }
                     Text(
                         email,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 10.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                         modifier = Modifier
                             .pressScale(copySource, pressedScale = 0.94f)
                             .clip(RoundedCornerShape(6.dp))
@@ -251,16 +249,15 @@ fun AboutScreen(
                                 copyToClipboard(context, email)
                                 ToastCenter.show(context, "邮箱地址已复制", ToastKind.Ok)
                             }
-                            .padding(vertical = 6.dp),
+                            .padding(vertical = 14.dp),
                     )
                 }
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         if (feedbackSyncing) "正在同步反馈邮箱…" else "反馈邮箱尚未同步",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                         modifier = Modifier.weight(1f),
                     )
                     TextButton(
@@ -270,9 +267,8 @@ fun AboutScreen(
                     ) {
                         Text(
                             if (feedbackSyncing) "同步中…" else "立即同步",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ink.accent,
-                            fontSize = 12.sp,
+                            style = AppType.rowSub,
+                            color = Ink.accentText,
                         )
                     }
                 }
@@ -282,7 +278,7 @@ fun AboutScreen(
         Spacer(Modifier.height(30.dp))
         Text(
             "By 胡图图",
-            style = MaterialTheme.typography.headlineSmall,
+            style = AppType.statement,
             color = Ink.ink,
             fontSize = 24.sp,
         )
@@ -304,25 +300,24 @@ private fun LicensesScreen(onBack: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Ink.canvas)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(
-            onClick = onBack,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-        ) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onBack)
         Spacer(Modifier.height(12.dp))
-        Text("开源许可", style = MaterialTheme.typography.displayLarge, color = Ink.ink, fontSize = 34.sp)
+        Text(
+            "开源许可",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
         Spacer(Modifier.height(14.dp))
         Text(
             text,
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.sp,
+            style = AppType.caption,
+            color = Ink.ink2,
+            lineHeight = 18.sp,
         )
         Spacer(Modifier.height(40.dp))
     }
@@ -340,23 +335,24 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(
-            onClick = onBack,
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onBack)
 
         Spacer(Modifier.height(12.dp))
-        Text("参考项目", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text(
+            "参考项目",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
         Spacer(Modifier.height(2.dp))
         Text(
             "这些项目让盒签少走了很多弯路，均以 MIT License 授权。",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Ink.muted,
+            style = AppType.note,
+            color = Ink.ink2,
+            modifier = Modifier.padding(start = 2.dp),
         )
 
         Spacer(Modifier.height(20.dp))
@@ -428,7 +424,7 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
 
 @Composable
 private fun RepoDivider() {
-    HorizontalDivider(color = Ink.line, thickness = 1.dp)
+    RowDivider(inset = 18.dp)
 }
 
 @Composable
@@ -438,23 +434,26 @@ private fun ReferenceRepo(name: String, url: String, link: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(source, pressedScale = 0.975f)
+            .pressScale(source, pressedScale = 0.985f)
             .clickable(interactionSource = source) { openUrl(context, link) }
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.Top,
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 name,
-                style = MaterialTheme.typography.bodyLarge,
+                style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                 color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp,
             )
             Spacer(Modifier.height(2.dp))
-            Text(url, style = NumberTiny, color = Ink.accent)
+            Text(
+                url,
+                style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+                color = Ink.accentText,
+            )
         }
-        Text("›", style = MaterialTheme.typography.titleMedium, color = Ink.muted)
+        Spacer(Modifier.width(8.dp))
+        ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
     }
 }
 
@@ -466,43 +465,32 @@ private fun ReferenceBullet(label: String, text: String) {
             append("：")
             append(text)
         },
-        style = MaterialTheme.typography.bodySmall,
-        color = Ink.muted,
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
+        style = AppType.rowSub,
+        color = Ink.ink2,
+        lineHeight = 21.sp,
         modifier = Modifier.padding(vertical = 5.dp),
     )
 }
 
-/** 「支持仓库」卡片：一个 Star 徽标、一句说明、两个入口。 */
+/** 「支持仓库」卡片：一个 Star 徽标 + 两个入口（按钮文案自明，不再加一句标题）。 */
 @Composable
 private fun SupportCard() {
     val context = LocalContext.current
     AboutCard(title = "支持仓库") {
-        Row(verticalAlignment = Alignment.Top) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Ink.accent.copy(alpha = 0.14f)),
+                    .background(Ink.glow.copy(alpha = 0.35f)),
                 contentAlignment = Alignment.Center,
             ) {
-                StarGlyph(22.dp, Ink.accent)
+                StarGlyph(22.dp, Ink.ink)
             }
             Spacer(Modifier.width(14.dp))
-            Column {
-                Text(
-                    "给盒签点个 Star",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Ink.ink,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.5.sp,
-                )
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StarPill("GitHub 点 Star", primary = true) { openUrl(context, URL_REPO_GITHUB) }
-                    StarPill("Gitee 镜像", primary = false) { openUrl(context, URL_REPO_GITEE) }
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                StarPill("GitHub 点 Star", primary = true) { openUrl(context, URL_REPO_GITHUB) }
+                StarPill("Gitee 镜像", primary = false) { openUrl(context, URL_REPO_GITEE) }
             }
         }
     }
@@ -510,29 +498,26 @@ private fun SupportCard() {
 
 @Composable
 private fun StarPill(text: String, primary: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(999.dp)
+    val shape = RoundedCornerShape(percent = 50)
     val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
-            .height(34.dp)
+            .heightIn(min = 48.dp)
             .pressScale(source, pressedScale = 0.94f)
             .clip(shape)
-            .background(if (primary) Ink.ink else Color.Transparent)
-            .then(if (primary) Modifier else Modifier.border(1.dp, Ink.line, shape))
+            .background(if (primary) Ink.glow else Ink.well)
             .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (primary) {
-            StarGlyph(14.dp, Ink.onInk)
+            StarGlyph(14.dp, Ink.onGlow)
             Spacer(Modifier.width(6.dp))
         }
         Text(
             text,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (primary) Ink.onInk else Ink.ink,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 12.5.sp,
+            style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
+            color = if (primary) Ink.onGlow else Ink.ink,
         )
     }
 }
@@ -608,23 +593,22 @@ private fun UpdateRow(resumeTick: Int) {
                         else ->
                             "上次自动检查失败：${formatTime(checkedAt)} · ${UpdateCheck.AUTO_RETRY_MS / 3_600_000L} 小时后重试"
                     },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Ink.muted,
-                    fontSize = 10.5.sp,
+                    style = AppType.caption,
+                    color = Ink.ink2,
                     letterSpacing = 0.sp,
                 )
             }
             UpdateState.Checking -> Text(
                 "正在检查…",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
 
             UpdateState.UpToDate -> Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("已是最新版本", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                Text("已是最新版本", style = AppType.rowSub, color = Ink.ink2)
                 LinkAction("再查一次", action = check)
             }
 
@@ -632,15 +616,15 @@ private fun UpdateRow(resumeTick: Int) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text("有新版本 ${s.info.tag}", style = MaterialTheme.typography.bodySmall, color = Ink.accent)
+                Text("有新版本 ${s.info.tag}", style = AppType.rowSub, color = Ink.accentText)
                 LinkAction("更新 →") { dialog = s.info }
             }
 
             is UpdateState.Failed -> {
                 Text(
                     "检查失败：${s.reason}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -660,15 +644,10 @@ private fun UpdateRow(resumeTick: Int) {
 
 @Composable
 private fun LinkAction(text: String, action: () -> Unit) {
-    TextButton(
-        onClick = action,
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-    ) {
-        Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.accent)
-    }
+    TextAction(text = text, onClick = action, color = Ink.accentText)
 }
 
-/** 卡片里的次要动作：浅底小按钮，一排几个时共用。 */
+/** 卡片里的次要动作：well 胶囊按钮，一排几个时共用。 */
 @Composable
 private fun ToolButton(
     text: String,
@@ -679,17 +658,16 @@ private fun ToolButton(
     val source = remember { MutableInteractionSource() }
     Text(
         text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (enabled) Ink.accent else Ink.muted,
-        fontSize = 11.5.sp,
+        style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
+        color = if (enabled) Ink.accentText else Ink.ink2,
         maxLines = 1,
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         modifier = modifier
             .pressScale(source, pressedScale = 0.94f, enabled = enabled)
-            .clip(RoundedCornerShape(11.dp))
-            .background(Ink.raised.copy(alpha = 0.55f))
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Ink.well)
             .clickable(interactionSource = source, enabled = enabled, onClick = onClick)
-            .padding(vertical = 9.dp, horizontal = 4.dp),
+            .padding(vertical = 14.dp, horizontal = 4.dp),
     )
 }
 
@@ -698,11 +676,11 @@ private fun AboutCard(title: String, content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp)
+            .glass(AppRadius.Hero, raised = true)
             .padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+        Text(title, style = AppType.sectionLabel, color = Ink.ink2)
         Spacer(Modifier.height(8.dp))
         content()
     }
@@ -711,12 +689,13 @@ private fun AboutCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun Disclaimer(text: String) {
     Row(modifier = Modifier.padding(vertical = 4.dp)) {
-        Text("·", color = Ink.muted, style = MaterialTheme.typography.bodySmall)
+        Text("·", color = Ink.ink2, style = AppType.rowSub)
         Spacer(Modifier.padding(horizontal = 3.dp))
         Text(
             text,
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
+            style = AppType.rowSub,
+            color = Ink.ink2,
+            lineHeight = 21.sp,
         )
     }
 }

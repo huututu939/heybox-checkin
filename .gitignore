@@ -32,6 +32,7 @@ tools/
 PLAN.md
 docs/r8-checklist.md
 HANDOFF.md
+.impeccable/
 
 # OS
 .DS_Store

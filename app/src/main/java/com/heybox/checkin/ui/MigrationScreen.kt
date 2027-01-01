@@ -1,7 +1,6 @@
 package com.heybox.checkin.ui
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
-
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -20,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -86,9 +86,10 @@ import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.SharedSettings
 import com.heybox.checkin.data.localMigrationAccounts
+import com.heybox.checkin.ui.theme.AppType
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.NumberStyle
-import com.heybox.checkin.ui.theme.NumberTiny
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.text.SimpleDateFormat
@@ -100,6 +101,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+
+
 
 private sealed interface MigrationStage {
     data object Home : MigrationStage
@@ -453,44 +458,41 @@ private fun MigrationHomeContent(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onBack)
         Spacer(Modifier.height(10.dp))
-        Text("换机迁移", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text("换机迁移", style = AppType.pageTitle, color = Ink.ink)
 
         Spacer(Modifier.height(14.dp))
-        Card {
+        PanelBlock {
             Row(verticalAlignment = Alignment.Bottom) {
                 SummaryStat(summary?.accounts?.toString() ?: "…", "账号", Modifier.weight(1f))
                 SummaryStat(summary?.days?.toString() ?: "…", "天记录", Modifier.weight(1f))
                 SummaryStat(summary?.pushChannels?.toString() ?: "…", "推送渠道", Modifier.weight(1f))
             }
             Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             Spacer(Modifier.height(12.dp))
             Text(
                 "登录态、历史和设置会一起加密带走，新手机不用逐个平台重新登录。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
         }
 
         GroupLabel("旧手机")
-        Card {
+        PanelBlock {
             ChevronRow("局域网直传", RowGlyph.Migration, note = "两台手机连同一个 Wi-Fi，扫码直传", onClick = onSendLan)
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             ChevronRow("导出迁移包", RowGlyph.Export, note = "保存加密文件，用数据线或网盘中转", onClick = onExportFile)
         }
 
         GroupLabel("新手机")
-        Card {
+        PanelBlock {
             ChevronRow("扫码接收", RowGlyph.Scanner, note = "扫描旧手机的迁移码", onClick = onScan)
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             ChevronRow("选择迁移包文件", RowGlyph.Import, note = "导入 .hbkm 文件", onClick = onPickFile)
         }
 
@@ -503,9 +505,9 @@ private fun MigrationHomeContent(
 @Composable
 private fun SummaryStat(value: String, label: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
-        Text(value, style = NumberStyle, color = Ink.ink, fontSize = 27.sp)
+        Text(value, style = AppType.tileNumber, color = Ink.ink)
         Spacer(Modifier.height(2.dp))
-        Text(label, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 10.5.sp)
+        Text(label, style = AppType.rowSub, color = Ink.ink2)
     }
 }
 
@@ -516,19 +518,17 @@ private fun PreparingSendScreen(onCancel: () -> Unit) {
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onCancel, contentPadding = PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onCancel)
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(color = Ink.accent, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
+                CircularProgressIndicator(color = Ink.accentText, strokeWidth = 2.dp, modifier = Modifier.size(28.dp))
                 Spacer(Modifier.height(12.dp))
-                Text("正在准备迁移包…", style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+                Text("正在准备迁移包…", style = AppType.note, color = Ink.ink)
                 Spacer(Modifier.height(4.dp))
-                Text("正在加密账号登录态与历史", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp)
+                Text("正在加密账号登录态与历史", style = AppType.rowSub, color = Ink.ink2, fontSize = 11.5.sp)
             }
         }
     }
@@ -623,17 +623,15 @@ private fun MigrationSendContent(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onBack)
         Spacer(Modifier.height(10.dp))
-        Text("局域网直传", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text("局域网直传", style = AppType.pageTitle, color = Ink.ink)
 
         Spacer(Modifier.height(14.dp))
-        Card {
+        PanelBlock {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -653,25 +651,24 @@ private fun MigrationSendContent(
                             modifier = Modifier.size(248.dp),
                         )
                     } else {
-                        Text("二维码生成失败", style = MaterialTheme.typography.bodySmall, color = Color(0xFF5F666B))
+                        Text("二维码生成失败", style = AppType.rowSub, color = Ink.ink2)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
                 when (ui) {
-                    SendUi.Waiting -> StatusPill("等待新手机连接…", Ink.accent)
+                    SendUi.Waiting -> StatusPill("等待新手机连接…", Ink.accentText)
                     SendUi.Done -> StatusPill("已发送到新手机", Ink.success)
                     SendUi.Expired -> StatusPill("迁移码已过期", Ink.error)
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
                     "用新手机扫码接收",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                     modifier = Modifier.padding(horizontal = 6.dp),
                 )
                 Spacer(Modifier.height(6.dp))
-                Text(countdown, style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
+                Text(countdown, style = AppType.caption.copy(fontFeatureSettings = "tnum"), color = Ink.ink2, fontSize = 11.sp)
                 Spacer(Modifier.height(12.dp))
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (ui == SendUi.Expired) {
@@ -699,7 +696,7 @@ private fun StatusPill(text: String, color: Color) {
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(Ink.raised)
+            .background(Ink.well)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -710,7 +707,7 @@ private fun StatusPill(text: String, color: Color) {
                 .background(color),
         )
         Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
+        Text(text, style = AppType.rowSub, color = Ink.ink2, fontSize = 12.sp)
     }
 }
 
@@ -755,20 +752,19 @@ private fun ReceivingScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.linearGradient(listOf(Ink.canvas, Ink.raised)))
+            .background(Brush.linearGradient(listOf(Ink.canvas, Ink.well)))
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 32.dp)) {
-            CircularProgressIndicator(color = Ink.accent, strokeWidth = 2.dp, modifier = Modifier.size(30.dp))
+            CircularProgressIndicator(color = Ink.accentText, strokeWidth = 2.dp, modifier = Modifier.size(30.dp))
             Spacer(Modifier.height(14.dp))
-            Text("正在接收迁移包…", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+            Text("正在接收迁移包…", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
             Spacer(Modifier.height(5.dp))
             Text(
                 "保持两台手机靠近，不要锁屏。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
             Spacer(Modifier.height(18.dp))
             MigrationButton("取消", primary = false, modifier = Modifier.width(140.dp), onClick = onCancel)
@@ -789,47 +785,44 @@ private fun MigrationPreviewContent(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onCancel, contentPadding = PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onCancel)
         Spacer(Modifier.height(10.dp))
-        Text("导入迁移包", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text("导入迁移包", style = AppType.pageTitle, color = Ink.ink)
 
         Spacer(Modifier.height(14.dp))
-        Card {
+        PanelBlock {
             Row(verticalAlignment = Alignment.Bottom) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("${payload.accounts.size}", style = NumberStyle, color = Ink.ink, fontSize = 30.sp)
+                    Text("${payload.accounts.size}", style = AppType.tileNumber, color = Ink.ink, fontSize = 30.sp)
                     Spacer(Modifier.height(2.dp))
-                    Text("个账号", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.sp)
+                    Text("个账号", style = AppType.rowSub, color = Ink.ink2, fontSize = 11.sp)
                 }
-                StatusPill("新增 ${plan.addedCount} · 更新 ${plan.updatedCount}", Ink.accent)
+                StatusPill("新增 ${plan.addedCount} · 更新 ${plan.updatedCount}", Ink.accentText)
             }
             Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             Spacer(Modifier.height(12.dp))
-            Text("${plan.totalDays} 天签到记录", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+            Text("${plan.totalDays} 天签到记录", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
             Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             Spacer(Modifier.height(12.dp))
-            Text("设置", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+            Text("设置", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
             Spacer(Modifier.height(2.dp))
             Text(
                 settingsSummary(payload.settings),
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
         }
 
         GroupLabel("账号")
-        Card {
+        PanelBlock {
             plan.accounts.forEachIndexed { index, planned ->
                 if (index > 0) {
-                    HorizontalDivider(color = Ink.line, thickness = 1.dp)
+                    RowDivider(inset = 18.dp)
                 }
                 val account = planned.account
                 Row(
@@ -839,12 +832,11 @@ private fun MigrationPreviewContent(
                     PlatformBadge(account.platform)
                     Spacer(Modifier.width(11.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(account.label, style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                        Text(account.label, style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
                         Text(
                             account.platform.label,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ink.muted,
-                            fontSize = 11.sp,
+                            style = AppType.rowSub,
+                            color = Ink.ink2,
                         )
                     }
                     Text(
@@ -853,13 +845,12 @@ private fun MigrationPreviewContent(
                             PlannedAccount.Action.UPDATE -> "更新"
                             PlannedAccount.Action.SKIP -> "跳过"
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AppType.rowSub,
                         color = when (planned.action) {
                             PlannedAccount.Action.ADD -> Ink.success
-                            PlannedAccount.Action.UPDATE -> Ink.accent
+                            PlannedAccount.Action.UPDATE -> Ink.accentText
                             PlannedAccount.Action.SKIP -> Ink.error
                         },
-                        fontSize = 11.sp,
                     )
                 }
             }
@@ -888,12 +879,10 @@ private fun MigrationResultContent(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onDone, contentPadding = PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onDone)
         Spacer(Modifier.height(18.dp))
         Box(
             modifier = Modifier
@@ -908,47 +897,44 @@ private fun MigrationResultContent(
         Spacer(Modifier.height(14.dp))
         Text(
             "迁移完成",
-            style = MaterialTheme.typography.displayLarge,
+            style = AppType.pageTitle,
             color = Ink.ink,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
         Spacer(Modifier.height(5.dp))
         Text(
             "已恢复 ${result.added + result.updated} 个账号、${result.restoredDays} 天记录。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
+            style = AppType.rowSub,
+            color = Ink.ink2,
             modifier = Modifier.align(Alignment.CenterHorizontally),
         )
 
         Spacer(Modifier.height(16.dp))
-        Card {
+        PanelBlock {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         "新增 ${result.added} 个 · 更新 ${result.updated} 个",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                         color = Ink.ink,
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
                         "跳过 ${result.skipped.size} 个，失败 ${result.failed.size} 个",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                     )
                 }
             }
             Spacer(Modifier.height(12.dp))
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             Spacer(Modifier.height(12.dp))
-            Text("设置已应用", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+            Text("设置已应用", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
             Spacer(Modifier.height(2.dp))
             Text(
                 settingsSummary(payload.settings),
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
         }
 
@@ -987,7 +973,7 @@ private fun ExportPassphraseDialog(
         PasswordField(second, { second = it; error = null }, "再输一次", ImeAction.Done)
         error?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 11.5.sp)
+            Text(it, style = AppType.rowSub, color = Ink.error, fontSize = 11.5.sp)
         }
         Spacer(Modifier.height(4.dp))
         DialogActions(
@@ -1028,7 +1014,7 @@ private fun ImportPassphraseDialog(
         )
         error?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 11.5.sp)
+            Text(it, style = AppType.rowSub, color = Ink.error, fontSize = 11.5.sp)
         }
         Spacer(Modifier.height(4.dp))
         DialogActions(
@@ -1050,27 +1036,27 @@ private fun PasswordField(
     imeAction: ImeAction,
     onDone: () -> Unit = {},
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
-        placeholder = { Text(placeholder, style = MaterialTheme.typography.bodySmall, color = Ink.muted) },
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
-        keyboardActions = KeyboardActions(onDone = { onDone() }),
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = Ink.raised,
-            unfocusedContainerColor = Ink.raised,
-            focusedBorderColor = Ink.accent,
-            unfocusedBorderColor = Ink.line,
-            focusedTextColor = Ink.ink,
-            unfocusedTextColor = Ink.ink,
-            cursorColor = Ink.accent,
-        ),
-        textStyle = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.fillMaxWidth(),
-    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(AppRadius.Tile, raised = true)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        if (value.isEmpty()) {
+            Text(placeholder, style = AppType.rowTitle, color = Ink.ink2)
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = AppType.rowTitle.copy(color = Ink.ink),
+            cursorBrush = SolidColor(Ink.tint),
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
+            keyboardActions = KeyboardActions(onDone = { onDone() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable
@@ -1083,19 +1069,18 @@ private fun MigrationButton(
     val source = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .height(48.dp)
+            .heightIn(min = 50.dp)
             .pressScale(source, pressedScale = 0.96f)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (primary) Ink.ink else Ink.raised)
-            .clickable(interactionSource = source, role = Role.Button, onClick = onClick),
+            .clip(RoundedCornerShape(percent = 50))
+            .background(if (primary) Ink.glow else Ink.well)
+            .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (primary) Ink.onInk else Ink.ink,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
+            style = AppType.button,
+            color = if (primary) Ink.onGlow else Ink.ink,
         )
     }
 }
@@ -1105,20 +1090,20 @@ private fun WarnNote(text: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Ink.accent.copy(alpha = 0.10f))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .clip(RoundedCornerShape(AppRadius.Tile))
+            .background(Ink.well)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Box(
             modifier = Modifier
-                .padding(top = 5.dp)
-                .size(7.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Ink.accent),
+                .padding(top = 6.dp)
+                .size(6.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(Ink.tint),
         )
-        Spacer(Modifier.width(9.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = Ink.ink, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = AppType.rowSub, color = Ink.ink2, lineHeight = 21.sp)
     }
 }
 
@@ -1128,15 +1113,14 @@ private fun PlatformBadge(platform: Platform) {
         modifier = Modifier
             .size(34.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Ink.raised),
+            .background(Ink.well),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             platform.label.take(1),
-            style = MaterialTheme.typography.labelSmall,
-            color = Ink.muted,
+            style = AppType.caption,
+            color = Ink.ink2,
             fontWeight = FontWeight.Bold,
-            fontSize = 12.sp,
         )
     }
 }

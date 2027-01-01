@@ -34,8 +34,8 @@ import kotlin.math.PI
  * 现在所有位移、缩放、透明度都从弹簧来——response 定快慢，damping 定回弹，
  * 半路反向会从当前位置和速度接着走。
  *
- * 数值是在动效原型里和用户一起调定的「活泼」那一档：
- * 一碰就缩、松手弹回；卡片落位、页签、成功反馈回弹明显；页面转场也带一点过冲。
+ * 数值是「精密克制」这一版的沉稳档：比原先的活泼档阻尼更高、过冲更小，
+ * 按压与控件几乎不回弹，只有页面与弹窗留一点点收尾。
  */
 internal enum class MotionToken(
     /** 一个完整周期的秒数：越小越快。 */
@@ -44,22 +44,22 @@ internal enum class MotionToken(
     val damping: Float,
 ) {
     /** 按压 / 松手回弹。 */
-    Press(0.20f, 0.48f),
+    Press(0.22f, 0.80f),
 
     /** 开关、选中、展开、小控件。 */
-    Control(0.30f, 0.58f),
+    Control(0.32f, 0.86f),
 
     /** 卡片落位、页签、数字弹跳、成功反馈。 */
-    Bounce(0.42f, 0.52f),
+    Bounce(0.42f, 0.82f),
 
-    /** 页面推入 / 返回（带轻过冲）。 */
-    Page(0.46f, 0.68f),
+    /** 页面推入 / 返回（带很轻的过冲）。 */
+    Page(0.46f, 0.95f),
 
     /** 弹窗进出。 */
-    Sheet(0.40f, 0.62f),
+    Sheet(0.42f, 0.90f),
 
     /** 数字滚动、无过冲位移。 */
-    Settle(0.35f, 1.00f);
+    Settle(0.36f, 1.00f);
 
     /**
      * response（秒）→ 弹簧刚度（单位质量：ω = 2π / response，k = ω²）。
@@ -127,13 +127,13 @@ internal object Motion {
     fun tabExit(scale: Float): ExitTransition =
         fadeOut(animationSpec = MotionToken.Control.spec(scale))
 
-    /** 弹窗：从 0.90 弹到 1，同时淡入。 */
+    /** 弹窗：从 0.96 弹到 1，同时淡入。 */
     fun dialogEnter(scale: Float): EnterTransition =
-        scaleIn(animationSpec = MotionToken.Sheet.spec(scale), initialScale = 0.90f) +
+        scaleIn(animationSpec = MotionToken.Sheet.spec(scale), initialScale = 0.96f) +
             fadeIn(animationSpec = MotionToken.Control.spec(scale))
 
     fun dialogExit(scale: Float): ExitTransition =
-        scaleOut(animationSpec = MotionToken.Sheet.spec(scale), targetScale = 0.90f) +
+        scaleOut(animationSpec = MotionToken.Sheet.spec(scale), targetScale = 0.96f) +
             fadeOut(animationSpec = MotionToken.Control.spec(scale))
 
     /** 顶层流程（欢迎 → 登录 → 就绪 → 首页）：轻微上浮淡入。 */

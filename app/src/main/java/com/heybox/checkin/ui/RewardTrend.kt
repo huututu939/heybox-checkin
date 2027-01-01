@@ -33,11 +33,15 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.dayKey
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
@@ -185,8 +189,8 @@ internal fun RewardTrendCard(trend: RewardTrend) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .glass(AppRadius.Hero, raised = true)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -194,11 +198,11 @@ internal fun RewardTrendCard(trend: RewardTrend) {
             verticalAlignment = Alignment.Bottom,
         ) {
             Column {
-                Text(trend.title, style = MaterialTheme.typography.labelSmall, color = Ink.muted)
-                Spacer(Modifier.height(4.dp))
+                Text(trend.title, style = AppType.sectionLabel, color = Ink.ink2)
+                Spacer(Modifier.height(2.dp))
                 Text(
                     shownValue.toString(),
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = AppType.keyWord,
                     color = Ink.ink,
                     modifier = Modifier.graphicsLayer {
                         scaleX = valuePop.value
@@ -210,17 +214,16 @@ internal fun RewardTrendCard(trend: RewardTrend) {
                 trend.delta?.let { delta ->
                     Text(
                         if (delta >= 0) "+$delta" else "$delta",
-                        style = NumberTiny,
-                        color = if (delta >= 0) Ink.success else Ink.error,
-                        fontSize = 12.sp,
+                        style = AppType.rowValue,
+                        color = Ink.ink2,
                     )
                 }
             }
             shownNote?.let {
-                Text(it, style = NumberTiny, color = Ink.muted, fontSize = 12.sp)
+                Text(it, style = AppType.rowSub, color = Ink.ink2)
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         if (trend.asBars) {
             BarChart(
                 values = trend.points,
@@ -233,11 +236,13 @@ internal fun RewardTrendCard(trend: RewardTrend) {
     }
 }
 
-/** 折线：余额走势。线下面带一点渐变，末点是个小圆点。 */
+/** 折线：余额走势。琥珀实线 + 柔光面积，末点是白环琥珀 now 点。 */
 @Composable
 private fun LineChart(values: List<Long>) {
-    val line = Ink.accent
-    val fillTop = Ink.accent.copy(alpha = 0.26f)
+    val line = Ink.tint
+    val glow = Ink.glow
+    val fillTop = glow.copy(alpha = 0.42f)
+    val disc = if (Ink.isDark) Ink.surface else Color.White
     val min = values.minOrNull() ?: 0L
     val max = values.maxOrNull() ?: 0L
     val span = (max - min).coerceAtLeast(1L)
@@ -245,11 +250,14 @@ private fun LineChart(values: List<Long>) {
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(52.dp),
+            .height(56.dp)
+            .semantics {
+                contentDescription = "近 ${values.size} 天余额走势，最低 $min，最高 $max"
+            },
     ) {
         val stepX = size.width / (values.size - 1).coerceAtLeast(1)
-        // 上下各留 3dp，避免圆角笔触被裁掉
-        val inset = 3.dp.toPx()
+        // 上下各留 5dp，避免圆角笔触与 now 点被裁掉
+        val inset = 5.dp.toPx()
         val usable = (size.height - inset * 2).coerceAtLeast(1f)
         val points = values.mapIndexed { index, value ->
             val ratio = (value - min).toFloat() / span
@@ -272,9 +280,17 @@ private fun LineChart(values: List<Long>) {
         drawPath(
             path,
             color = line,
-            style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
-        drawCircle(line, radius = 2.6.dp.toPx(), center = points.last())
+        // 起点：空心小圆
+        val first = points.first()
+        drawCircle(disc, radius = 3.5.dp.toPx(), center = first)
+        drawCircle(line, radius = 3.5.dp.toPx(), center = first, style = Stroke(width = 1.5.dp.toPx()))
+        // 末点（now）：光晕 + 白盘 + 琥珀点
+        val last = points.last()
+        drawCircle(glow.copy(alpha = 0.55f), radius = 14.dp.toPx(), center = last)
+        drawCircle(disc, radius = 5.5.dp.toPx(), center = last)
+        drawCircle(line, radius = 2.6.dp.toPx(), center = last)
     }
 }
 
@@ -309,8 +325,9 @@ internal fun barMorphProgress(progress: Float, index: Int, picked: Int?, count: 
 private fun BarChart(values: List<Long>, picked: Int?, onPick: (Int?) -> Unit) {
     val scale = rememberMotionScale()
     val scope = rememberCoroutineScope()
-    val accent = Ink.accent
-    val empty = Ink.line
+    val ink = Ink.ink
+    val accent = Ink.tint
+    val empty = Ink.well
     val max = values.maxOrNull() ?: 0L
     val morph = remember { Animatable(1f) }
     val lens = remember { Animatable(0f) }
@@ -322,20 +339,26 @@ private fun BarChart(values: List<Long>, picked: Int?, onPick: (Int?) -> Unit) {
             return@LaunchedEffect
         }
         morph.snapTo(0f)
-        morph.animateTo(1f, Motion.springSpec(0.45f, 0.72f, scale))
+        morph.animateTo(1f, Motion.springSpec(0.45f, 0.86f, scale))
     }
     LaunchedEffect(picked, scale) {
         if (scale <= 0f) {
             lens.snapTo(if (picked != null) 1f else 0f)
             return@LaunchedEffect
         }
-        lens.animateTo(if (picked != null) 1f else 0f, Motion.springSpec(0.38f, 0.66f, scale))
+        lens.animateTo(if (picked != null) 1f else 0f, Motion.springSpec(0.38f, 0.86f, scale))
     }
 
+    val pickedNote = picked?.let { i ->
+        values.getOrNull(i)?.let { v -> "，第 ${i + 1} 天 $v" }
+    }.orEmpty()
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp)
+            .semantics {
+                contentDescription = "每日奖励柱状图，共 ${values.size} 天，最高 $max$pickedNote"
+            }
             .pointerInput(values.size, scale) {
                 val widthPx = size.width.toFloat()
                 awaitEachGesture {
@@ -388,14 +411,23 @@ private fun BarChart(values: List<Long>, picked: Int?, onPick: (Int?) -> Unit) {
             }
             val alpha = when {
                 value <= 0L -> 1f
-                picked == null -> 0.86f
+                picked == null -> 0.55f
                 selected -> 1f
-                else -> 0.86f - 0.40f * lensAmount
+                else -> 0.55f - 0.30f * lensAmount
             }
-            drawRect(
-                color = (if (value > 0L) accent else empty).copy(alpha = alpha),
+            val barColor = when {
+                value <= 0L -> empty
+                picked == index -> accent
+                else -> ink
+            }
+            drawRoundRect(
+                color = barColor.copy(alpha = alpha.coerceAtLeast(0.15f)),
                 topLeft = Offset(x, inset + usable - barHeight),
                 size = Size(barWidth, barHeight),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                    barWidth / 2f,
+                    barWidth / 2f,
+                ),
             )
         }
     }

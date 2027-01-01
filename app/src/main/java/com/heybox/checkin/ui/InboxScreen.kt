@@ -58,9 +58,12 @@ import com.heybox.checkin.data.InboxLevel
 import com.heybox.checkin.data.InboxMessage
 import com.heybox.checkin.data.inboxPreview
 import com.heybox.checkin.data.inboxTimeLabel
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
+import androidx.compose.foundation.layout.heightIn
 
 /**
  * 收件箱二级页：整页留给公告，正文可以放心写长，后续加图片也有足够宽度。
@@ -103,29 +106,29 @@ internal fun InboxScreen(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(
-            onClick = onBack,
-            contentPadding = PaddingValues(0.dp),
-        ) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onBack)
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("收件箱", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+            Text(
+                "收件箱",
+                style = AppType.pageTitle,
+                color = Ink.ink,
+                modifier = Modifier.padding(start = 2.dp),
+            )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (unread > 0) {
-                    HeaderIcon("全部已读", color = Ink.accent, onClick = onMarkAllRead) { tint ->
+                    HeaderIcon("全部已读", color = Ink.accentText, onClick = onMarkAllRead) { tint ->
                         drawCheckAll(tint)
                     }
                 }
@@ -139,8 +142,13 @@ internal fun InboxScreen(
             }
         }
 
-        Spacer(Modifier.height(3.dp))
-        Text(summary, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            summary,
+            style = AppType.note,
+            color = Ink.ink2,
+            modifier = Modifier.padding(start = 2.dp),
+        )
 
         Spacer(Modifier.height(14.dp))
         if (messages.isEmpty()) {
@@ -180,20 +188,26 @@ private fun HeaderIcon(
     val source = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
-            .size(38.dp)
-            .pressScale(source, pressedScale = 0.90f, enabled = enabled)
-            .clip(RoundedCornerShape(11.dp))
-            .background(Ink.raised.copy(alpha = 0.45f))
+            .size(48.dp)
+            .pressScale(source, pressedScale = 0.92f, enabled = enabled)
             .clickable(
                 interactionSource = source,
                 enabled = enabled,
+                indication = null,
                 onClickLabel = label,
                 onClick = onClick,
             )
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(19.dp)) { draw(tint) }
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .glass(shape = CircleShape, raised = true),
+            contentAlignment = Alignment.Center,
+        ) {
+            Canvas(Modifier.size(18.dp)) { draw(tint) }
+        }
     }
 }
 
@@ -248,35 +262,34 @@ private fun InboxCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(source, pressedScale = 0.98f)
-            .glass(20.dp, raised = false)
+            .pressScale(source, pressedScale = 0.985f)
+            .glass(AppRadius.Panel, raised = true)
             .clickable(interactionSource = source, role = Role.Button, onClick = onToggle)
             .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier
-                    .size(6.dp)
+                    .size(5.dp)
                     .clip(CircleShape)
-                    .background(if (read) Color.Transparent else Ink.error),
+                    .background(if (read) Color.Transparent else Ink.tint),
             )
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.size(9.dp))
             Text(
                 message.title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = AppType.rowTitle.copy(
+                    fontWeight = if (read) FontWeight.Normal else FontWeight.SemiBold,
+                ),
                 color = Ink.ink,
-                fontWeight = if (read) FontWeight.Medium else FontWeight.SemiBold,
-                fontSize = 14.sp,
-                lineHeight = 21.sp,
+                lineHeight = 22.sp,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.size(8.dp))
             Text(
                 inboxTimeLabel(message.publishedAt),
-                style = NumberTiny,
-                color = Ink.muted,
-                fontSize = 10.sp,
+                style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+                color = Ink.ink2,
             )
         }
 
@@ -289,7 +302,7 @@ private fun InboxCard(
         ) {
             Column {
                 if (message.body.isNotBlank()) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     InboxBody(message.body)
                 }
                 message.image?.let { image ->
@@ -297,18 +310,14 @@ private fun InboxCard(
                     InboxRemoteImage(image)
                 }
                 message.link?.let { link ->
-                    Spacer(Modifier.height(7.dp))
-                    Text(
-                        "查看详情",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.accent,
-                        fontSize = 12.5.sp,
+                    Spacer(Modifier.height(4.dp))
+                    TextAction(
+                        text = "查看详情",
+                        onClick = { onOpenLink(link) },
+                        color = Ink.accentText,
                         modifier = Modifier
                             .padding(start = 14.dp)
-                            .pressScale(linkSource, pressedScale = 0.94f)
-                            .clip(RoundedCornerShape(7.dp))
-                            .clickable(interactionSource = linkSource) { onOpenLink(link) }
-                            .padding(vertical = 4.dp),
+                            .pressScale(linkSource, pressedScale = 0.94f),
                     )
                 }
             }
@@ -319,10 +328,9 @@ private fun InboxCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     preview,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 12.5.sp,
-                    lineHeight = 19.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
+                    lineHeight = 21.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(start = 14.dp),
@@ -339,10 +347,10 @@ private fun InboxCard(
             }
         }
         if (tags.isNotEmpty()) {
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.padding(start = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 tags.forEach { tag -> InboxTag(tag, message.level) }
             }
@@ -352,17 +360,15 @@ private fun InboxCard(
 
 @Composable
 private fun InboxTag(text: String, level: InboxLevel) {
-    val color = if (level == InboxLevel.WARNING) Ink.error else Ink.accent
+    val color = if (level == InboxLevel.WARNING) Ink.error else Ink.accentText
     Text(
         text,
-        style = MaterialTheme.typography.labelSmall,
+        style = AppType.caption.copy(fontWeight = FontWeight.Medium, fontSize = 11.sp),
         color = color,
-        fontSize = 9.5.sp,
-        letterSpacing = 0.sp,
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.13f))
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Ink.well)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
@@ -374,17 +380,20 @@ private fun EmptyInbox(syncing: Boolean, lastCheckOk: Boolean) {
             .padding(vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        EnvelopeGlyph(modifier = Modifier.size(46.dp), color = Ink.muted.copy(alpha = 0.65f))
-        Spacer(Modifier.height(12.dp))
-        Text("还没有通知", style = MaterialTheme.typography.headlineSmall, color = Ink.ink)
+        EnvelopeGlyph(modifier = Modifier.size(42.dp), color = Ink.ink2)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "还没有通知",
+            style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+            color = Ink.ink,
+        )
         // 同步中的提示在标题下面已经有了；拉取失败才需要在空态里多一句指引
         if (!syncing && !lastCheckOk) {
             Spacer(Modifier.height(5.dp))
             Text(
                 "拉取失败，检查网络后点右上角刷新",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
+                style = AppType.note,
+                color = Ink.ink2,
             )
         }
     }
@@ -404,37 +413,31 @@ private fun InboxBody(text: String) {
             when {
                 line.startsWith("### ") -> Text(
                     line.removePrefix("### "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
                     color = Ink.ink,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.5.sp,
-                    lineHeight = 20.sp,
+                    lineHeight = 22.sp,
                     modifier = Modifier.padding(top = 10.dp, bottom = 3.dp),
                 )
                 line.startsWith("## ") -> Text(
                     line.removePrefix("## "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
                     color = Ink.ink,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
+                    lineHeight = 22.sp,
                     modifier = Modifier.padding(bottom = 3.dp),
                 )
                 line.startsWith("- ") -> Text(
                     "· " + line.removePrefix("- "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 21.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
+                    lineHeight = 22.sp,
                     modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
                 )
                 line.isBlank() -> Spacer(Modifier.height(6.dp))
                 else -> Text(
                     line,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 13.sp,
-                    lineHeight = 21.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
+                    lineHeight = 22.sp,
                 )
             }
         }

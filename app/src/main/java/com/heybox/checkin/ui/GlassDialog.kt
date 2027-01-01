@@ -11,11 +11,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -24,11 +21,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -37,36 +30,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.heybox.checkin.ui.theme.Glass
-import com.heybox.checkin.ui.theme.GlassQuality
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.LiquidGlassSpecs
-import com.heybox.checkin.ui.theme.LocalBackdrop
-import com.heybox.checkin.ui.theme.LocalGlassQuality
-import com.heybox.checkin.ui.theme.lite
-import com.heybox.checkin.ui.theme.liquidGlass
-import com.heybox.checkin.ui.theme.dialogSurface
-import com.heybox.checkin.ui.theme.staticGlassFallback
-import com.heybox.checkin.ui.theme.withTheme
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.shadow.Shadow
+import com.heybox.checkin.ui.theme.continuousShape
+import com.heybox.checkin.ui.theme.glass
 
 /**
- * 和 App 其他卡片同一套语言的弹窗：圆角玻璃卡、主按钮是墨色实心块。
+ * Native 弹窗：浮在页面上的一块 28 圆角磨砂玻璃卡片，主按钮是 glow 胶囊。
  *
  * 弹窗现在画在**同一个窗口**里（见 [DialogOverlayHost]），不再是独立窗口：
  * 独立窗口是另一个 Window，采不到页面后景，玻璃只能画成静态表面；
- * 放进同一个窗口后，卡片才能折射背后的页面。
+ * 放进同一个窗口后，卡片才能模糊背后的页面。
  *
  * [scrollable] 给内容可能超出屏幕的弹窗（表单、长文本）：卡片限高后可滚动，
  * 大字体或键盘弹起时底部的按钮不会直接被裁掉。
@@ -220,67 +202,29 @@ private fun WindowGlassDialog(
     }
 }
 
-/**
- * 弹窗卡片：真玻璃——模糊 + 凸起折射 + rim 暗线 + 均匀色散。
- *
- * 和页面上那些卡片是同一套光学，只是弹窗现在能采到背后的页面，
- * 所以边缘的折射是真的把内容掰弯，不是画上去的。
- */
+/** 弹窗卡片：和页面面板同一套 Native 玻璃（28 圆角）。 */
 @Composable
-private fun Modifier.dialogGlass(shape: Shape = RoundedCornerShape(26.dp)): Modifier {
-    val g = Glass.palette
-    val backdrop = LocalBackdrop.current
-    // 没有同窗口宿主时退回静态表面，至少不会让弹窗变成页面上的一个洞
-    if (backdrop == null) return this.dialogSurface(shape)
-    // 弹窗是全 App 最大的一块玻璃，扛不住的时候降档最划算
-    val lite = LocalGlassQuality.current == GlassQuality.Lite
-    // 弹窗预设：厚玻璃，保证文字压得住背后的内容；深色主题也走同一套修正
-    val alert = LiquidGlassSpecs.Alert.withTheme().let { if (lite) it.lite() else it }
-    val glassLayer = drawBackdrop(
-        backdrop = backdrop,
-        shape = { shape },
-        effects = {
-            liquidGlass(alert, 26.dp.toPx())
-        },
-        highlight = { Highlight(alpha = 0f) },
-        shadow = { Shadow.Default },
-    )
-    // API 31/32：Alert 的直通色/暗线在 shader 里，不会自己出现，补一层静态玻璃面
-    val staticFallback = if (!com.kyant.backdrop.isRuntimeShaderSupported()) {
-        Modifier.staticGlassFallback(
-            shape = shape,
-            spec = alert,
-            fill = g.glassTint.copy(alpha = alert.tint.alpha.coerceAtMost(0.86f)),
-        )
-    } else {
-        Modifier
-    }
-    return this
-        .shadow(24.dp, shape, clip = false, ambientColor = g.shadow, spotColor = g.shadow)
-        .clip(shape)
-        .then(glassLayer)
-        .then(staticFallback)
-}
+private fun Modifier.dialogGlass(shape: Shape = continuousShape(AppRadius.Hero)): Modifier =
+    glass(shape = shape, raised = true)
 
 @Composable
 internal fun DialogTitle(text: String) {
     Text(
         text,
-        style = MaterialTheme.typography.titleMedium,
+        style = AppType.statement,
         color = Ink.ink,
-        lineHeight = 24.sp,
     )
 }
 
 @Composable
 internal fun DialogBody(
     text: String,
-    color: Color = Ink.muted,
+    color: Color = Ink.ink2,
     modifier: Modifier = Modifier,
 ) {
     Text(
         text,
-        style = MaterialTheme.typography.bodyMedium,
+        style = AppType.note,
         color = color,
         lineHeight = 22.sp,
         modifier = modifier,
@@ -288,8 +232,8 @@ internal fun DialogBody(
 }
 
 /**
- * 弹窗底部按钮：右边一个墨色主按钮，左边一个次要文字按钮。
- * [primaryEnabled] 关掉时主按钮变成灰底（下载中之类的状态）。
+ * 弹窗底部按钮：右边一个 glow 主按钮，左边一个次要文字按钮。
+ * [primaryEnabled] 关掉时主按钮变成 well 底（下载中之类的状态）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -311,35 +255,60 @@ internal fun DialogActions(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (secondary != null) {
-            TextButton(
-                onClick = onSecondary,
+            Box(
                 modifier = Modifier
                     .pressScale(secondarySource, pressedScale = 0.95f)
-                    .heightIn(min = 48.dp),
-                interactionSource = secondarySource,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    .clickable(
+                        interactionSource = secondarySource,
+                        indication = null,
+                        onClick = onSecondary,
+                    )
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(secondary, style = MaterialTheme.typography.labelLarge, color = Ink.muted)
+                Text(
+                    secondary,
+                    style = AppType.button.copy(fontWeight = FontWeight.Medium),
+                    color = Ink.ink2,
+                )
             }
         }
-        Spacer(Modifier.height(0.dp))
-        Button(
-            onClick = onPrimary,
+        Box(
             modifier = Modifier
-                .pressScale(primarySource, pressedScale = 0.95f)
-                .heightIn(min = 48.dp),
-            enabled = primaryEnabled,
-            shape = RoundedCornerShape(13.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (danger) MaterialTheme.colorScheme.error else Ink.ink,
-                contentColor = if (danger) MaterialTheme.colorScheme.onError else Ink.onInk,
-                disabledContainerColor = Ink.raised,
-                disabledContentColor = Ink.muted,
-            ),
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            interactionSource = primarySource,
+                .pressScale(primarySource, pressedScale = 0.95f, enabled = primaryEnabled)
+                .then(
+                    if (danger) {
+                        Modifier
+                            .background(Ink.ink, RoundedCornerShape(percent = 50))
+                    } else if (primaryEnabled) {
+                        Modifier
+                            .background(Ink.glow, RoundedCornerShape(percent = 50))
+                    } else {
+                        Modifier
+                            .background(Ink.well, RoundedCornerShape(percent = 50))
+                    },
+                )
+                .clickable(
+                    interactionSource = primarySource,
+                    indication = null,
+                    enabled = primaryEnabled,
+                    onClick = onPrimary,
+                )
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(primary, style = MaterialTheme.typography.labelLarge)
+            Text(
+                primary,
+                style = AppType.button,
+                color = when {
+                    !primaryEnabled -> Ink.ink2
+                    danger -> Ink.canvas
+                    else -> Ink.onGlow
+                },
+                maxLines = 1,
+            )
         }
     }
 }

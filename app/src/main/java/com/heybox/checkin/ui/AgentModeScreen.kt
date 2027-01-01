@@ -41,14 +41,16 @@ import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.AgentAuditLog
 import com.heybox.checkin.data.AgentModeState
 import com.heybox.checkin.data.AgentProtocol
+import com.heybox.checkin.ui.theme.AppType
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.NumberSmall
-import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.work.AgentService
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.compose.ui.text.font.FontWeight
 
 private const val INSTALL_PROMPT =
     "请安装并阅读盒签自定义配方 Skill：https://github.com/huututu939/heybox-checkin/tree/main/agent-skill" +
@@ -94,16 +96,16 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
         BackRow(onBack)
         Spacer(Modifier.height(10.dp))
-        Text("Agent 模式", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text("Agent 模式", style = AppType.pageTitle, color = Ink.ink)
         Spacer(Modifier.height(14.dp))
 
         // 状态卡
-        Card {
+        PanelBlock {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -112,8 +114,8 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                         .background(
                             when {
                                 running && connected != null -> Ink.success
-                                running -> Ink.accent
-                                else -> Ink.muted
+                                running -> Ink.tint
+                                else -> Ink.ink2
                             },
                         ),
                 )
@@ -125,17 +127,15 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                             running -> "等待连接 · 配对串已生成"
                             else -> "未开启"
                         },
-                        style = MaterialTheme.typography.titleMedium,
+                        style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                         color = Ink.ink,
-                        fontSize = 14.sp,
                     )
                     statusSubtitle?.let {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (lastError != null && !running) Ink.error else Ink.muted,
-                            fontSize = 11.5.sp,
+                            style = AppType.rowSub,
+                            color = if (lastError != null && !running) Ink.error else Ink.ink2,
                         )
                     }
                 }
@@ -144,21 +144,20 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(12.dp))
 
         if (running) {
-            Card {
-                Text("配对串", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+            PanelBlock {
+                Text("配对串", style = AppType.caption, color = Ink.ink2)
                 Spacer(Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Ink.raised.copy(alpha = 0.65f))
+                        .background(Ink.well.copy(alpha = 0.65f))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
                     Text(
                         pairing ?: "",
-                        style = MaterialTheme.typography.bodySmall.copy(
+                        style = AppType.rowSub.copy(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.sp,
                             lineHeight = 17.sp,
                         ),
                         color = Ink.ink,
@@ -201,11 +200,11 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
 
-            Card {
-                Text("审计日志 · 最近", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
+            PanelBlock {
+                Text("审计日志 · 最近", style = AppType.caption, color = Ink.ink2)
                 Spacer(Modifier.height(4.dp))
                 if (audit.isEmpty()) {
-                    Text("暂无调用", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp)
+                    Text("暂无调用", style = AppType.rowSub, color = Ink.ink2, fontSize = 11.5.sp)
                 } else {
                     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
                     audit.reversed().forEach { entry ->
@@ -217,16 +216,14 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                         ) {
                             Text(
                                 timeFormat.format(Date(entry.at)),
-                                style = NumberTiny,
-                                color = Ink.muted,
-                                fontSize = 10.sp,
+                                style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+                                color = Ink.ink2,
                                 modifier = Modifier.width(38.dp),
                             )
                             Text(
                                 entry.method,
-                                style = MaterialTheme.typography.bodySmall.copy(
+                                style = AppType.rowSub.copy(
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = 10.5.sp,
                                 ),
                                 color = Ink.ink,
                                 modifier = Modifier.weight(1f),
@@ -235,9 +232,8 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                             )
                             Text(
                                 if (entry.ok) (entry.target.ifBlank { "OK" }) else entry.note,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (entry.ok) Ink.muted else Ink.error,
-                                fontSize = 10.5.sp,
+                                style = AppType.rowSub,
+                                color = if (entry.ok) Ink.ink2 else Ink.error,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(0.9f),
@@ -247,18 +243,17 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                 }
             }
         } else {
-            Card {
+            PanelBlock {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AgentGlyph(iconSize = 34)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("让电脑上的 Agent 写配方", style = MaterialTheme.typography.titleMedium, color = Ink.ink, fontSize = 14.sp)
+                        Text("让电脑上的 Agent 写配方", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink, fontSize = 14.sp)
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "通过局域网给盒签提交配方草稿、跑协议探针、查状态。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ink.muted,
-                            fontSize = 11.5.sp,
+                            style = AppType.rowSub,
+                            color = Ink.ink2,
                         )
                     }
                 }
@@ -270,7 +265,7 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
             AgentNotice(
                 title = "开启后会一直开放到手动关闭",
                 body = "Android 15+ 前台服务每日 6 小时上限，到点会自动关闭并通知。",
-                color = Ink.accent,
+                color = Ink.accentText,
             )
             Spacer(Modifier.height(12.dp))
             PrimaryButton(
@@ -286,14 +281,13 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
         if (!(running && connected != null)) {
             Spacer(Modifier.height(20.dp))
             GroupLabel("电脑怎么连（首次）")
-            Card {
-                Text("1 · 装一次 Skill", style = MaterialTheme.typography.titleMedium, color = Ink.ink, fontSize = 13.5.sp)
+            PanelBlock {
+                Text("1 · 装一次 Skill", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink, fontSize = 13.5.sp)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "把盒签仓库里的 agent-skill/ 装到电脑 Agent 的技能目录，或把「安装提示」发给它：",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                     lineHeight = 18.sp,
                 )
                 Spacer(Modifier.height(8.dp))
@@ -301,14 +295,13 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(Ink.raised.copy(alpha = 0.65f))
+                        .background(Ink.well.copy(alpha = 0.65f))
                         .padding(horizontal = 9.dp, vertical = 7.dp),
                 ) {
                     Text(
                         "GitHub  huututu939/heybox-checkin/agent-skill\nGitee   hututu00/heybox-checkin/agent-skill",
-                        style = MaterialTheme.typography.bodySmall.copy(
+                        style = AppType.rowSub.copy(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 10.5.sp,
                             lineHeight = 16.sp,
                         ),
                         color = Ink.ink,
@@ -324,8 +317,8 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Card {
-                Text("2 · 复制配对串给电脑", style = MaterialTheme.typography.titleMedium, color = Ink.ink, fontSize = 13.5.sp)
+            PanelBlock {
+                Text("2 · 复制配对串给电脑", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink, fontSize = 13.5.sp)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     if (running && pairing != null) {
@@ -333,21 +326,19 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                     } else {
                         "先点「开始 Agent 模式」，再复制配对串给电脑 Agent。"
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                     lineHeight = 18.sp,
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Card {
-                Text("3 · 电脑连上后", style = MaterialTheme.typography.titleMedium, color = Ink.ink, fontSize = 13.5.sp)
+            PanelBlock {
+                Text("3 · 电脑连上后", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink, fontSize = 13.5.sp)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "Agent 写的配方会出现在草稿，启用仍由你在 App 里确认。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                     lineHeight = 18.sp,
                 )
             }
@@ -380,12 +371,12 @@ private fun QuotaCell(label: String, value: String, modifier: Modifier = Modifie
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(Ink.raised.copy(alpha = 0.55f))
+            .background(Ink.well.copy(alpha = 0.55f))
             .padding(horizontal = 9.dp, vertical = 7.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 10.sp)
+        Text(label, style = AppType.caption, color = Ink.ink2)
         Spacer(Modifier.height(1.dp))
-        Text(value, style = NumberSmall, color = Ink.ink, fontSize = 13.sp)
+        Text(value, style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
     }
 }
 
@@ -398,9 +389,9 @@ private fun AgentRuleRow(title: String, note: String) {
                 .fillMaxWidth()
                 .padding(vertical = 5.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.bodySmall, color = Ink.ink, fontSize = 11.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Text(title, style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
             Spacer(Modifier.height(2.dp))
-            Text(note, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.sp)
+            Text(note, style = AppType.rowSub, color = Ink.ink2)
         }
         return
     }
@@ -410,9 +401,9 @@ private fun AgentRuleRow(title: String, note: String) {
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(title, style = MaterialTheme.typography.bodySmall, color = Ink.ink, fontSize = 11.5.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        Text(title, style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
         Spacer(Modifier.weight(1f))
-        Text(note, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.sp)
+        Text(note, style = AppType.rowSub, color = Ink.ink2)
     }
 }
 
@@ -425,9 +416,9 @@ private fun AgentNotice(title: String, body: String, color: Color) {
             .background(color.copy(alpha = 0.10f))
             .padding(horizontal = 13.dp, vertical = 11.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = color, fontSize = 12.5.sp)
+        Text(title, style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold), color = color)
         Spacer(Modifier.height(3.dp))
-        Text(body, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp, lineHeight = 18.sp)
+        Text(body, style = AppType.rowSub, color = Ink.ink2, lineHeight = 20.sp)
     }
 }
 

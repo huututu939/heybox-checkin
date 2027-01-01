@@ -1,7 +1,6 @@
 package com.heybox.checkin.ui
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -12,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -27,13 +26,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 
 /**
- * 一颗筛选胶囊。
+ * Native 筛选胶囊：28dp 视觉（48dp 触控区），13/500。
  *
- * 记录页按账号筛、今天页按状态筛，用的是同一套外观与选中语义，
- * 所以放在一处，避免两页各画一遍。
+ * 未选中 well 底 + ink-2 字；选中白胶囊 + 小阴影（深色 #48484C）+ ink 字。
+ * 记录页按账号筛、今天页按状态筛、全局搜索筛平台，都用这一颗。
  */
 @Composable
 internal fun FilterChip(
@@ -48,21 +48,25 @@ internal fun FilterChip(
     val scale = rememberMotionScale()
     val source = remember { MutableInteractionSource() }
     val bg by animateColorAsState(
-        if (selected) Ink.raised else Color.Transparent,
-        MotionToken.Control.spec(scale),
+        targetValue = if (selected) Ink.selected else Ink.well,
+        animationSpec = MotionToken.Control.spec(scale),
         label = "chipBackground",
     )
-    // 外层 48dp 是触控区，里面的胶囊保持原来的视觉大小
+    val textColor by animateColorAsState(
+        targetValue = if (selected) Ink.ink else Ink.ink2,
+        animationSpec = MotionToken.Control.spec(scale),
+        label = "chipText",
+    )
+    val shape = RoundedCornerShape(percent = 50)
     Box(
         modifier = modifier
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .heightIn(min = 48.dp)
             .pressScale(source, pressedScale = 0.94f)
-            // 用 selectable 而不是 clickable：屏幕阅读器要能念出「已选中」
             .selectable(
                 selected = selected,
                 interactionSource = source,
-                indication = LocalIndication.current,
+                indication = null,
                 role = Role.RadioButton,
                 onClick = onClick,
             ),
@@ -70,9 +74,22 @@ internal fun FilterChip(
     ) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(99.dp))
+                .then(
+                    if (selected) {
+                        Modifier.shadow(
+                            1.dp,
+                            shape,
+                            clip = false,
+                            ambientColor = Color.Black.copy(alpha = 0.12f),
+                            spotColor = Color.Black.copy(alpha = 0.12f),
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .clip(shape)
                 .background(bg)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (leading != null) {
@@ -81,10 +98,12 @@ internal fun FilterChip(
             }
             Text(
                 label,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (selected) Ink.ink else Ink.muted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
+                style = AppType.toolbarPill.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = textColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

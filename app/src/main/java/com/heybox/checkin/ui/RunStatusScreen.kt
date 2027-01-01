@@ -39,7 +39,10 @@ import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.keepAliveSnapshot
 import com.heybox.checkin.data.recentActivity
 import com.heybox.checkin.data.watchdogRegistered
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
+import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.ui.theme.NumberStyle
 import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.work.RunState
@@ -101,75 +104,69 @@ internal fun RunStatusScreen(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
-        Spacer(Modifier.height(10.dp))
-        Text("运行状态", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        BackCircleButton(onBack = onBack)
+        Spacer(Modifier.height(12.dp))
+        Text("运行状态", style = AppType.pageTitle, color = Ink.ink, modifier = Modifier.padding(start = 2.dp))
 
         GroupLabel("下一次执行", first = true)
-        Card {
+        Column(Modifier.fillMaxWidth().glass(AppRadius.Panel, raised = true).padding(horizontal = 18.dp, vertical = 14.dp)) {
             when {
                 accounts.isEmpty() -> {
-                    Text("还没有账号", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                    Text("还没有账号", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "先到「今天」页添加一个平台，登录后才会排定时。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                     )
                 }
                 !plan.scheduled -> {
-                    Text("自动签到已关闭", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                    Text("自动签到已关闭", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
                 }
                 plan.nextAt <= 0L -> {
-                    Text("尚未排定", style = MaterialTheme.typography.titleMedium, color = Ink.error)
+                    Text("尚未排定", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.error)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "检查精确闹钟权限；打开 App 后会自动重排。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                     )
                 }
                 NextKindText.isExpired(plan.nextAt, now) -> {
-                    Text("上次的闹钟已过期", style = MaterialTheme.typography.titleMedium, color = Ink.error)
+                    Text("上次的闹钟已过期", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.error)
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "打开 App 会自动重排；也可以到「今天」页手动执行一次。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                     )
                 }
                 else -> {
-                    Text(formatTime(plan.nextAt), style = NumberStyle, color = Ink.ink, fontSize = 30.sp)
+                    Text(formatTime(plan.nextAt), style = AppType.tileNumber, color = Ink.ink)
                     Spacer(Modifier.height(3.dp))
                     Text(
                         "${NextKindText.describe(plan.nextKind)} · 执行时段 ${hourLabel(plan.startHour)} – ${hourLabel(plan.endHour)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                     )
                 }
             }
         }
 
         GroupLabel("今天")
-        Card {
+        Column(Modifier.fillMaxWidth().glass(AppRadius.Panel, raised = true).padding(horizontal = 18.dp, vertical = 14.dp)) {
             val counted = accounts.filter { states[it.ref]?.kind != AccountState.PAUSED }
             val done = counted.count { states[it.ref]?.kind == AccountState.DONE }
             val failed = counted.count { states[it.ref]?.kind == AccountState.FAILED }
             val pending = counted.count { states[it.ref]?.kind == AccountState.PENDING }
             val expired = counted.count { states[it.ref]?.kind == AccountState.EXPIRED }
             Row(verticalAlignment = Alignment.Bottom) {
-                Text("$done / ${counted.size}", style = NumberStyle, color = Ink.ink, fontSize = 30.sp)
+                Text("$done / ${counted.size}", style = AppType.tileNumber, color = Ink.ink)
                 Spacer(Modifier.padding(start = 8.dp))
-                Text("已完成", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
+                Text("已完成", style = AppType.rowSub, color = Ink.ink2, fontSize = 12.sp)
             }
             Spacer(Modifier.height(5.dp))
             Text(
@@ -184,26 +181,24 @@ internal fun RunStatusScreen(
                         if (paused > 0) add("暂停 $paused")
                     }.joinToString(" · ").ifBlank { "今天的账号都已处理" }
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
             if (running && runningEntry != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "正在执行 · ${runningEntry.platform.label} · ${runningEntry.label}${stage.takeIf { it.isNotBlank() }?.let { "：$it" } ?: ""}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub,
+                    color = Ink.accentText,
                 )
             }
         }
 
         GroupLabel("最近 7 天")
-        Card {
+        Column(Modifier.fillMaxWidth().glass(AppRadius.Panel, raised = true).padding(horizontal = 18.dp, vertical = 14.dp)) {
             val current = activity
             if (current == null) {
-                Text("统计中…", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+                Text("统计中…", style = AppType.rowSub, color = Ink.ink2)
             } else {
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
@@ -213,36 +208,34 @@ internal fun RunStatusScreen(
                         fontSize = 30.sp,
                     )
                     Spacer(Modifier.padding(start = 8.dp))
-                    Text("成功率", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
+                    Text("成功率", style = AppType.rowSub, color = Ink.ink2, fontSize = 12.sp)
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
                     "完成 ${current.done} · 失败 ${current.failed} · ${current.missedDays} 天完全没跑",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                 )
             }
         }
 
         latestFailure?.let { (entry, record) ->
             GroupLabel("最近一次失败")
-            Card {
+            Column(Modifier.fillMaxWidth().glass(AppRadius.Panel, raised = true).padding(horizontal = 18.dp, vertical = 14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "${entry.platform.label} · ${entry.label}",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                         color = Ink.ink,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(formatTime(record.at), style = NumberTiny, color = Ink.muted, fontSize = 11.sp)
+                    Text(formatTime(record.at), style = AppType.caption.copy(fontFeatureSettings = "tnum"), color = Ink.ink2)
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
                     FailureKind.from(record.errorKind).label + " · " + (record.error ?: "没有留下原因"),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = AppType.rowSub,
                     color = Ink.error,
-                    fontSize = 12.sp,
                 )
                 Spacer(Modifier.height(8.dp))
                 SmallAction("去修复", Ink.error) { onOpenAccount(entry.ref) }
@@ -257,20 +250,18 @@ internal fun RunStatusScreen(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("看门狗", style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Text("看门狗", style = AppType.rowSub, color = Ink.ink)
             Text(
                 if (watchdogOk) "已注册" else "未注册",
-                style = MaterialTheme.typography.bodySmall,
+                style = AppType.rowSub,
                 color = if (watchdogOk) Ink.success else Ink.error,
-                fontSize = 12.sp,
                 modifier = Modifier.padding(start = 8.dp),
             )
             if (watchdogLast > 0) {
                 Text(
                     "· 上次检查 ${formatTime(watchdogLast)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                 )
             }
         }

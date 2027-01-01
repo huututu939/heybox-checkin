@@ -1,7 +1,6 @@
 package com.heybox.checkin.ui
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
-
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
@@ -56,6 +55,7 @@ import com.heybox.checkin.ui.theme.glass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.heybox.checkin.ui.theme.AppType
 
 /** 页面上最多显示多少行：复制与分享仍然是完整内容。 */
 private const val MAX_LOG_LINES = 2_000
@@ -109,25 +109,28 @@ internal fun LogScreen(onBack: () -> Unit) {
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onBack)
 
-        Spacer(Modifier.height(10.dp))
-        Text("日志", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "日志",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
+        Spacer(Modifier.height(4.dp))
         Text(
             if (text.isBlank()) {
                 "还没有日志。签到或登录跑过一次之后就会有了。"
             } else {
                 "最近 7 天 · ${formatSize(size)} · 凭据已脱敏"
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
+            style = AppType.note,
+            color = Ink.ink2,
+            modifier = Modifier.padding(start = 2.dp),
         )
 
         Spacer(Modifier.height(14.dp))
@@ -172,15 +175,14 @@ internal fun LogScreen(onBack: () -> Unit) {
                 )
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 "发给维护者定位问题。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.caption,
+                color = Ink.ink2,
             )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             // 日志正文一行一个，只渲染看得见的那些。
             //
             // 以前是把两千行塞进一个 Text、再套一层 1dp 圆角描边：
@@ -191,19 +193,19 @@ internal fun LogScreen(onBack: () -> Unit) {
                 if (lines.size > MAX_LOG_LINES) lines.takeLast(MAX_LOG_LINES) else lines
             }
             // 颜色要在外面取：drawBehind 的 lambda 不是 composable 作用域
-            val lineColor = Ink.line
+            val lineColor = Ink.hairline
             val surface = Ink.surface
             val scale = rememberMotionScale()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(surface)
                     .drawBehind {
                         // 手画细线：不用 border 修饰符，它会按容器尺寸去生成位图
                         drawRoundRect(
                             color = lineColor,
-                            cornerRadius = CornerRadius(16.dp.toPx()),
+                            cornerRadius = CornerRadius(20.dp.toPx()),
                             style = Stroke(width = 1.dp.toPx()),
                         )
                     }
@@ -212,9 +214,8 @@ internal fun LogScreen(onBack: () -> Unit) {
                 if (lines.size > MAX_LOG_LINES) {
                     Text(
                         "…（前面 ${lines.size - MAX_LOG_LINES} 行已省略，复制与分享仍是完整内容）",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 10.5.sp,
+                        style = AppType.caption,
+                        color = Ink.ink2,
                     )
                     Spacer(Modifier.height(8.dp))
                 }
@@ -227,11 +228,10 @@ internal fun LogScreen(onBack: () -> Unit) {
                     items(shown) { line ->
                         Text(
                             line,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ink.muted,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.5.sp,
-                            lineHeight = 16.sp,
+                            style = AppType.caption.copy(fontFamily = FontFamily.Monospace),
+                            color = Ink.ink2,
+                            fontSize = 11.sp,
+                            lineHeight = 17.sp,
                             // 新追加的行弹进来，其余行跟着让位
                             modifier = Modifier.animateItem(
                                 fadeInSpec = MotionToken.Control.spec(scale),
@@ -259,18 +259,16 @@ private fun LogAction(
         modifier = Modifier
             .heightIn(min = 48.dp)
             .pressScale(source, pressedScale = 0.94f, enabled = enabled)
-            .clickable(interactionSource = source, enabled = enabled, onClick = onClick, role = Role.Button),
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Ink.well)
+            .clickable(interactionSource = source, enabled = enabled, onClick = onClick, role = Role.Button)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.bodySmall,
-            color = (if (muted) Ink.muted else Ink.accent).let { if (enabled) it else Ink.muted.copy(alpha = 0.5f) },
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .background(Ink.raised.copy(alpha = 0.5f))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+            style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
+            color = (if (muted) Ink.ink2 else Ink.accentText).let { if (enabled) it else Ink.ink2 },
         )
     }
 }

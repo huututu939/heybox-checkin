@@ -9,6 +9,7 @@ import com.heybox.checkin.ui.stepDirection
 import com.heybox.checkin.ui.swipeActionsFor
 import com.heybox.checkin.ui.swipeShouldOpen
 import com.heybox.checkin.ui.wheelGhostCount
+import com.heybox.checkin.ui.wheelPitch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,6 +81,20 @@ class MotionExtrasTest {
         assertEquals(1, wheelGhostCount(0.2f))
         assertEquals(2, wheelGhostCount(0.5f))
         assertEquals(3, wheelGhostCount(1.2f))
+    }
+
+    @Test
+    fun `数字轮停住时相邻两位落在可见窗外`() {
+        val fs = 264f
+        // 小米字体：行框高度约 1.34em，比 1.12em 的可见窗还高
+        val layout = fs * 1.344f
+        val window = maxOf(layout, fs * 1.12f)
+        val pitch = wheelPitch(fs, layout)
+        assertTrue("间距必须盖过可见窗", pitch > window)
+        // 停住时下一位的框顶在窗底之外，上一位的框底在窗顶之外
+        assertTrue((window + layout) / 2f - pitch < 0f)
+        // 普通字体行框只有 1.05em 时，间距仍然留出滚动余量
+        assertTrue(wheelPitch(fs, fs * 1.05f) > fs * 1.12f)
     }
 
     @Test

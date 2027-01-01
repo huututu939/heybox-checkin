@@ -53,6 +53,8 @@ import com.heybox.checkin.core.platform.mihoyo.mihoyoGameNames
 import com.heybox.checkin.data.MAX_ACCOUNTS_TOTAL
 import com.heybox.checkin.ui.theme.Ink
 import kotlin.math.roundToInt
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 
 /** 一条常见问题：问题 + 可以直接照做的解决办法。 */
 private data class Faq(
@@ -382,22 +384,25 @@ internal fun FaqScreen(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(scroll)
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onBack)
 
-        Spacer(Modifier.height(10.dp))
-        Text("常见问题", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "常见问题",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
 
         SECTIONS.forEach { section ->
             Spacer(Modifier.height(18.dp))
             Text(
                 section.title,
-                style = MaterialTheme.typography.labelSmall,
-                color = Ink.muted,
+                style = AppType.sectionLabel,
+                color = Ink.ink2,
                 modifier = Modifier
                     .padding(start = 2.dp, bottom = 8.dp)
                     .onGloballyPositioned { coords ->
@@ -423,8 +428,7 @@ internal fun FaqScreen(
  * 一组问题装一张卡。
  *
  * 以前每条问题各占一张独立白卡：二十一题就是二十一块，滑半天到不了底，
- * 展开一条整页还要重排。现在一组一张卡、条目之间一条细线，
- * 每条前面那颗不表达任何状态的圆点也去掉了。
+ * 展开一条整页还要重排。现在一组一张卡、条目之间一条细线。
  */
 @Composable
 private fun FaqSectionCard(
@@ -432,8 +436,8 @@ private fun FaqSectionCard(
     expanded: Set<String>,
     onToggle: (String) -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    val borderColor = Ink.line
+    val shape = RoundedCornerShape(AppRadius.Panel)
+    val borderColor = Ink.hairline
     val borderWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 1.dp.toPx() }
     Column(
         modifier = Modifier
@@ -444,11 +448,11 @@ private fun FaqSectionCard(
             .drawBehind {
                 drawRoundRect(color = borderColor, style = Stroke(width = borderWidth))
             }
-            .padding(horizontal = 16.dp),
+            .padding(vertical = 4.dp),
     ) {
         section.items.forEachIndexed { index, faq ->
             if (index > 0) {
-                androidx.compose.material3.HorizontalDivider(color = Ink.line, thickness = 1.dp)
+                RowDivider(inset = 18.dp)
             }
             FaqRow(
                 faq = faq,
@@ -471,28 +475,26 @@ private fun FaqRow(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(source, pressedScale = 0.975f)
+            .pressScale(source, pressedScale = 0.985f)
             .clickable(interactionSource = source, onClick = onToggle, role = Role.Button)
             .semantics { stateDescription = if (expanded) "已展开" else "已收起" }
-            .padding(vertical = 13.dp),
+            .padding(horizontal = 18.dp, vertical = 13.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 faq.question,
-                style = MaterialTheme.typography.bodyMedium,
+                style = AppType.rowTitle,
                 color = Ink.ink,
-                fontWeight = FontWeight.Medium,
-                fontSize = 13.5.sp,
-                lineHeight = 21.sp,
+                lineHeight = 22.sp,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.size(8.dp))
-            Text(
-                "›",
-                style = MaterialTheme.typography.titleMedium,
-                color = Ink.muted,
-                fontSize = 16.sp,
-                modifier = Modifier.graphicsLayer { rotationZ = rotation },
+            ChevronIcon(
+                Modifier
+                    .size(13.dp)
+                    .graphicsLayer { rotationZ = rotation },
+                color = Ink.ink2,
+                strokeWidth = 1.8.dp,
             )
         }
         AnimatedVisibility(
@@ -506,10 +508,9 @@ private fun FaqRow(faq: Faq, expanded: Boolean, onToggle: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
                 Text(
                     faq.answer,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 12.5.sp,
-                    lineHeight = 20.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
+                    lineHeight = 22.sp,
                 )
             }
         }

@@ -1,12 +1,15 @@
 package com.heybox.checkin
 
 import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -100,15 +103,16 @@ class MainActivitySmokeTest {
 
     @Test
     fun 成就页点年度报告能打开() {
+        val year = java.time.LocalDate.now().year
         launch("preview_home" to true, "preview_achievements" to true)
 
         // 年度报告是从成就页里点开的二级页：这里守的是页面栈的层级顺序，
         // 曾经把成就页排在年度报告前面，点了卡片页面切不过去。
-        compose.onNodeWithText("2026 年度报告").performClick()
+        compose.onNodeWithText("$year 年度报告").performClick()
         compose.mainClock.advanceTimeBy(1_500L)
         compose.waitForIdle()
 
-        compose.onNodeWithText("2026 · 你的签到年报").assertExists()
+        compose.onNodeWithText("$year · 你的签到年报").assertExists()
     }
 
     @Test
@@ -142,7 +146,10 @@ class MainActivitySmokeTest {
 
         compose.onNodeWithText("奖励对账").assertExists()
         compose.onNodeWithText("自动核对方式").assertExists()
-        assertTrue(compose.onAllNodesWithText("小黑盒").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(
+            compose.onAllNodesWithText("小黑盒", substring = true)
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
     }
 
     @Test
@@ -281,7 +288,8 @@ class MainActivitySmokeTest {
 
     @Test
     fun 点一下执行按钮会用顶部胶囊提示要按住() {
-        launch("preview_home" to true, "preview_accounts" to true)
+        // 长按只留给「重跑全部」（全部完成后）：有待签到时的「执行 N 个待签到」是单击
+        launch("preview_home" to true, "preview_accounts" to true, "preview_all_done" to true)
 
         // 注意不能 performClick：那个走语义 onClick，等于屏幕阅读器双击，会直接执行。
         // 这里要的是真实手指点一下（按下立刻抬起），只能注入触摸。
@@ -341,23 +349,26 @@ class MainActivitySmokeTest {
         launch("preview_home" to true, "preview_accounts" to true)
 
         // 头部汇总数字（数字跟着预览账号数走）。摘要行可能在首屏外，不把它当必要条件。
-        val nines = compose.onAllNodesWithText("11").fetchSemanticsNodes().size
+        // 大数字现在用 OdometerNumber 画在 Canvas 上，读屏语义是 contentDescription。
+        val nines = compose.onAllNodesWithContentDescription("11").fetchSemanticsNodes().size
         assertTrue("今天的汇总数字没出来（预览数据变了？）", nines >= 1)
 
         // 点开账号卡 → 详情页从卡片矩形长出来
-        // （点的是卡片里的名字：点击动作在卡片上，触摸落在文字上照样触发）
-        compose.onAllNodesWithText("阿岚")[0].performClick()
+        // （点的是卡片里的名字：点击动作在卡片上，触摸落在文字上照样触发。
+        // 新版今天页 Hero 更高，阿岚这一行可能被悬浮底栏压住，用语义点击避开遮挡。）
+        compose.onAllNodesWithText("阿岚")[0].performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeBy(1500L)
         compose.waitForIdle()
-        compose.onNodeWithText("← 返回").assertExists()
+        val backs = compose.onAllNodesWithContentDescription("返回")
+        assertTrue("详情页没有返回按钮", backs.fetchSemanticsNodes().isNotEmpty())
 
-        // 返回：一路上两个 11 都得在，不许被重播重置
-        compose.onNodeWithText("← 返回").performClick()
+        // 返回：一路上汇总数字都得在，不许被重播重置
+        backs[0].performClick()
         var lost = 0
         repeat(40) {
             compose.mainClock.advanceTimeBy(60L)
             compose.waitForIdle()
-            if (compose.onAllNodesWithText("11").fetchSemanticsNodes().size < nines) lost++
+            if (compose.onAllNodesWithContentDescription("11").fetchSemanticsNodes().size < nines) lost++
         }
         assertEquals("返回时今天页的整页进场被重播了", 0, lost)
     }

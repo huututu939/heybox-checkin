@@ -1,7 +1,6 @@
 package com.heybox.checkin.ui
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
-
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -42,6 +41,12 @@ import com.heybox.checkin.data.keepAliveSnapshot
 import com.heybox.checkin.data.romGuide
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberStyle
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.font.FontWeight
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
+import com.heybox.checkin.ui.theme.glass
 
 /**
  * 保活向导：把「为什么后台不跑」拆成当前机型能照着做的一页。
@@ -69,46 +74,63 @@ internal fun KeepAliveScreen(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
-        Spacer(Modifier.height(10.dp))
-        Text("保活向导", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        BackCircleButton(onBack = onBack)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "保活向导",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
 
         GroupLabel("当前状态", first = true)
-        Card {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glass(AppRadius.Hero, raised = true)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
                     if (snapshot.pendingCount == 0) "${snapshot.readyCount}/${snapshot.total}" else "${snapshot.pendingCount}",
-                    style = NumberStyle,
-                    color = if (snapshot.pendingCount == 0) Ink.success else Ink.ink,
-                    fontSize = 30.sp,
+                    style = AppType.panelNumber,
+                    color = Ink.ink,
                 )
                 if (snapshot.pendingCount > 0) {
-                    Spacer(Modifier.width(7.dp))
-                    Text("项待处理", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "项待处理",
+                        style = AppType.rowSub,
+                        color = Ink.error,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                } else {
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "已就绪",
+                        style = AppType.rowSub,
+                        color = Ink.success,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
                 }
             }
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 snapshot.guide.label,
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
-            Spacer(Modifier.height(4.dp))
-            TextButton(onClick = { revision++ }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                Text("重新检查", style = MaterialTheme.typography.bodySmall, color = Ink.accent)
-            }
+            Spacer(Modifier.height(2.dp))
+            TextAction(text = "重新检查", onClick = { revision++ }, color = Ink.accentText)
         }
 
         GroupLabel("系统权限")
         Card {
             snapshot.items.filterNot { it.manual }.forEachIndexed { index, item ->
-                if (index > 0) Spacer(Modifier.height(2.dp))
+                if (index > 0) RowDivider(inset = 18.dp)
                 KeepAliveGuideRow(
                     item = item,
                     glyph = when (item.id) {
@@ -130,28 +152,33 @@ internal fun KeepAliveScreen(
         }
 
         GroupLabel("${snapshot.guide.label} 的设置")
-        Card {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glass(AppRadius.Panel, raised = true)
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+        ) {
             Text(
                 "不同系统版本路径可能略有差异；系统升级或换机后建议再检查一次。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
             Spacer(Modifier.height(8.dp))
             snapshot.guide.steps.forEachIndexed { index, step ->
                 Row(verticalAlignment = Alignment.Top) {
                     Text(
                         "${index + 1}.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.accent,
-                        fontSize = 12.sp,
-                        modifier = Modifier.width(18.dp),
+                        style = AppType.rowSub.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = Ink.accentText,
+                        modifier = Modifier.width(20.dp),
                     )
                     Text(
                         step,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AppType.rowSub,
                         color = Ink.ink,
-                        fontSize = 12.sp,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -162,7 +189,7 @@ internal fun KeepAliveScreen(
         GroupLabel("需要手动确认")
         Card {
             snapshot.items.filter { it.manual }.forEachIndexed { index, item ->
-                if (index > 0) Spacer(Modifier.height(4.dp))
+                if (index > 0) RowDivider(inset = 18.dp)
                 val confirmed = item.status == KeepAliveStatus.READY
                 KeepAliveManualRow(
                     item = item,
@@ -201,20 +228,21 @@ private fun KeepAliveGuideRow(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.975f, enabled = !ok)
-            .clip(RoundedCornerShape(10.dp))
             .clickable(interactionSource = source, enabled = !ok, onClick = onClick)
-            .padding(vertical = 8.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PermIcon(glyph, if (ok) true else null)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(item.title, style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Text(item.title, style = AppType.rowTitle, color = Ink.ink)
             Spacer(Modifier.height(2.dp))
-            Text(item.detail, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.sp)
+            Text(item.detail, style = AppType.rowSub, color = Ink.ink2)
         }
         if (!ok) {
-            Text("›", style = MaterialTheme.typography.titleMedium, color = Ink.accent, fontSize = 16.sp)
+            Spacer(Modifier.width(8.dp))
+            ChevronIcon(Modifier.size(13.dp), color = Ink.accentText, strokeWidth = 1.8.dp)
         }
     }
 }
@@ -231,7 +259,6 @@ private fun KeepAliveManualRow(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.975f, enabled = onOpenSettings != null)
-            .clip(RoundedCornerShape(10.dp))
             .then(
                 if (onOpenSettings != null) {
                     Modifier.clickable(interactionSource = source, onClick = onOpenSettings)
@@ -239,21 +266,22 @@ private fun KeepAliveManualRow(
                     Modifier
                 },
             )
-            .padding(vertical = 8.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PermIcon(PermGlyph.Power, if (confirmed) true else null)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(item.title, style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Text(item.title, style = AppType.rowTitle, color = Ink.ink)
             Spacer(Modifier.height(2.dp))
-            Text(item.detail, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.sp)
+            Text(item.detail, style = AppType.rowSub, color = Ink.ink2)
         }
-        Switch(
+        Spacer(Modifier.width(8.dp))
+        AppSwitch(
             checked = confirmed,
             onCheckedChange = onToggle,
-            colors = switchColors(),
-            modifier = Modifier.semantics { contentDescription = item.title },
+            contentDescription = item.title,
         )
     }
 }

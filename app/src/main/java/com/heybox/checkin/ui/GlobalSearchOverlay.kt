@@ -2,6 +2,7 @@ package com.heybox.checkin.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,10 +11,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -42,9 +41,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,9 +52,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -78,36 +74,24 @@ import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.Platform
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.LiquidGlassSpecs
 import com.heybox.checkin.ui.theme.glass
-import com.heybox.checkin.ui.theme.liquidGlass
+import com.heybox.checkin.ui.theme.nativeAtmosphere
 import kotlinx.coroutines.delay
 
-/** 今天页右上角的搜索入口；和收件箱同一套玻璃方块语言。 */
+/** 今天页右上角的搜索入口：44dp 玻璃圆钮，和收件箱同一套工具栏语言。 */
 @Composable
 internal fun SearchButton(onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .pressScale(source, pressedScale = 0.90f)
-            .liquidGlass(
-                spec = LiquidGlassSpecs.Regular,
-                shape = RoundedCornerShape(15.dp),
-                radius = 15.dp,
-            )
-            .semantics { contentDescription = "搜索" }
-            .clickable(interactionSource = source, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        SearchGlyph(Modifier.size(20.dp), Ink.accent)
+    ToolbarCircle(onClick = onClick, description = "搜索") {
+        SearchGlyph(Modifier.size(19.dp), Ink.ink)
     }
 }
 
 /** 线框放大镜：搜索入口和空结果共用，避免两处画法不一样。 */
 @Composable
-internal fun SearchGlyph(modifier: Modifier = Modifier, color: Color = Ink.muted) {
+internal fun SearchGlyph(modifier: Modifier = Modifier, color: Color = Ink.ink2) {
     Canvas(modifier) {
         val stroke = Stroke(
             width = 1.7.dp.toPx(),
@@ -121,7 +105,7 @@ internal fun SearchGlyph(modifier: Modifier = Modifier, color: Color = Ink.muted
 
 /** 筛选按钮上的三条滑杆。 */
 @Composable
-private fun FilterGlyph(modifier: Modifier = Modifier, color: Color = Ink.muted) {
+private fun FilterGlyph(modifier: Modifier = Modifier, color: Color = Ink.ink2) {
     Canvas(modifier) {
         val stroke = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
         val w = size.width
@@ -134,10 +118,11 @@ private fun FilterGlyph(modifier: Modifier = Modifier, color: Color = Ink.muted)
 }
 
 /**
- * 全局搜索层。
+ * 全局搜索层（Native）。
  *
  * 不是独立页面：它盖在今天页上，打开时从标题附近落下来，关闭后今天页还在原位。
- * 查询、筛选都只在搜索结果里生效，不改变今天页和顶部执行按钮的范围。
+ * 顶部是 44dp 玻璃搜索胶囊 + 玻璃筛选圆钮 + 取消；下面按「快捷入口 / 账号 / 平台 / 功能」
+ * 分组，结果都落在 26 圆角玻璃列表卡里。
  */
 @Composable
 internal fun GlobalSearchOverlay(
@@ -176,25 +161,25 @@ internal fun GlobalSearchOverlay(
     AnimatedVisibility(
         visible = visible,
         // 01：从标题右侧放大镜的位置展开——整层轻微放大 + 下落，保留页面在背后的感觉。
-        enter = fadeIn(tween(150)) +
+        enter = fadeIn(MotionToken.Control.spec(motion)) +
             scaleIn(
                 animationSpec = MotionToken.Page.spec(motion),
                 initialScale = 0.97f,
-                transformOrigin = TransformOrigin(0.82f, 0.03f),
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.82f, 0.03f),
             ) +
             slideInVertically(animationSpec = MotionToken.Page.spec(motion)) { -it / 32 },
-        exit = fadeOut(tween(130)) +
+        exit = fadeOut(MotionToken.Control.spec(motion)) +
             scaleOut(
                 animationSpec = MotionToken.Page.spec(motion),
                 targetScale = 0.98f,
-                transformOrigin = TransformOrigin(0.82f, 0.03f),
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.82f, 0.03f),
             ) +
             slideOutVertically(animationSpec = MotionToken.Page.spec(motion)) { -it / 32 },
     ) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(Ink.canvas)
+                .nativeAtmosphere(scenic = false)
                 .navigationBarsPadding()
                 .imePadding(),
         ) {
@@ -272,27 +257,25 @@ private fun SearchHead(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(Ink.surface)
-                .border(1.dp, Ink.line, RoundedCornerShape(15.dp))
-                .padding(horizontal = 12.dp, vertical = 2.dp),
+                .height(44.dp)
+                .glass(shape = RoundedCornerShape(percent = 50), raised = true)
+                .padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SearchGlyph(Modifier.size(17.dp), Ink.accent)
-            Spacer(Modifier.width(7.dp))
+            SearchGlyph(Modifier.size(16.dp), Ink.ink2)
+            Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
                 if (query.isEmpty()) {
                     Text(
                         "搜索账号、平台或功能",
-                        color = Ink.muted,
-                        fontSize = 12.5.sp,
+                        style = AppType.searchPlaceholder,
+                        color = Ink.ink2,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -301,11 +284,8 @@ private fun SearchHead(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = Ink.ink,
-                        fontSize = 13.sp,
-                    ),
-                    cursorBrush = SolidColor(Ink.accent),
+                    textStyle = AppType.searchPlaceholder.copy(color = Ink.ink),
+                    cursorBrush = SolidColor(Ink.tint),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                     modifier = Modifier
@@ -326,13 +306,13 @@ private fun SearchHead(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(21.dp)
+                            .size(20.dp)
                             .clip(CircleShape)
-                            .background(Ink.raised),
+                            .background(Ink.well),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val clearColor = Ink.muted
-                        Canvas(Modifier.size(10.dp)) {
+                        val clearColor = Ink.ink2
+                        Canvas(Modifier.size(9.dp)) {
                             val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
                             drawLine(clearColor, Offset(0f, 0f), Offset(size.width, size.height), stroke.width, StrokeCap.Round)
                             drawLine(clearColor, Offset(size.width, 0f), Offset(0f, size.height), stroke.width, StrokeCap.Round)
@@ -352,33 +332,26 @@ private fun SearchHead(
         ) {
             Box(
                 modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (filter.active) Ink.accent.copy(alpha = 0.10f) else Ink.surface)
-                    .border(
-                        1.dp,
-                        if (filter.active) Ink.accent.copy(alpha = 0.32f) else Ink.line,
-                        RoundedCornerShape(14.dp),
-                    ),
+                    .size(44.dp)
+                    .glass(shape = CircleShape, raised = true),
                 contentAlignment = Alignment.Center,
             ) {
-                FilterGlyph(Modifier.size(18.dp), if (filter.active || filterOpen) Ink.accent else Ink.muted)
+                FilterGlyph(Modifier.size(19.dp), if (filter.active || filterOpen) Ink.tint else Ink.ink)
                 if (filter.badgeCount > 0) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .offset(x = 4.dp, y = (-4).dp)
-                            .size(14.dp)
+                            .offset(x = 3.dp, y = (-3).dp)
+                            .size(18.dp)
                             .clip(CircleShape)
-                            .background(Ink.accent)
-                            .border(1.5.dp, Ink.canvas, CircleShape),
+                            .background(Ink.tint),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             "${filter.badgeCount}",
-                            color = Ink.onAccent,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
+                            color = Ink.onGlow,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
@@ -388,14 +361,13 @@ private fun SearchHead(
             modifier = Modifier
                 .heightIn(min = 48.dp)
                 .clickable(role = Role.Button, onClick = onCancel)
-                .padding(start = 7.dp),
+                .padding(start = 8.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 "取消",
-                color = Ink.muted,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
+                style = AppType.button,
+                color = Ink.ink2,
             )
         }
     }
@@ -407,27 +379,16 @@ private fun SearchHints(onHint: (String) -> Unit) {
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
         verticalArrangement = Arrangement.Center,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         listOf("B站", "备份", "成就", "待签到").forEach { hint ->
-            Box(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clickable(role = Role.Button) { onHint(hint) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .border(1.dp, Ink.line, RoundedCornerShape(999.dp))
-                        .background(Ink.surface)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                ) {
-                    Text(hint, color = Ink.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
+            FilterChip(
+                label = hint,
+                selected = false,
+                onClick = { onHint(hint) },
+            )
         }
     }
 }
@@ -446,12 +407,12 @@ private fun SearchFilterPanel(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 2.dp)
             .heightIn(max = 520.dp)
-            .glass(20.dp, raised = false)
+            .glass(AppRadius.Panel, raised = true)
             .verticalScroll(rememberScrollState())
-            .padding(14.dp),
+            .padding(16.dp),
     ) {
         if (platforms.isNotEmpty()) {
-            FilterLabel("平台", null)
+            FilterLabel("平台")
             platforms.chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -471,9 +432,9 @@ private fun SearchFilterPanel(
                 Spacer(Modifier.height(6.dp))
             }
         }
-        FilterLabel("今日状态", null)
+        FilterLabel("今日状态")
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             FilterChip("全部", filter.group == null, { onFilterChange(filter.copy(group = null)) })
@@ -485,10 +446,10 @@ private fun SearchFilterPanel(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
-        FilterLabel("登录态", null)
+        Spacer(Modifier.height(10.dp))
+        FilterLabel("登录态")
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             LoginFilter.entries.forEach { login ->
@@ -499,50 +460,36 @@ private fun SearchFilterPanel(
                 )
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(4.dp))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 54.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 "只看今天有收益",
+                style = AppType.rowTitle,
                 color = Ink.ink,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f),
             )
-            Switch(
+            AppSwitch(
                 checked = filter.onlyGain,
                 onCheckedChange = { onFilterChange(filter.copy(onlyGain = it)) },
-                colors = switchColors(),
-                modifier = Modifier.semantics { contentDescription = "只看今天有收益，按账号判断今天真的有增量到账" },
+                contentDescription = "只看今天有收益，按账号判断今天真的有增量到账",
             )
         }
     }
 }
 
 @Composable
-private fun FilterLabel(title: String, note: String?) {
-    Row(
+private fun FilterLabel(title: String) {
+    Text(
+        title,
+        style = AppType.sectionLabel,
+        color = Ink.ink2,
         modifier = Modifier.padding(bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            title,
-            color = Ink.muted,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
-        )
-        if (note != null) {
-            Text(
-                note,
-                color = Ink.muted.copy(alpha = 0.75f),
-                fontSize = 8.5.sp,
-                modifier = Modifier.padding(start = 6.dp),
-            )
-        }
-    }
+    )
 }
 
 @Composable
@@ -553,38 +500,55 @@ private fun PlatformFilterChip(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Row(
+    val shape = RoundedCornerShape(percent = 50)
+    Box(
         modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) Ink.accent.copy(alpha = 0.10f) else Color.Transparent)
-            .border(
-                1.dp,
-                if (selected) Ink.accent.copy(alpha = 0.34f) else Ink.line,
-                RoundedCornerShape(10.dp),
-            )
+            .heightIn(min = 48.dp)
             .semantics { this.selected = selected }
-            .clickable(role = Role.Checkbox, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clickable(role = Role.Checkbox, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(platform.tint()))
-        Spacer(Modifier.width(5.dp))
-        Text(
-            platform.label,
-            color = if (selected) Ink.accent else Ink.muted,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            "$count",
-            color = if (selected) Ink.accent else Ink.muted.copy(alpha = 0.65f),
-            fontSize = 8.sp,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-        )
+        Row(
+            modifier = Modifier
+                .then(
+                    if (selected) {
+                        Modifier.shadow(
+                            1.dp,
+                            shape,
+                            clip = false,
+                            ambientColor = Color.Black.copy(alpha = 0.12f),
+                            spotColor = Color.Black.copy(alpha = 0.12f),
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .clip(shape)
+                .background(
+                    if (selected) Ink.selected else Ink.well,
+                )
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                platform.label,
+                style = AppType.toolbarPill.copy(
+                    fontSize = 13.sp,
+                    lineHeight = 16.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+                color = if (selected) Ink.ink else Ink.ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                "$count",
+                style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+                color = Ink.ink2,
+            )
+        }
     }
 }
 
@@ -621,20 +585,17 @@ private fun SearchResults(
         if (showQuick) {
             item(key = "quick_head") { ResultHead("快捷入口", GlobalSearchAction.quick.size, "") }
             item(key = "quick_body") {
-                SearchGroupCard {
+                ListPanel {
                     GlobalSearchAction.quick.forEachIndexed { index, action ->
-                        if (index > 0) HorizontalDivider(color = Ink.line, thickness = 1.dp)
+                        if (index > 0) RowDivider(inset = 60.dp)
                         SearchActionRow(action) { onOpenAction(action) }
                     }
                 }
             }
             if (allPlatforms.isNotEmpty()) {
-                item(key = "platform_head") {
-                    Spacer(Modifier.height(11.dp))
-                    ResultHead("平台", allPlatforms.size, "")
-                }
+                item(key = "platform_head") { ResultHead("平台", allPlatforms.size, "") }
                 item(key = "platform_grid") {
-                    SearchGroupCard {
+                    ListPanel {
                         PlatformGrid(
                             platforms = allPlatforms,
                             counts = counts,
@@ -657,13 +618,12 @@ private fun SearchResults(
             }
             if (filtered.isNotEmpty()) {
                 item(key = "account_head") {
-                    Spacer(Modifier.height(11.dp))
                     ResultHead("账号", filtered.size, if (filter.active) "筛选结果" else "")
                 }
                 item(key = "account_body") {
-                    SearchGroupCard {
+                    ListPanel {
                         filtered.forEachIndexed { index, entry ->
-                            if (index > 0) HorizontalDivider(color = Ink.line, thickness = 1.dp)
+                            if (index > 0) RowDivider(inset = 60.dp)
                             AccountSearchRow(
                                 entry = entry,
                                 state = states[entry.ref]?.kind,
@@ -674,14 +634,11 @@ private fun SearchResults(
                 }
             }
             if (platformMatches.isNotEmpty()) {
-                item(key = "plat_head") {
-                    Spacer(Modifier.height(11.dp))
-                    ResultHead("平台", platformMatches.size, "")
-                }
+                item(key = "plat_head") { ResultHead("平台", platformMatches.size, "") }
                 item(key = "plat_body") {
-                    SearchGroupCard {
+                    ListPanel {
                         platformMatches.forEachIndexed { index, platform ->
-                            if (index > 0) HorizontalDivider(color = Ink.line, thickness = 1.dp)
+                            if (index > 0) RowDivider(inset = 60.dp)
                             PlatformSearchRow(
                                 platform = platform,
                                 count = counts[platform] ?: 0,
@@ -699,14 +656,11 @@ private fun SearchResults(
                 }
             }
             if (actionMatches.isNotEmpty()) {
-                item(key = "action_head") {
-                    Spacer(Modifier.height(11.dp))
-                    ResultHead("功能", actionMatches.size, "")
-                }
+                item(key = "action_head") { ResultHead("功能", actionMatches.size, "") }
                 item(key = "action_body") {
-                    SearchGroupCard {
+                    ListPanel {
                         actionMatches.forEachIndexed { index, action ->
-                            if (index > 0) HorizontalDivider(color = Ink.line, thickness = 1.dp)
+                            if (index > 0) RowDivider(inset = 60.dp)
                             SearchActionRow(action) { onOpenAction(action) }
                         }
                     }
@@ -730,38 +684,20 @@ private fun ResultHead(title: String, count: Int, note: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 3.dp, end = 3.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.Bottom,
+            .padding(start = 2.dp, end = 2.dp, top = 14.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            title,
-            color = Ink.muted,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
-        )
+        Text(title, style = AppType.sectionLabel, color = Ink.ink2)
+        Spacer(Modifier.width(6.dp))
         Text(
             "$count",
-            color = Ink.accent,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 7.dp),
+            style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+            color = Ink.ink2,
         )
         if (note.isNotBlank()) {
             Spacer(Modifier.weight(1f))
-            Text(note, color = Ink.muted, fontSize = 9.sp)
+            Text(note, style = AppType.caption, color = Ink.ink2)
         }
-    }
-}
-
-@Composable
-private fun SearchGroupCard(content: @Composable () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .glass(18.dp, raised = false),
-    ) {
-        content()
     }
 }
 
@@ -775,22 +711,25 @@ private fun AccountSearchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(source, pressedScale = 0.98f)
+            .heightIn(min = 66.dp)
+            .pressScale(source, pressedScale = 0.985f)
             .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 11.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlatformIcon(entry.platform, iconSize = 34)
-        Spacer(Modifier.width(11.dp))
+        Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterStart) {
+            PlatformIcon(entry.platform, iconSize = 20, description = null, boxed = false)
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 entry.label,
+                style = AppType.rowTitle,
                 color = Ink.ink,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(2.dp))
             Text(
                 buildString {
                     append(entry.platform.label)
@@ -798,25 +737,21 @@ private fun AccountSearchRow(
                         ?.takeIf { it.isNotBlank() && it != entry.label }
                         ?.let { append(" · ").append(it) }
                 },
-                color = Ink.muted,
-                fontSize = 10.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 3.dp),
             )
         }
+        Spacer(Modifier.width(8.dp))
         Text(
             stateSearchLabel(state),
+            style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
             color = searchStatusColor(state),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
         )
-        Text(
-            "›",
-            color = Ink.muted.copy(alpha = 0.55f),
-            fontSize = 16.sp,
-            modifier = Modifier.padding(start = 6.dp),
-        )
+        Spacer(Modifier.width(5.dp))
+        ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
     }
 }
 
@@ -827,8 +762,8 @@ private fun stateSearchLabel(state: AccountState?): String =
 private fun searchStatusColor(state: AccountState?): Color = when (state) {
     AccountState.DONE -> Ink.success
     AccountState.FAILED, AccountState.EXPIRED, AccountState.NONE -> Ink.error
-    AccountState.RUNNING -> Ink.accent
-    else -> Ink.muted
+    AccountState.RUNNING -> Ink.accentText
+    else -> Ink.ink2
 }
 
 @Composable
@@ -842,40 +777,39 @@ private fun PlatformSearchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(source, pressedScale = 0.98f)
+            .heightIn(min = 66.dp)
+            .pressScale(source, pressedScale = 0.985f)
             .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 11.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlatformIcon(platform, iconSize = 34)
-        Spacer(Modifier.width(11.dp))
+        Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterStart) {
+            PlatformIcon(platform, iconSize = 20, description = null, boxed = false)
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 platform.label,
+                style = AppType.rowTitle,
                 color = Ink.ink,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
             )
+            Spacer(Modifier.height(2.dp))
             Text(
                 if (count > 0) "$count 个账号 · $done 个已签" else "还没有账号",
-                color = Ink.muted,
-                fontSize = 10.sp,
-                modifier = Modifier.padding(top = 3.dp),
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
         }
+        Spacer(Modifier.width(8.dp))
         Text(
             if (count > 0) "筛选" else "添加",
-            color = if (count > 0) Ink.muted else Ink.accent,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
+            color = if (count > 0) Ink.ink2 else Ink.accentText,
+            maxLines = 1,
         )
-        Text(
-            "›",
-            color = Ink.muted.copy(alpha = 0.55f),
-            fontSize = 16.sp,
-            modifier = Modifier.padding(start = 6.dp),
-        )
+        Spacer(Modifier.width(5.dp))
+        ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
     }
 }
 
@@ -885,42 +819,35 @@ private fun SearchActionRow(action: GlobalSearchAction, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressScale(source, pressedScale = 0.98f)
+            .heightIn(min = if (action.hint.isNotBlank()) 66.dp else 54.dp)
+            .pressScale(source, pressedScale = 0.985f)
             .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 11.dp),
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(35.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Ink.raised),
-            contentAlignment = Alignment.Center,
-        ) {
-            RowIcon(action.glyph, iconSize = 17.dp)
+        Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterStart) {
+            RowIcon(action.glyph, iconSize = 18.dp)
         }
-        Spacer(Modifier.width(11.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 action.title,
+                style = AppType.rowTitle,
                 color = Ink.ink,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
             )
             if (action.hint.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
                 Text(
                     action.hint,
-                    color = Ink.muted,
-                    fontSize = 10.sp,
-                    modifier = Modifier.padding(top = 3.dp),
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        Text(
-            "›",
-            color = Ink.muted.copy(alpha = 0.55f),
-            fontSize = 16.sp,
-        )
+        Spacer(Modifier.width(8.dp))
+        ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
     }
 }
 
@@ -931,13 +858,13 @@ private fun PlatformGrid(
     onPlatform: (Platform) -> Unit,
 ) {
     Column(
-        modifier = Modifier.padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+        modifier = Modifier.padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         platforms.chunked(2).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 row.forEach { platform ->
                     PlatformCell(
@@ -964,33 +891,33 @@ private fun PlatformCell(
     Row(
         modifier = modifier
             .pressScale(source, pressedScale = 0.96f)
-            .clip(RoundedCornerShape(13.dp))
-            .background(Ink.raised.copy(alpha = 0.48f))
+            .clip(RoundedCornerShape(AppRadius.Tile))
+            .background(Ink.well)
             .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PlatformIcon(platform, iconSize = 27)
+        PlatformIcon(platform, iconSize = 20, description = null, boxed = false)
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 platform.label,
+                style = AppType.rowSub.copy(fontWeight = FontWeight.Medium),
                 color = Ink.ink,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.height(1.dp))
             Text(
                 if (count > 0) "$count 个账号" else "添加账号",
-                color = Ink.muted,
-                fontSize = 8.5.sp,
-                modifier = Modifier.padding(top = 1.dp),
+                style = AppType.caption,
+                color = Ink.ink2,
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActiveFilterBar(filter: AccountSearchFilter, onClear: () -> Unit) {
     val labels = buildList {
@@ -1002,35 +929,41 @@ private fun ActiveFilterBar(filter: AccountSearchFilter, onClear: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 2.dp, top = 4.dp, bottom = 2.dp),
+            .padding(start = 2.dp, top = 6.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.Center,
         ) {
             labels.take(3).forEach { label ->
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Ink.accent.copy(alpha = 0.10f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(Ink.glow.copy(alpha = 0.28f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
                 ) {
-                    Text(label, color = Ink.accent, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        label,
+                        style = AppType.caption.copy(fontWeight = FontWeight.Medium),
+                        color = Ink.ink,
+                    )
                 }
             }
             if (labels.size > 3) {
-                Text("+${labels.size - 3}", color = Ink.muted, fontSize = 9.sp, modifier = Modifier.align(Alignment.CenterVertically))
+                Text(
+                    "+${labels.size - 3}",
+                    style = AppType.caption,
+                    color = Ink.ink2,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
             }
         }
-        Text(
-            "清空",
-            color = Ink.muted,
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier
-                .clickable(onClick = onClear)
-                .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
+        TextAction(
+            text = "清空",
+            onClick = onClear,
+            color = Ink.accentText,
         )
     }
 }
@@ -1046,28 +979,24 @@ private fun SearchEmptyState(query: String, hasFilter: Boolean, onClear: () -> U
         Box(
             modifier = Modifier
                 .size(54.dp)
-                .glass(18.dp, raised = false),
+                .glass(shape = CircleShape, raised = true),
             contentAlignment = Alignment.Center,
         ) {
-            SearchGlyph(Modifier.size(23.dp), Ink.muted.copy(alpha = 0.68f))
+            SearchGlyph(Modifier.size(22.dp), Ink.ink2)
         }
         Text(
             if (query.isBlank()) "没有匹配的账号" else "没有找到「$query」",
+            style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
             color = Ink.ink,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(top = 14.dp),
         )
         if (hasFilter) {
             Box(
                 modifier = Modifier
                     .padding(top = 14.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Ink.ink)
-                    .clickable(onClick = onClear)
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                    .width(150.dp),
             ) {
-                Text("清空筛选", color = Ink.canvas, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                GlowButton(text = "清空筛选", onClick = onClear)
             }
         }
     }

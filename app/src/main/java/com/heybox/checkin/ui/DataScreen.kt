@@ -38,6 +38,7 @@ import com.heybox.checkin.ui.theme.NumberTiny
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.heybox.checkin.ui.theme.AppType
 
 /** 备份文件体积上限：一年 36 个账号的记录也就一两 MB，超过这个数肯定不是备份。 */
 private const val MAX_IMPORT_BYTES = 8 * 1024 * 1024
@@ -115,15 +116,18 @@ internal fun DataScreen(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onBack, contentPadding = PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
+        BackCircleButton(onBack = onBack)
 
-        Spacer(Modifier.height(10.dp))
-        Text("数据与备份", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "数据与备份",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
         GroupLabel("换机", first = true)
         Card {
             ChevronRow(
@@ -141,11 +145,11 @@ internal fun DataScreen(
             ChevronRow("导出签到记录", RowGlyph.Export, tag = "CSV", onClick = {
                 shareHistoryCsvByAccount(context, exportAccounts(context), accountTail)
             })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             ChevronRow("导出备份", RowGlyph.Export, tag = "JSON", onClick = {
                 shareHistoryJsonByAccount(context, exportAccounts(context), accountTail)
             })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             ChevronRow("导入备份", RowGlyph.Import, tag = "JSON", onClick = {
                 // 文件选择器在系统侧：「最近任务隐藏」开启时离开瞬间任务可能被结束，
                 // 选完回来回调就丢了——和其他外部跳转一样先置位
@@ -159,7 +163,7 @@ internal fun DataScreen(
             ChevronRow("导出配置", RowGlyph.Export, onClick = {
                 exportText = SettingsExport.encode(SettingsExport.read(context, store))
             })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             ChevronRow("导入配置", RowGlyph.Import, onClick = { importOpen = true })
         }
 

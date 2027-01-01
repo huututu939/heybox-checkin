@@ -17,11 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,9 +35,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.PushKind
@@ -47,7 +48,10 @@ import com.heybox.checkin.data.PushWebhooks
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.pushReceipt
 import com.heybox.checkin.data.testMessage
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
+import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.work.CheckInService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -127,13 +131,12 @@ private fun ChannelList(
             // 关掉时把已经攒着的先发出去，别让它们干等到兜底时刻
             if (!on && store.pushInbox().isNotEmpty()) CheckInService.startDigest(context)
         },
+        horizontalPadding = 0.dp,
     )
     Spacer(Modifier.height(10.dp))
 
     PushKind.entries.forEachIndexed { index, kind ->
-        if (index > 0) {
-            Box(Modifier.fillMaxWidth().height(1.dp).background(Ink.line))
-        }
+        if (index > 0) RowDivider(inset = 0.dp)
         val status = remember(kind, revision) { statusOf(store, kind) }
         val receipt = remember(kind, revision) { receiptOf(store, kind) }
         val source = remember { MutableInteractionSource() }
@@ -142,31 +145,30 @@ private fun ChannelList(
                 .fillMaxWidth()
                 .pressScale(source, pressedScale = 0.975f)
                 .clickable(interactionSource = source) { onPick(kind) }
-                .padding(vertical = 13.dp),
+                .padding(vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                Text(kind.label, style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+            Column(Modifier.weight(1f)) {
+                Text(kind.label, style = AppType.rowTitle, color = Ink.ink)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                 )
                 receipt?.let {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         it.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (it.failed) Ink.error else Ink.muted,
-                        fontSize = 10.8.sp,
-                        lineHeight = 15.sp,
+                        style = AppType.caption,
+                        color = if (it.failed) Ink.error else Ink.ink2,
+                        lineHeight = 16.sp,
                     )
                 }
             }
-            ChevronGlyph()
+            Spacer(Modifier.width(8.dp))
+            ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
         }
     }
 
@@ -290,9 +292,8 @@ private fun ChannelForm(
                 tail != null -> "已关闭 · 尾号 $tail"
                 else -> "未配置 webhook 地址"
             },
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 12.5.sp,
+            style = AppType.rowSub,
+            color = Ink.ink2,
         )
     }
 
@@ -303,9 +304,8 @@ private fun ChannelForm(
         Spacer(Modifier.height(6.dp))
         Text(
             "上次推送失败（${formatTime(lastErrorAt)}）：$lastError",
-            style = MaterialTheme.typography.bodySmall,
+            style = AppType.caption,
             color = Ink.error,
-            fontSize = 11.5.sp,
             lineHeight = 16.sp,
         )
     }
@@ -330,20 +330,15 @@ private fun ChannelForm(
             },
         )
         if (savedSecret != null && !clearSecret && secretInput.isBlank()) {
-            Spacer(Modifier.height(6.dp))
-            val clearSource = remember { MutableInteractionSource() }
-            Text(
-                "清掉密钥",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .pressScale(clearSource, pressedScale = 0.94f)
-                    .clickable(interactionSource = clearSource) { clearSecret = true; secretInput = "" },
+            Spacer(Modifier.height(4.dp))
+            TextAction(
+                text = "清掉密钥",
+                onClick = { clearSecret = true; secretInput = "" },
+                color = Ink.ink2,
             )
         }
     }
-    Spacer(Modifier.height(8.dp))
+    Spacer(Modifier.height(6.dp))
     Text(
         buildString {
             append(channel.guide)
@@ -352,49 +347,40 @@ private fun ChannelForm(
                 append("安全设置选「加签」或「签名校验」时填密钥；自定义关键词填「盒签」。")
             }
         },
-        style = MaterialTheme.typography.bodySmall,
-        color = Ink.muted,
-        fontSize = 10.8.sp,
-        lineHeight = 16.sp,
+        style = AppType.caption,
+        color = Ink.ink2,
+        lineHeight = 18.sp,
     )
 
     message?.let {
         Spacer(Modifier.height(8.dp))
         Text(
             it,
-            style = MaterialTheme.typography.bodySmall,
+            style = AppType.note,
             color = if (messageError) Ink.error else Ink.success,
-            fontSize = 11.5.sp,
-            lineHeight = 16.sp,
         )
     }
 
     Row(
-        modifier = Modifier.padding(top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        val testSource = remember { MutableInteractionSource() }
-        Text(
-            if (busy) "发送中…" else "发送测试",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (busy) Ink.muted else Ink.accent,
-            modifier = Modifier
-                .pressScale(testSource, pressedScale = 0.94f, enabled = !busy)
-                .clickable(interactionSource = testSource, enabled = !busy, onClick = ::test),
+        TextAction(
+            text = if (busy) "发送中…" else "发送测试",
+            onClick = ::test,
+            enabled = !busy,
+            color = if (busy) Ink.ink2 else Ink.accentText,
         )
         if (enabled) {
-            val offSource = remember { MutableInteractionSource() }
-            Text(
-                "关闭推送",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                modifier = Modifier
-                    .pressScale(offSource, pressedScale = 0.94f, enabled = !busy)
-                    .clickable(interactionSource = offSource, enabled = !busy) {
-                        store.setPushEnabled(kind, false)
-                        enabled = false
-                        onChanged()
-                    },
+            TextAction(
+                text = "关闭推送",
+                onClick = {
+                    store.setPushEnabled(kind, false)
+                    enabled = false
+                    onChanged()
+                },
+                enabled = !busy,
+                color = Ink.ink2,
             )
         }
     }
@@ -407,25 +393,7 @@ private fun ChannelForm(
     )
 }
 
-/** 列表行右侧的箭头，和 SettingsWidgets 里 ChevronRow 画的是同一个形状。 */
-@Composable
-private fun ChevronGlyph() {
-    val muted = Ink.muted
-    Canvas(Modifier.size(8.dp, 13.dp)) {
-        val path = Path().apply {
-            moveTo(size.width * 0.2f, size.height * 0.12f)
-            lineTo(size.width * 0.8f, size.height * 0.5f)
-            lineTo(size.width * 0.2f, size.height * 0.88f)
-        }
-        drawPath(
-            path,
-            color = muted,
-            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-    }
-}
-
-/** webhook 输入框：等宽小字，容器用 raised 色和弹窗表面区分开。 */
+/** webhook 输入框：24 圆角玻璃面板 + 等宽小字。 */
 @Composable
 internal fun WebhookField(
     value: String,
@@ -433,30 +401,35 @@ internal fun WebhookField(
     placeholder: String,
     onDone: (() -> Unit)? = null,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
-        placeholder = {
-            Text(placeholder, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
-        keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-        shape = RoundedCornerShape(14.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = Ink.raised,
-            unfocusedContainerColor = Ink.raised,
-            focusedBorderColor = Ink.accent,
-            unfocusedBorderColor = Ink.line,
-            focusedTextColor = Ink.ink,
-            unfocusedTextColor = Ink.ink,
-            cursorColor = Ink.accent,
-        ),
-        textStyle = MaterialTheme.typography.bodySmall.copy(
-            fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp,
-            letterSpacing = 0.sp,
-        ),
-        modifier = Modifier.fillMaxWidth(),
+    val mono = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        color = Ink.ink,
     )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glass(AppRadius.Tile, raised = true)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        if (value.isEmpty()) {
+            Text(
+                placeholder,
+                style = mono.copy(color = Ink.ink2),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = mono,
+            cursorBrush = SolidColor(Ink.tint),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }

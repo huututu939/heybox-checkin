@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +53,8 @@ import androidx.compose.ui.semantics.semantics
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.LiquidGlassSpecs
 import com.heybox.checkin.ui.theme.liquidGlass
@@ -184,58 +187,55 @@ internal fun ReadyScreen(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 18.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("盒签", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
-            val skipSource = remember { MutableInteractionSource() }
-            Text(
-                "跳过",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.accent,
-                modifier = Modifier
-                    .pressScale(skipSource, pressedScale = 0.92f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(interactionSource = skipSource) { onDone(autoSign) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ToolbarPill(
+                text = "盒签",
+                icon = { RowIcon(RowGlyph.Shield, iconSize = 14.dp) },
+            )
+            TextAction(
+                text = "跳过",
+                onClick = { onDone(autoSign) },
+                color = Ink.ink2,
             )
         }
 
         Spacer(Modifier.height(12.dp))
-        Text("就绪检查", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text(
+            "就绪检查",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
 
-        Spacer(Modifier.height(16.dp))
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .liquidGlass(LiquidGlassSpecs.Regular, RoundedCornerShape(24.dp), 24.dp)
-                .padding(horizontal = 18.dp, vertical = 6.dp),
-        ) {
+        Spacer(Modifier.height(14.dp))
+        ListPanel {
             ReadyRow(
                 title = "通知权限",
                 note = "结果与失败提醒",
                 ok = permissions.notify,
                 onAction = { (context as? MainActivity)?.askNotificationPermission() },
             )
-            ReadyDivider()
+            RowDivider(inset = 18.dp)
             ReadyRow(
                 title = "忽略电池优化",
                 note = "防止夜间被系统清理",
                 ok = permissions.battery,
                 onAction = { requestIgnoreBattery(context) },
             )
-            ReadyDivider()
+            RowDivider(inset = 18.dp)
             ReadyRow(
                 title = "精确闹钟",
-                note = "保证准时触发",
+                note = null,
                 ok = permissions.exactAlarm,
                 onAction = { requestExactAlarm(context) },
             )
-            ReadyDivider()
+            RowDivider(inset = 18.dp)
             ReadyRow(
                 title = "自启动 / 后台运行",
                 note = "开完后回来手动打开",
@@ -243,28 +243,26 @@ internal fun ReadyScreen(
                 onAction = { showStartupHelp = true },
                 clickableWhenOk = true,
                 trailing = {
-                    Switch(
+                    AppSwitch(
                         checked = startupConfirmed,
                         onCheckedChange = {
                             startupConfirmed = it
                             if (!preview) store.setStartupConfirmed(it)
                         },
-                        colors = switchColors(),
-                        modifier = Modifier.semantics { contentDescription = "自启动 / 后台运行" },
+                        contentDescription = "自启动 / 后台运行",
                     )
                 },
             )
-            ReadyDivider()
+            RowDivider(inset = 18.dp)
             ReadyRow(
                 title = "每天自动签到",
                 note = null,
                 ok = autoSign,
                 trailing = {
-                    Switch(
+                    AppSwitch(
                         checked = autoSign,
                         onCheckedChange = { autoSign = it },
-                        colors = switchColors(),
-                        modifier = Modifier.semantics { contentDescription = "每天自动签到" },
+                        contentDescription = "每天自动签到",
                     )
                 },
             )
@@ -275,8 +273,8 @@ internal fun ReadyScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .glass(20.dp, raised = false)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .glass(AppRadius.Panel, raised = true)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 TrialMark(done.ok)
@@ -284,24 +282,28 @@ internal fun ReadyScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         if (done.ok) "试跑完成，今天已签到" else "这次没有跑通",
-                        style = MaterialTheme.typography.titleMedium,
+                        style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                         color = Ink.ink,
-                        fontSize = 14.sp,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
                         done.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
+                        lineHeight = 20.sp,
                     )
                 }
             }
         }
 
         Spacer(Modifier.height(18.dp))
-        Button(
+        GlowButton(
+            text = when {
+                trial is Trial.Running -> stage.ifEmpty { "正在试跑…" }
+                trialDone?.ok == true -> "进入盒签"
+                trialDone != null -> "再试一次"
+                else -> "试跑一次"
+            },
             onClick = {
                 if (trialDone?.ok == true) {
                     onDone(autoSign)
@@ -310,39 +312,15 @@ internal fun ReadyScreen(
                 }
             },
             enabled = trial !is Trial.Running,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Ink.ink,
-                contentColor = Ink.onInk,
-                disabledContainerColor = Ink.raised,
-                disabledContentColor = Ink.muted,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-        ) {
+        )
+        if (trialDone?.ok != true) {
+            Spacer(Modifier.height(8.dp))
             Text(
-                when {
-                    trial is Trial.Running -> stage.ifEmpty { "正在试跑…" }
-                    trialDone?.ok == true -> "进入盒签"
-                    trialDone != null -> "再试一次"
-                    else -> "试跑一次"
-                },
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp,
+                "试跑会真的签到一次，今天就不用再签。",
+                style = AppType.caption,
+                color = Ink.ink2,
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            if (trialDone?.ok == true) {
-                "之后按「设置 → 执行时段」自动执行。"
-            } else {
-                "试跑会真的签到一次，今天就不用再签。"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.sp,
-        )
         Spacer(Modifier.height(24.dp))
     }
 
@@ -359,7 +337,7 @@ internal fun ReadyScreen(
 
 @Composable
 private fun ReadyDivider() {
-    HorizontalDivider(color = Ink.line.copy(alpha = 0.7f), thickness = 1.dp)
+    RowDivider(inset = 18.dp)
 }
 
 /**
@@ -389,25 +367,24 @@ private fun ReadyRow(
                     Modifier
                 },
             )
-            .padding(vertical = 11.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ReadyMark(ok)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 title,
-                style = MaterialTheme.typography.titleMedium,
+                style = AppType.rowTitle,
                 color = Ink.ink,
-                fontSize = 14.5.sp,
             )
             if (note != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(
                     note,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                 )
             }
         }
@@ -415,29 +392,21 @@ private fun ReadyRow(
             Spacer(Modifier.width(10.dp))
             trailing()
         } else if (effectiveAction != null) {
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "›",
-                style = MaterialTheme.typography.titleMedium,
-                color = Ink.accent,
-                fontSize = 18.sp,
-            )
+            Spacer(Modifier.width(8.dp))
+            ChevronIcon(Modifier.size(13.dp), color = Ink.accentText, strokeWidth = 1.8.dp)
         }
     }
 }
 
 @Composable
 private fun ReadyMark(ok: Boolean) {
-    val color = if (ok) Ink.success else Ink.muted
+    val color = if (ok) Ink.success else Ink.accentText
     Box(
-        modifier = Modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .background(color.copy(alpha = if (ok) 0.14f else 0.10f)),
+        modifier = Modifier.size(18.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (ok) {
-            Canvas(Modifier.size(9.dp)) {
+            Canvas(Modifier.size(14.dp)) {
                 val path = Path().apply {
                     moveTo(size.width * 0.15f, size.height * 0.56f)
                     lineTo(size.width * 0.38f, size.height * 0.8f)
@@ -446,13 +415,13 @@ private fun ReadyMark(ok: Boolean) {
                 drawPath(
                     path,
                     color = color,
-                    style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
         } else {
             Box(
                 Modifier
-                    .size(4.dp)
+                    .size(6.dp)
                     .clip(CircleShape)
                     .background(color),
             )
@@ -462,15 +431,12 @@ private fun ReadyMark(ok: Boolean) {
 
 @Composable
 private fun TrialMark(ok: Boolean) {
-    val color = if (ok) Ink.success else MaterialTheme.colorScheme.error
+    val color = if (ok) Ink.success else Ink.error
     Box(
-        modifier = Modifier
-            .size(18.dp)
-            .clip(CircleShape)
-            .background(color.copy(alpha = 0.14f)),
+        modifier = Modifier.size(18.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.size(10.dp)) {
+        Canvas(Modifier.size(14.dp)) {
             if (ok) {
                 val path = Path().apply {
                     moveTo(size.width * 0.15f, size.height * 0.56f)
@@ -480,10 +446,10 @@ private fun TrialMark(ok: Boolean) {
                 drawPath(
                     path,
                     color = color,
-                    style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    style = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             } else {
-                val stroke = 1.6.dp.toPx()
+                val stroke = 1.8.dp.toPx()
                 drawLine(
                     color = color,
                     start = androidx.compose.ui.geometry.Offset(size.width * 0.5f, size.height * 0.18f),

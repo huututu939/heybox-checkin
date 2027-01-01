@@ -24,9 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -56,16 +54,16 @@ import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.buildAnnualReport
 import com.heybox.checkin.data.buildCurrentAnnualReport
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.NumberStyle
-import com.heybox.checkin.ui.theme.NumberTiny
 import com.heybox.checkin.ui.theme.glass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 
-/** 年度报告页：年度勋章 + 一年概览 + 平台 Top 3。 */
+/** 年度报告页（Native）：年度勋章 + 一年概览 + 平台 Top 3。 */
 @Composable
 internal fun AnnualReportScreen(
     accounts: List<AccountEntry>,
@@ -99,66 +97,65 @@ internal fun AnnualReportScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-            Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-        }
-        Spacer(Modifier.height(5.dp))
-        Text("年度报告", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        BackCircleButton(onBack = onBack)
         Spacer(Modifier.height(12.dp))
-        Row(
+        Text(
+            "年度报告",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        Box(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .rightEdgeFade(Ink.canvas, 28.dp),
         ) {
-            years.forEach { y ->
-                FilterChip(label = "$y", selected = y == selectedYear, onClick = { selectedYear = y })
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(end = 28.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                years.forEach { y ->
+                    FilterChip(label = "$y", selected = y == selectedYear, onClick = { selectedYear = y })
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
         val data = summary
         if (data == null) {
-            Text("正在整理这一年…", color = Ink.muted, fontSize = 12.sp)
+            Text("正在整理这一年…", style = AppType.note, color = Ink.ink2)
         } else {
             AnnualHero(data, ongoing = selectedYear == currentYear)
-            Spacer(Modifier.height(10.dp))
-            AnnualStats(data)
-            Spacer(Modifier.height(10.dp))
-            AnnualTopPlatforms(data)
             Spacer(Modifier.height(12.dp))
+            AnnualStats(data)
+            Spacer(Modifier.height(12.dp))
+            AnnualTopPlatforms(data)
+            Spacer(Modifier.height(14.dp))
             val busy = remember { mutableStateOf(false) }
             val message = remember { mutableStateOf<String?>(null) }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Ink.ink)
-                    .clickable(enabled = !busy.value) {
-                        busy.value = true
-                        message.value = null
-                        if (AchievementPoster.shareAnnual(context, data)) {
-                            message.value = "年度长图已生成"
-                        } else {
-                            message.value = "生成长图失败"
-                        }
-                        busy.value = false
+            GlowButton(
+                text = if (busy.value) "正在生成…" else "分享年度长图",
+                onClick = {
+                    busy.value = true
+                    message.value = null
+                    if (AchievementPoster.shareAnnual(context, data)) {
+                        message.value = "年度长图已生成"
+                    } else {
+                        message.value = "生成长图失败"
                     }
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    if (busy.value) "正在生成…" else "分享年度长图",
-                    color = Ink.onInk,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
+                    busy.value = false
+                },
+                enabled = !busy.value,
+            )
             message.value?.let {
                 Spacer(Modifier.height(8.dp))
-                Text(it, color = Ink.muted, fontSize = 11.sp)
+                Text(it, style = AppType.caption, color = Ink.ink2)
             }
         }
         Spacer(Modifier.height(30.dp))
@@ -186,11 +183,13 @@ private fun AnnualHero(summary: AnnualSummary, ongoing: Boolean) {
             glint.snapTo(0f)
         }
     }
+    val gold = Ink.tint
+    val glow = Ink.glow
     Column(
         Modifier
             .fillMaxWidth()
-            .glass(24.dp)
-            .padding(18.dp),
+            .glass(AppRadius.Hero, raised = true)
+            .padding(20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -204,22 +203,24 @@ private fun AnnualHero(summary: AnnualSummary, ongoing: Boolean) {
                 .background(
                     Brush.radialGradient(
                         listOf(
-                            annualGold().copy(alpha = 0.22f),
-                            annualGold().copy(alpha = 0.06f),
+                            glow.copy(alpha = 0.42f),
+                            gold.copy(alpha = 0.08f),
                         ),
                     ),
                 )
-                .border(3.dp, annualGold(), CircleShape)
-                .clickable { flipped = !flipped },
+                .border(2.5.dp, gold, CircleShape)
+                .clickable { flipped = !flipped }
+                .semantics {
+                    contentDescription = if (flipped) "年度勋章背面，点击翻回正面" else "年度勋章，点击翻面"
+                },
             contentAlignment = Alignment.Center,
         ) {
             if (angle <= 90f) {
                 Text(
                     "${summary.year}",
-                    color = annualGold(),
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    color = gold,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
                 )
             } else {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -229,15 +230,15 @@ private fun AnnualHero(summary: AnnualSummary, ongoing: Boolean) {
                             summary.tier == AnnualTier.NONE -> "未达铜章"
                             else -> summary.tier.label + "章"
                         },
-                        color = annualGold(),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
+                        color = gold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
                         "${summary.signedDays} DAYS",
-                        color = Ink.muted,
-                        fontSize = 8.sp,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        color = Ink.ink2,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Medium,
                     )
                 }
             }
@@ -258,50 +259,42 @@ private fun AnnualHero(summary: AnnualSummary, ongoing: Boolean) {
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
             "${summary.year} · 你的签到年报",
+            style = AppType.statement,
             color = Ink.ink,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
         )
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Box(
             Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(annualGold().copy(alpha = 0.10f))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
+                .clip(RoundedCornerShape(percent = 50))
+                .background(Ink.well)
+                .padding(horizontal = 12.dp, vertical = 5.dp),
         ) {
             Text(
-                when {
-                    ongoing -> "进行中 · ${summary.signedDays} / $daysInYear 天"
-                    summary.tier == AnnualTier.NONE -> "未达铜章 · ${summary.signedDays} / $daysInYear 天"
-                    else -> "${summary.tier.label}章 · ${summary.signedDays} / $daysInYear 天"
-                },
-                color = annualGold(),
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
+                "已签到 ${summary.signedDays} / $daysInYear 天",
+                style = AppType.caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+                color = Ink.ink2,
             )
         }
         Text(
             "↻",
-            color = Ink.muted.copy(alpha = 0.75f),
+            color = Ink.ink2,
             fontSize = 15.sp,
-            modifier = Modifier
-                .padding(top = 4.dp)
-                .semantics { contentDescription = "点击勋章翻面" },
+            modifier = Modifier.padding(top = 6.dp),
         )
     }
 }
 
 @Composable
 private fun AnnualStats(summary: AnnualSummary) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         AnnualStat("最长连签", "${summary.longestStreak}", "天", Modifier.weight(1f))
         AnnualStat("覆盖平台", "${summary.platforms}", "个", Modifier.weight(1f))
     }
-    Spacer(Modifier.height(8.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         AnnualStat("有奖励的天数", "${summary.rewardDays}", "天", Modifier.weight(1f))
         AnnualStat(
             "年度等级",
@@ -316,19 +309,25 @@ private fun AnnualStats(summary: AnnualSummary) {
 private fun AnnualStat(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .glass(18.dp)
-            .padding(13.dp),
+            .glass(AppRadius.Tile, raised = true)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Text(label, color = Ink.muted, fontSize = 9.5.sp)
-        Spacer(Modifier.height(5.dp))
+        Text(label, style = AppType.sectionLabel, color = Ink.ink2)
+        Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 text = value,
-                style = NumberStyle,
+                style = AppType.tileNumber,
                 color = Ink.ink,
-                fontSize = 21.sp,
             )
-            Text(unit, color = Ink.muted, fontSize = 10.sp, modifier = Modifier.padding(bottom = 2.dp))
+            if (unit.isNotEmpty()) {
+                Text(
+                    unit,
+                    style = AppType.tileUnit,
+                    color = Ink.ink2,
+                    modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
+                )
+            }
         }
     }
 }
@@ -339,37 +338,54 @@ private fun AnnualTopPlatforms(summary: AnnualSummary) {
     Column(
         Modifier
             .fillMaxWidth()
-            .glass(20.dp)
-            .padding(15.dp),
+            .glass(AppRadius.Panel, raised = true)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
-        Text("最常签到的平台", color = Ink.muted, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(9.dp))
+        Text("最常签到的平台", style = AppType.sectionLabel, color = Ink.ink2)
+        Spacer(Modifier.height(8.dp))
+        val maxDays = summary.topPlatforms.first().days.coerceAtLeast(1)
         summary.topPlatforms.forEachIndexed { index, item ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     "0${index + 1}",
-                    color = Ink.muted,
-                    fontSize = 9.sp,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                    modifier = Modifier.width(20.dp),
+                    style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+                    color = Ink.ink2,
+                    modifier = Modifier.width(22.dp),
                 )
-                Text(item.platform.label, color = Ink.ink, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.width(88.dp))
+                Text(
+                    item.platform.label,
+                    style = AppType.rowSub.copy(fontWeight = FontWeight.Medium),
+                    color = Ink.ink,
+                    maxLines = 1,
+                    modifier = Modifier.width(88.dp),
+                )
                 Box(
                     Modifier
                         .weight(1f)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Ink.raised),
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Ink.well),
                 ) {
                     Box(
                         Modifier
-                            .fillMaxWidth(item.days.toFloat() / (summary.topPlatforms.first().days.coerceAtLeast(1)))
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(item.platform.tint()),
+                            .fillMaxWidth(item.days.toFloat() / maxDays)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Ink.tint),
                     )
                 }
-                Text("${item.days} 天", color = Ink.muted, fontSize = 9.sp, modifier = Modifier.width(42.dp), textAlign = TextAlign.End)
+                Text(
+                    "${item.days} 天",
+                    style = AppType.rowValue,
+                    color = Ink.ink2,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.width(56.dp),
+                )
             }
         }
     }

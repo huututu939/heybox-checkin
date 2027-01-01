@@ -2,6 +2,7 @@ package com.heybox.checkin.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +10,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -30,11 +34,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.AccountEntry
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.keepAliveSnapshot
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -74,6 +80,7 @@ internal fun SettingsTab(
     onStatus: () -> Unit,
     onKeepAlive: () -> Unit,
     onRewardAudit: () -> Unit,
+    onSearch: () -> Unit = {},
     store: SessionStore,
     /** 当前时间，用来判断「下次执行」是不是已经过期。 */
     now: Long = System.currentTimeMillis(),
@@ -90,14 +97,40 @@ internal fun SettingsTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scroll, overscrollEffect = bounce)
-            .padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 150.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 150.dp),
     ) {
-        Text("设置", style = MaterialTheme.typography.headlineMedium, color = Ink.ink)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f)) {
+                ToolbarPill(
+                    text = "盒签 ${com.heybox.checkin.BuildConfig.VERSION_NAME}",
+                    icon = { RowIcon(RowGlyph.Shield, iconSize = 14.dp) },
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            ToolbarCircle(onClick = onSearch, description = "搜索") {
+                SearchGlyph(Modifier.size(19.dp), Ink.ink)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "设置",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
 
         GroupLabel("自动", first = true)
         Card {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -121,79 +154,78 @@ internal fun SettingsTab(
                         com.heybox.checkin.data.NextKindText.describe(plan.nextKind)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("每天自动签到", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                    Text("每天自动签到", style = AppType.rowTitle, color = Ink.ink)
                     if (state.isNotBlank()) {
-                        Spacer(Modifier.height(3.dp))
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             state,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ink.muted,
-                            fontSize = 11.5.sp,
+                            style = AppType.rowSub,
+                            color = Ink.ink2,
                         )
                     }
                 }
-                Switch(
+                Spacer(Modifier.width(10.dp))
+                AppSwitch(
                     checked = plan.scheduled,
                     onCheckedChange = onToggleScheduled,
-                    colors = switchColors(),
-                    modifier = Modifier.semantics { contentDescription = "每天自动签到" },
+                    contentDescription = "每天自动签到",
                 )
             }
-            HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
-            Text("执行时段", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
-            Spacer(Modifier.height(10.dp))
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // 大字号或窄屏时两个步进器上下排：横排时 48dp 触控区会把
-                // 时间数字和按钮挤出卡片。411dp 屏在 1.0 字号下内容区约 335dp，仍走横排。
-                val stack = LocalDensity.current.fontScale > 1.3f || maxWidth < 315.dp
-                val startStepper: @Composable (Modifier) -> Unit = { m ->
-                    HourStepper(
-                        label = "开始",
-                        hour = plan.startHour,
-                        canDec = plan.startHour > 0,
-                        canInc = plan.startHour + 2 <= plan.endHour,
-                        modifier = m,
-                        onChange = { onWindow(it, plan.endHour) },
-                    )
-                }
-                val endStepper: @Composable (Modifier) -> Unit = { m ->
-                    HourStepper(
-                        label = "结束",
-                        hour = plan.endHour,
-                        canDec = plan.endHour - 2 >= plan.startHour,
-                        canInc = plan.endHour < 24,
-                        modifier = m,
-                        onChange = { onWindow(plan.startHour, it) },
-                    )
-                }
-                if (stack) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        startStepper(Modifier.fillMaxWidth())
-                        endStepper(Modifier.fillMaxWidth())
+            RowDivider(inset = 18.dp)
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                Text("执行时段", style = AppType.rowTitle, color = Ink.ink)
+                Spacer(Modifier.height(10.dp))
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    // 大字号或窄屏时两个步进器上下排：横排时 44dp 触控区会把
+                    // 时间数字和按钮挤出卡片。411dp 屏在 1.0 字号下内容区约 335dp，仍走横排。
+                    val stack = LocalDensity.current.fontScale > 1.3f || maxWidth < 315.dp
+                    val startStepper: @Composable (Modifier) -> Unit = { m ->
+                        HourStepper(
+                            label = "开始",
+                            hour = plan.startHour,
+                            canDec = plan.startHour > 0,
+                            canInc = plan.startHour + 2 <= plan.endHour,
+                            modifier = m,
+                            onChange = { onWindow(it, plan.endHour) },
+                        )
                     }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        startStepper(Modifier.weight(1f))
-                        endStepper(Modifier.weight(1f))
+                    val endStepper: @Composable (Modifier) -> Unit = { m ->
+                        HourStepper(
+                            label = "结束",
+                            hour = plan.endHour,
+                            canDec = plan.endHour - 2 >= plan.startHour,
+                            canInc = plan.endHour < 24,
+                            modifier = m,
+                            onChange = { onWindow(plan.startHour, it) },
+                        )
+                    }
+                    if (stack) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            startStepper(Modifier.fillMaxWidth())
+                            endStepper(Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            startStepper(Modifier.weight(1f))
+                            endStepper(Modifier.weight(1f))
+                        }
                     }
                 }
             }
-            HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
-            Text("抽签样式", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Ink.raised, RoundedCornerShape(14.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SegmentedOption("全天散布", windowBias == SessionStore.WINDOW_BIAS_UNIFORM, Modifier.weight(1f)) {
-                    onWindowBias(SessionStore.WINDOW_BIAS_UNIFORM)
-                }
-                SegmentedOption("尽量早上", windowBias == SessionStore.WINDOW_BIAS_EARLY, Modifier.weight(1f)) {
-                    onWindowBias(SessionStore.WINDOW_BIAS_EARLY)
-                }
+            RowDivider(inset = 18.dp)
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                Text("抽签样式", style = AppType.rowTitle, color = Ink.ink)
+                Spacer(Modifier.height(10.dp))
+                val biasOptions = listOf(
+                    SessionStore.WINDOW_BIAS_UNIFORM to "全天散布",
+                    SessionStore.WINDOW_BIAS_EARLY to "尽量早上",
+                )
+                SegmentedControl(
+                    options = biasOptions,
+                    selected = biasOptions.firstOrNull { it.first == windowBias } ?: biasOptions[0],
+                    onSelect = { onWindowBias(it.first) },
+                    label = { it.second },
+                )
             }
         }
 
@@ -201,18 +233,18 @@ internal fun SettingsTab(
         Card {
             ToggleRow(
                 title = "签到成功后通知",
-                note = "多个账号合并成一条；关闭时只提醒失败和漏签",
+                note = "关闭后只提醒失败和漏签",
                 checked = successNotify,
                 onChange = onSuccessNotify,
             )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
+            RowDivider(inset = 18.dp)
             ToggleRow(
                 title = "夜间静音",
-                note = "${SessionStore.QUIET_START_HOUR}:00 – 次日 ${SessionStore.QUIET_END_HOUR}:00 的成功通知不弹，失败照常",
+                note = "${SessionStore.QUIET_START_HOUR}:00–${SessionStore.QUIET_END_HOUR}:00 成功不提醒，失败照常",
                 checked = nightQuiet,
                 onChange = onNightQuiet,
             )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             val enabledPush = remember(pushRevision) { store.enabledPushCount() }
             ChevronRow(
                 text = "推送渠道",
@@ -223,34 +255,30 @@ internal fun SettingsTab(
 
         GroupLabel("显示")
         Card {
-            Text("外观", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
-            Spacer(Modifier.height(10.dp))
-            val appearanceCenters = remember { mutableStateMapOf<String, Offset>() }
-            val appearanceModifier: (String) -> Modifier = { mode ->
-                Modifier.weight(1f).onGloballyPositioned { coords ->
-                    appearanceCenters[mode] = coords.localToRoot(
-                        Offset(coords.size.width / 2f, coords.size.height / 2f),
-                    )
-                }
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                Text("外观", style = AppType.rowTitle, color = Ink.ink)
+                Spacer(Modifier.height(10.dp))
+                val appearanceCenters = remember { mutableStateMapOf<String, Offset>() }
+                val appearanceOptions = listOf(
+                    "auto" to "跟随系统",
+                    "light" to "白天",
+                    "dark" to "夜间",
+                )
+                SegmentedControl(
+                    options = appearanceOptions,
+                    selected = appearanceOptions.firstOrNull { it.first == appearance } ?: appearanceOptions[0],
+                    onSelect = { (mode, _) -> onAppearanceChange(mode, appearanceCenters[mode]) },
+                    label = { it.second },
+                    optionModifier = { (mode, _) ->
+                        Modifier.onGloballyPositioned { coords ->
+                            appearanceCenters[mode] = coords.localToRoot(
+                                Offset(coords.size.width / 2f, coords.size.height / 2f),
+                            )
+                        }
+                    },
+                )
             }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Ink.raised, RoundedCornerShape(14.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SegmentedOption("跟随系统", appearance == "auto", appearanceModifier("auto")) {
-                    onAppearanceChange("auto", appearanceCenters["auto"])
-                }
-                SegmentedOption("白天", appearance == "light", appearanceModifier("light")) {
-                    onAppearanceChange("light", appearanceCenters["light"])
-                }
-                SegmentedOption("夜间", appearance == "dark", appearanceModifier("dark")) {
-                    onAppearanceChange("dark", appearanceCenters["dark"])
-                }
-            }
-            HorizontalDivider(color = Ink.line, thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
+            RowDivider(inset = 18.dp)
             ToggleRow(title = "最近任务隐藏", note = null, checked = hideRecent, onChange = onToggleHideRecent)
         }
 
@@ -266,20 +294,20 @@ internal fun SettingsTab(
                 status = if (keepAlive.pendingCount == 0) "已就绪" else "还差 ${keepAlive.pendingCount} 项",
                 onClick = onKeepAlive,
             )
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             ChevronRow("奖励对账", RowGlyph.Scale, onClick = onRewardAudit)
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             ChevronRow("运行状态", RowGlyph.Pulse, onClick = onStatus)
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             ChevronRow("运行自检", RowGlyph.Search, onClick = { selfCheckOpen = true })
-            HorizontalDivider(color = Ink.line, thickness = 1.dp)
+            RowDivider(inset = 18.dp)
             ChevronRow("快捷设置磁贴", RowGlyph.Tiles, onClick = { tileGuideOpen = true })
         }
 
         GroupLabel("更多")
         EntryGrid(
             items = listOf(
-                EntryItem("accounts", "账号与登录", RowGlyph.Account),
+                EntryItem("accounts", "账号与平台", RowGlyph.Account),
                 EntryItem("data", "数据与备份", RowGlyph.Box),
                 EntryItem("faq", "常见问题", RowGlyph.Question),
                 EntryItem("about", "关于盒签", RowGlyph.Info),
@@ -293,10 +321,9 @@ internal fun SettingsTab(
             }
         }
 
-
         error?.let {
             Spacer(Modifier.height(12.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            Text(it, style = AppType.note, color = Ink.error)
         }
     }
 
@@ -318,17 +345,16 @@ internal fun SettingsTab(
             Spacer(Modifier.height(10.dp))
             DialogBody("加好之后，下拉通知栏就能直接看到今天的签到进度，点一下就签。")
             Spacer(Modifier.height(12.dp))
-            Text("1  下拉通知栏两次，展开完整快捷设置", style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Text("1  下拉通知栏两次，展开完整快捷设置", style = AppType.rowSub, color = Ink.ink)
             Spacer(Modifier.height(6.dp))
-            Text("2  点右下角编辑按钮", style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Text("2  点右下角编辑按钮", style = AppType.rowSub, color = Ink.ink)
             Spacer(Modifier.height(6.dp))
-            Text("3  把「盒签」拖到第一屏", style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+            Text("3  把「盒签」拖到第一屏", style = AppType.rowSub, color = Ink.ink)
             Spacer(Modifier.height(14.dp))
             Text(
                 "部分机型需要在系统里允许「盒签」后台活动，否则磁贴点不动。",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
+                style = AppType.caption,
+                color = Ink.ink2,
             )
             DialogActions(
                 primary = "知道了",

@@ -1,113 +1,89 @@
 package com.heybox.checkin.ui.theme
 
-import android.os.Build
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.unit.Dp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.kyant.shapes.RoundedCornerStyle
-import com.kyant.shapes.RoundedRectangle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.heybox.checkin.ui.MotionToken
+import com.heybox.checkin.ui.rememberMotionScale
+import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+import com.kyant.shapes.RoundedCornerStyle
+import com.kyant.shapes.RoundedRectangle
 
 /**
- * 液态玻璃用的那一层「背景」。
+ * Native 玻璃参数：半透明白 + 24px 模糊 + 上沿高光 + 唯一一层柔影。
  *
- * 玻璃效果要成立，背后必须有可看的东西：这里铺三团柔和的暖/冷光斑，
- * 卡片与底栏用半透明层叠在上面，边缘加一道斜向高光，就是玻璃的锐角反光。
- * 光斑本身是渐变、没有噪点，所以不需要真的做后景模糊，视觉上已经是「毛玻璃」。
+ * 不再用高饱和光斑和折射透镜——Native 的玻璃是一层安静的磨砂面，
+ * 背后是暖白画布与顶部薄雾，只要看得出「浮在内容上」就够了。
  */
 @Immutable
 data class GlassPalette(
-    val base: Color,
-    val warm: Color,
-    val cool: Color,
-    val accent: Color,
-    val glassTop: Color,
-    val glassBottom: Color,
-    val borderTop: Color,
-    val borderBottom: Color,
-    val highlight: Color,
-    val shadow: Color,
-    // 表面色相：斜向铺一层，浅色用暖→紫，深色用蓝→紫，别让深色玻璃发脏
-    val tintA: Color,
-    val tintB: Color,
-    /** 液态玻璃的直通色：浅色主题是白，深色主题是深灰。 */
+    /** 面板直通色：浅色白 72%，深色 (44,44,48) 60%。 */
     val glassTint: Color,
-    /** 当前是否深色主题：玻璃的光学参数要据此收着点。 */
+    /** 更清透的一档：浅色白 50%，深色 40%。 */
+    val glassClear: Color,
+    /** 上沿高光色（浅色纯白，深色白 18%）。 */
+    val rim: Color,
+    /** 唯一一层柔影：0 10 30 rgba(17,17,19,.07)；深色无影。 */
+    val shadow: Color,
     val isDark: Boolean = false,
 )
 
 val LightGlass = GlassPalette(
-    base = Color(0xFFF3EDE3),
-    warm = Color(0xFFF7A64C),
-    cool = Color(0xFF7FA8C9),
-    accent = Color(0xFFB9A0D8),
-    glassTop = Color(0x7AFFFFFF),
-    glassBottom = Color(0x45FFFFFF),
-    borderTop = Color(0xF0FFFFFF),
-    borderBottom = Color(0x1FFFFFFF),
-    highlight = Color(0x33FFFFFF),
-    shadow = Color(0x291A1712),
-    tintA = Color(0xFFF7A64C),
-    tintB = Color(0xFFB9A0D8),
-    glassTint = Color(0x8AFDFDFD),
+    glassTint = Color(0xB8FFFFFF),
+    glassClear = Color(0x80FFFFFF),
+    rim = Color(0xFFFFFFFF),
+    shadow = Color(0x12111113),
 )
 
 val DarkGlass = GlassPalette(
-    base = Color(0xFF0A0C0E),
-    warm = Color(0xFF6B4A22),
-    cool = Color(0xFF22323D),
-    accent = Color(0xFF4A2A1E),
-    glassTop = Color(0x24FFFFFF),
-    glassBottom = Color(0x0DFFFFFF),
-    borderTop = Color(0x47FFFFFF),
-    borderBottom = Color(0x0FFFFFFF),
-    highlight = Color(0x1FFFFFFF),
-    shadow = Color(0x80000000),
-    tintA = Color(0xFF7FA8C9),
-    tintB = Color(0xFF9C86BC),
-    glassTint = Color(0x9E1E2126),
+    glassTint = Color(0x992C2C30),
+    glassClear = Color(0x662C2C30),
+    rim = Color(0x2EFFFFFF),
+    shadow = Color.Transparent,
     isDark = true,
 )
 
 private val LocalGlass = staticCompositionLocalOf { LightGlass }
 
-/** 背景层的后景数据，卡片用它做折射；没有时退回纯半透明。 */
-val LocalBackdrop = staticCompositionLocalOf<com.kyant.backdrop.Backdrop?> { null }
+/** 背景层的后景数据，面板用它做模糊；没有时退回半透明实面。 */
+val LocalBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+
+/**
+ * 当前页的氛围档位：今天用 Scenic（顶部薄雾更厚 + 光斑），其余页 Quiet。
+ * 由 HomeScreen 写、根层 GlassBackdrop 读。
+ */
+class AtmosphereState {
+    var scenic by mutableStateOf(false)
+}
+
+val LocalAtmosphere = staticCompositionLocalOf { AtmosphereState() }
 
 /** 跟随明暗切换玻璃参数。 */
 @Composable
@@ -123,43 +99,147 @@ object Glass {
 }
 
 /**
- * 光斑的整体强度。
+ * 铺满整屏的 Native 氛围背景（根层背景；页面层用 [nativeAtmosphere] 各自铺一份）。
  *
- * 换成「白底 + 纯白卡片」之后，背景不能再是橙蓝紫那套高饱和光斑——
- * 它会把纯白卡片衬得像贴纸，还会透过底栏玻璃把导航条染成蓝的。
- * 只留一点冷暖层次给玻璃可折射，肉眼看上去就是一版近白的中性底。
+ * Quiet：暖白画布 + 顶部 330dp 薄雾渐隐 + 右上 250pt 琥珀柔光 34%。
+ * Scenic：顶部 580dp 薄雾渐变到画布 + 80%/175dp 的琥珀柔光与 30pt 光斑。
+ * 深色画布近黑，薄雾与柔光减半。
  */
-private const val BACKDROP_TINT = 0.16f
-
-/** 铺满整屏的光斑背景。放在内容最底层，只画一次。 */
 @Composable
-fun GlassBackdrop(modifier: Modifier = Modifier) {
-    val g = Glass.palette
+fun GlassBackdrop(modifier: Modifier = Modifier, scenic: Boolean = false) {
+    Box(modifier.fillMaxSize().nativeAtmosphere(scenic = scenic))
+}
+
+/**
+ * 页面自己的氛围底：Native 的页面是可滑动的整层，底色要跟着页面一起动，
+ * 所以每一页（或页签内容）自己铺 Canvas + 薄雾 + 柔光，而不是靠根层的静态背景透出来。
+ */
+@Composable
+fun Modifier.nativeAtmosphere(scenic: Boolean = false): Modifier {
     val canvas = Ink.canvas
-    Box(modifier.fillMaxSize()) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(canvas)
-            val w = size.width
-            val h = size.height
+    val mist = Ink.mist
+    val glow = Ink.glow
+    val dark = Ink.isDark
+    val scale = rememberMotionScale()
+    val blend by animateFloatAsState(
+        targetValue = if (scenic) 1f else 0f,
+        animationSpec = MotionToken.Control.spec(scale),
+        label = "atmosphere",
+    )
+    return this.drawBehind {
+        drawNativeAtmosphere(
+            t = blend.coerceIn(0f, 1f),
+            canvas = canvas,
+            mist = mist,
+            glow = glow,
+            dark = dark,
+        )
+    }
+}
 
-            fun blob(color: Color, alpha: Float, cx: Float, cy: Float, r: Float) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(color.copy(alpha = alpha * BACKDROP_TINT), color.copy(alpha = 0f)),
-                        center = Offset(w * cx, h * cy),
-                        radius = w * r,
-                    ),
-                    radius = w * r,
-                    center = Offset(w * cx, h * cy),
-                )
-            }
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNativeAtmosphere(
+    t: Float,
+    canvas: Color,
+    mist: Color,
+    glow: Color,
+    dark: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    drawRect(canvas)
+    val glowStrength = if (dark) 0.5f else 1f
+    val scenicUpper = if (dark) lerp(mist, canvas, 0.25f) else Color(0xFFE4E9E8)
+    val scenicMid = if (dark) lerp(mist, canvas, 0.45f) else Color(0xFFF3EFE8)
 
-            blob(g.warm, 0.95f, 0.90f, 0.12f, 1.05f)
-            blob(g.cool, 0.85f, 0.08f, 0.58f, 1.02f)
-            blob(g.accent, 0.72f, 0.94f, 0.92f, 0.92f)
-            blob(Color(0xFFB6D8C8), 0.45f, 0.22f, 0.16f, 0.55f)
-            blob(Color(0xFFC9BCE0), 0.42f, 0.62f, 0.74f, 0.60f)
-            blob(Color(0xFF8FB8D8), 0.45f, 0.08f, 0.98f, 0.70f)
+    // 顶部薄雾：Quiet 330dp 渐隐
+    if (t < 0.999f) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to mist.copy(alpha = 0.90f),
+                0.5f to mist.copy(alpha = 0.44f),
+                1f to mist.copy(alpha = 0f),
+                startY = 0f,
+                endY = 330.dp.toPx(),
+            ),
+            alpha = 1f - t,
+        )
+    }
+    // Scenic 满屏薄雾渐变到画布
+    if (t > 0.001f) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to mist,
+                0.22f to scenicUpper,
+                0.56f to scenicMid,
+                0.82f to canvas,
+                1f to canvas,
+                startY = 0f,
+                endY = h,
+            ),
+            alpha = t,
+        )
+    }
+
+    // Quiet 琥珀柔光：92% / 85dp，250pt，34% → 0（70% 处）
+    if (t < 0.999f) {
+        val cx = w * 0.92f
+        val cy = 85.dp.toPx()
+        val r = 250.dp.toPx()
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0f to glow.copy(alpha = 0.34f * glowStrength),
+                    0.7f to glow.copy(alpha = 0f),
+                ),
+                center = Offset(cx, cy),
+                radius = r,
+            ),
+            radius = r,
+            center = Offset(cx, cy),
+            alpha = 1f - t,
+        )
+    }
+    // Scenic 琥珀柔光 + 30pt 光斑：80% / 175dp
+    if (t > 0.001f) {
+        val cx = w * 0.80f
+        val cy = 175.dp.toPx()
+        val r = 250.dp.toPx()
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0f to glow.copy(alpha = 0.55f * glowStrength),
+                    0.34f to glow.copy(alpha = 0.16f * glowStrength),
+                    0.7f to glow.copy(alpha = 0f),
+                ),
+                center = Offset(cx, cy),
+                radius = r,
+            ),
+            radius = r,
+            center = Offset(cx, cy),
+            alpha = t,
+        )
+        val haloR = 58.dp.toPx()
+        drawCircle(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0f to glow.copy(alpha = 0.58f * glowStrength),
+                    0.4f to glow.copy(alpha = 0.22f * glowStrength),
+                    1f to glow.copy(alpha = 0f),
+                ),
+                center = Offset(cx, cy),
+                radius = haloR,
+            ),
+            radius = haloR,
+            center = Offset(cx, cy),
+            alpha = t,
+        )
+        if (dark) {
+            drawCircle(
+                color = glow.copy(alpha = 0.55f),
+                radius = 15.dp.toPx(),
+                center = Offset(cx, cy),
+                alpha = t,
+            )
         }
     }
 }
@@ -167,98 +247,95 @@ fun GlassBackdrop(modifier: Modifier = Modifier) {
 /**
  * 连续曲率的圆角。
  *
- * 圆形圆角在 20dp 以上看着「不像 iOS」：曲率在切点处是断的，边缘能看出折线。
- * 连续曲率让圆角和直边的曲率也接得上，是上游那种观感的一半。
+ * 面板圆角 24/26/28 都走连续曲率，和系统大圆角观感一致。
  */
 fun continuousShape(radius: Dp): Shape = RoundedRectangle(radius, RoundedCornerStyle.Continuous)
 
 /**
- * 内容卡：实色表面 + 1dp 细描边，圆角走连续曲率。
+ * Native 玻璃面板：模糊 24 + 半透明直通色 + 上沿高光 + 单层柔影。
  *
- * 传圆角半径就行；形状统一由 [continuousShape] 生成。
+ * 参数 [clear] 选更清透的一档（首屏第一块面板 / 底栏用）；
+ * 机器降档到 Lite、没有后景数据或系统没有 RenderEffect 时，
+ * 按风格卡把直通色提到 0.78 当半透明实面，保留 rim 高光。
  */
 @Composable
 fun Modifier.glass(
     radius: Dp,
     raised: Boolean = true,
-    blurRadius: androidx.compose.ui.unit.Dp = 14.dp,
-    lensRadius: androidx.compose.ui.unit.Dp = 24.dp,
-    lensDepth: androidx.compose.ui.unit.Dp = 12.dp,
-    tintAlpha: Float = 0.16f,
-    dispersion: Boolean = true,
-): Modifier = glass(
-    shape = continuousShape(radius),
-    raised = raised,
-    blurRadius = blurRadius,
-    lensRadius = lensRadius,
-    lensDepth = lensDepth,
-    tintAlpha = tintAlpha,
-    dispersion = dispersion,
-)
+    clear: Boolean = false,
+    blur: Boolean = false,
+): Modifier = glass(shape = continuousShape(radius), raised = raised, clear = clear, blur = blur)
 
-/**
- * 内容卡：实色表面 + 1dp 细描边。
- *
- * 这里以前是一块玻璃（kyant lens + 渐变亮描边 + 斜向反光）。问题不是参数，
- * 而是「玻璃面太多」——一屏十几块玻璃会互相稀释，每块都像半透明贴纸。
- * 上游 FlClash 的做法是玻璃只给控件和浮层，内容卡一律实色。
- *
- * 参数保留是为了不动 30 来个调用点；新的实色卡用不到它们。
- */
 @Composable
-@Suppress("UNUSED_PARAMETER")
 fun Modifier.glass(
-    shape: Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(AppRadius.Panel),
     raised: Boolean = true,
-    blurRadius: androidx.compose.ui.unit.Dp = 14.dp,
-    lensRadius: androidx.compose.ui.unit.Dp = 24.dp,
-    lensDepth: androidx.compose.ui.unit.Dp = 12.dp,
-    tintAlpha: Float = 0.16f,
-    dispersion: Boolean = true,
+    clear: Boolean = false,
+    /**
+     * 是否真的走后景模糊。默认关：Native 的大面板与列表用 0.78 半透明玻璃面
+     * （风格卡允许的降级，视觉上在暖白画布上几乎一样，还省掉整屏模糊的开销）；
+     * 只有工具栏、底栏、FAB、首屏清透面板和弹窗这些少量浮层才开模糊。
+     */
+    blur: Boolean = false,
 ): Modifier {
-    val g = Glass.palette
-    return this
-        .shadow(
-            elevation = if (raised) 8.dp else 0.dp,
+    val palette = Glass.palette
+    val dark = palette.isDark
+    val backdrop = LocalBackdrop.current
+    val quality = LocalGlassQuality.current
+    val useBlur = blur && backdrop != null && quality == GlassQuality.Full &&
+        com.kyant.backdrop.isRenderEffectSupported()
+    val tint = if (clear) palette.glassClear else palette.glassTint
+    val shadowed = if (raised && !dark) {
+        this.shadow(
+            elevation = 10.dp,
             shape = shape,
             clip = false,
-            ambientColor = g.shadow,
-            spotColor = g.shadow,
+            ambientColor = palette.shadow,
+            spotColor = palette.shadow,
         )
+    } else {
+        this
+    }
+    val surface = if (useBlur && backdrop != null) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = { shape },
+            effects = { blur(24.dp.toPx()) },
+            highlight = { Highlight(alpha = 0f) },
+            shadow = { Shadow(alpha = 0f) },
+            onDrawSurface = { drawRect(tint) },
+        )
+    } else {
+        // 没有模糊能力时把直通色提到 0.78（清透档 0.62），至少不是一层洞
+        val fallbackAlpha = if (clear) 0.62f else 0.78f
+        Modifier.background(tint.copy(alpha = maxOf(tint.alpha, fallbackAlpha)))
+    }
+    val rimTop = if (dark) palette.rim.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.95f)
+    val rimBottom = if (dark) palette.rim.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.25f)
+    return shadowed
         .clip(shape)
-        .background(Ink.surface)
-        .border(1.dp, Ink.line, shape)
+        .then(surface)
+        .border(0.75.dp, Brush.verticalGradient(listOf(rimTop, rimBottom)), shape)
 }
 
 /**
- * 弹窗卡片。弹窗在独立窗口里，采不到页面后景，所以不做折射，
- * 只保留和卡片一致的那几层：表面色相、描边、上沿高光。
+ * 弹窗 / 浮层卡片：和面板同一套 Native 玻璃，圆角 28。
+ * 同窗口宿主下能采到页面后景；独立窗口或无后景时退回 0.78 半透明实面。
  */
 @Composable
-fun Modifier.dialogSurface(shape: Shape = RoundedCornerShape(26.dp)): Modifier {
-    val g = Glass.palette
-    return this
-        .shadow(24.dp, shape, clip = false, ambientColor = g.shadow, spotColor = g.shadow)
-        .clip(shape)
-        .background(
-            Brush.verticalGradient(
-                listOf(Ink.surface.copy(alpha = 0.96f), Ink.surface.copy(alpha = 0.92f)),
-            ),
+fun Modifier.dialogSurface(shape: Shape = continuousShape(AppRadius.Hero)): Modifier =
+    glass(shape = shape, raised = true, blur = true)
+
+/** 顶边分隔线（旧名兼容；Native 统一用 hairline）。 */
+@Composable
+fun Modifier.hairlineTop(): Modifier {
+    val color = Ink.hairline
+    return this.drawBehind {
+        drawLine(
+            color = color,
+            start = Offset(0f, 0f),
+            end = Offset(size.width, 0f),
+            strokeWidth = 1.dp.toPx(),
         )
-        .background(
-            Brush.linearGradient(
-                listOf(g.tintA.copy(alpha = 0.07f), Color.Transparent, g.tintB.copy(alpha = 0.07f)),
-            ),
-        )
-        .border(1.dp, Brush.verticalGradient(listOf(g.borderTop, g.borderBottom)), shape)
-        .drawWithContent {
-            drawContent()
-            drawRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(g.highlight, Color.Transparent),
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width * 0.9f, size.height * 0.7f),
-                ),
-            )
-        }
+    }
 }

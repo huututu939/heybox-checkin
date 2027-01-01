@@ -1,12 +1,11 @@
 package com.heybox.checkin.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,11 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,12 +33,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.BuildConfig
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.glass
 import kotlinx.coroutines.delay
 
@@ -52,10 +54,9 @@ const val NOTICE_VERSION = 2
 private const val READ_SECONDS = 5
 
 /**
- * 首次启动的风险与数据说明。
+ * 首次启动的风险与数据说明（Native）。
  *
- * 原来只有一个「开始使用」按钮，多数人直接划过去。现在要求两件事都做到才放行：
- * 勾选「我已阅读并同意」，并且停留够 [READ_SECONDS] 秒。两条都满足才写入本地标记。
+ * 两道门槛：勾选「我已阅读并同意」并停留够 [READ_SECONDS] 秒才放行。
  */
 @Composable
 fun WelcomeScreen(onAccept: () -> Unit) {
@@ -86,13 +87,13 @@ fun WelcomeScreen(onAccept: () -> Unit) {
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp, vertical = 24.dp),
+            .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 24.dp),
     ) {
-        Text("盒签", style = MaterialTheme.typography.labelSmall, color = Ink.muted)
-        Spacer(Modifier.height(10.dp))
-        Text("开始之前", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text("盒签", style = AppType.eyebrow, color = Ink.ink2)
+        Spacer(Modifier.height(2.dp))
+        Text("开始之前", style = AppType.pageTitle, color = Ink.ink)
 
-        Spacer(Modifier.height(26.dp))
+        Spacer(Modifier.height(24.dp))
         NoticeBlock(
             index = "01",
             title = "它替你做什么",
@@ -115,48 +116,31 @@ fun WelcomeScreen(onAccept: () -> Unit) {
                 "请勿用于代签、售卖。若要发给别人，请自行确认平台协议与当地法规。",
         )
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(22.dp))
         Text(
             "登录后会带你检查权限，并试跑一次。",
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
+            style = AppType.note,
+            color = Ink.ink2,
         )
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         ConsentRow(agreed = agreed, onToggle = { agreed = !agreed })
 
-        Spacer(Modifier.height(16.dp))
-        Button(
+        Spacer(Modifier.height(14.dp))
+        GlowButton(
+            text = if (remaining > 0) "请先阅读 $remaining 秒" else "开始使用",
             onClick = onAccept,
             enabled = ready,
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Ink.accent,
-                contentColor = Ink.onAccent,
-                disabledContainerColor = Ink.raised,
-                disabledContentColor = Ink.muted,
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-        ) {
-            Text(
-                when {
-                    remaining > 0 -> "请先阅读 $remaining 秒"
-                    !agreed -> "请先勾选同意"
-                    else -> "开始使用"
-                },
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        Spacer(Modifier.height(12.dp))
+        )
+        Spacer(Modifier.height(14.dp))
         Text(
             footerText(),
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
+            style = AppType.caption,
+            color = Ink.ink2,
+            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -175,41 +159,49 @@ private fun ConsentRow(agreed: Boolean, onToggle: () -> Unit) {
         animationSpec = MotionToken.Control.spec(scale),
         label = "consentBox",
     )
+    val markColor = Ink.canvas
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.98f)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Ink.raised)
-            .clickable(interactionSource = source, onClick = onToggle)
+            .glass(AppRadius.Tile, raised = false)
+            .toggleable(
+                value = agreed,
+                interactionSource = source,
+                indication = null,
+                role = Role.Checkbox,
+                onValueChange = { onToggle() },
+            )
+            .semantics(mergeDescendants = true) {
+                contentDescription = "我已阅读并同意以上说明"
+            }
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
-                .clip(RoundedCornerShape(6.dp))
+                .size(22.dp)
+                .clip(RoundedCornerShape(7.dp))
                 .background(boxColor)
                 .border(
                     width = 1.5.dp,
-                    color = if (agreed) Ink.ink else Ink.line,
-                    shape = RoundedCornerShape(6.dp),
+                    color = if (agreed) Ink.ink else Ink.hairline,
+                    shape = RoundedCornerShape(7.dp),
                 ),
             contentAlignment = Alignment.Center,
         ) {
             if (agreed) {
-                val tick = Ink.onInk
                 Canvas(Modifier.size(13.dp)) {
                     val stroke = 1.8.dp.toPx()
                     drawLine(
-                        color = tick,
+                        color = markColor,
                         start = androidx.compose.ui.geometry.Offset(size.width * 0.17f, size.height * 0.52f),
                         end = androidx.compose.ui.geometry.Offset(size.width * 0.39f, size.height * 0.75f),
                         strokeWidth = stroke,
                         cap = androidx.compose.ui.graphics.StrokeCap.Round,
                     )
                     drawLine(
-                        color = tick,
+                        color = markColor,
                         start = androidx.compose.ui.geometry.Offset(size.width * 0.39f, size.height * 0.75f),
                         end = androidx.compose.ui.geometry.Offset(size.width * 0.83f, size.height * 0.28f),
                         strokeWidth = stroke,
@@ -222,9 +214,8 @@ private fun ConsentRow(agreed: Boolean, onToggle: () -> Unit) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 "我已阅读并同意以上说明",
-                style = MaterialTheme.typography.bodyMedium,
+                style = AppType.rowTitle,
                 color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
             )
         }
     }
@@ -235,20 +226,23 @@ private fun NoticeBlock(index: String, title: String, body: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(24.dp)
+            .glass(AppRadius.Panel, raised = true)
             .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
-        Row {
-            Text(index, style = NumberSmall, color = Ink.accent, fontSize = 11.sp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                index,
+                style = AppType.caption.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                color = Ink.ink2,
+            )
             Spacer(Modifier.width(10.dp))
             Text(
                 title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                 color = Ink.ink,
-                fontWeight = FontWeight.SemiBold,
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Text(body, style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+        Spacer(Modifier.height(6.dp))
+        Text(body, style = AppType.note, color = Ink.ink2, lineHeight = 22.sp)
     }
 }

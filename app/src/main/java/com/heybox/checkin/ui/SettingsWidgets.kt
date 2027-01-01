@@ -24,8 +24,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,6 +48,8 @@ import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.CheckItem
 import com.heybox.checkin.data.runSelfCheck
 import com.heybox.checkin.data.selfCheckText
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.glass
@@ -63,11 +63,11 @@ import androidx.compose.runtime.remember
 
 @Composable
 internal fun GroupLabel(text: String, first: Boolean = false) {
-    Spacer(Modifier.height(if (first) 18.dp else 20.dp))
+    Spacer(Modifier.height(if (first) 18.dp else 22.dp))
     Text(
         text,
-        style = MaterialTheme.typography.labelSmall,
-        color = Ink.muted,
+        style = AppType.sectionLabel,
+        color = Ink.ink2,
         modifier = Modifier.padding(start = 2.dp, bottom = 8.dp),
     )
 }
@@ -80,20 +80,11 @@ internal fun Card(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .glass(24.dp)
-            .padding(horizontal = 18.dp, vertical = 16.dp),
+            .glass(AppRadius.Panel, raised = true)
+            .padding(vertical = 4.dp),
         content = content,
     )
 }
-
-@Composable
-internal fun switchColors() = SwitchDefaults.colors(
-    checkedThumbColor = Ink.onAccent,
-    checkedTrackColor = Ink.accent,
-    uncheckedThumbColor = Ink.muted,
-    uncheckedTrackColor = Ink.raised,
-    uncheckedBorderColor = Ink.line,
-)
 
 /** 一个开关行：标题 + 一句可省的说明，说明写「关掉会怎样」而不重复标题。 */
 @Composable
@@ -102,29 +93,32 @@ internal fun ToggleRow(
     note: String?,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 18.dp,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .padding(horizontal = horizontalPadding, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+            Text(title, style = AppType.rowTitle, color = Ink.ink)
             if (note != null) {
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     note,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                 )
             }
         }
-        Switch(
+        Spacer(Modifier.width(10.dp))
+        AppSwitch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = switchColors(),
-            modifier = Modifier.semantics { contentDescription = title },
+            contentDescription = title,
         )
     }
 }
@@ -145,30 +139,25 @@ internal fun PermissionRow(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.975f)
-            .clip(RoundedCornerShape(10.dp))
             .clickable(
                 interactionSource = source,
                 enabled = ok != true,
                 onClick = onClick,
             )
-            .padding(vertical = 11.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PermIcon(glyph, ok)
         Spacer(Modifier.width(12.dp))
         Text(
             name,
-            style = MaterialTheme.typography.bodyMedium,
+            style = AppType.rowTitle,
             color = Ink.ink,
             modifier = Modifier.weight(1f),
         )
         if (ok != true) {
-            Text(
-                "›",
-                style = MaterialTheme.typography.titleMedium,
-                color = Ink.accent,
-                fontSize = 16.sp,
-            )
+            ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
         }
     }
 }
@@ -183,7 +172,6 @@ internal fun ChevronRow(
     tag: String? = null,
     onClick: () -> Unit,
 ) {
-    val muted = Ink.muted
     val source = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
@@ -191,24 +179,26 @@ internal fun ChevronRow(
             .pressScale(source, pressedScale = 0.975f)
             // 这是一行可点的入口：屏幕阅读器要念得出「按钮」
             .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
-            .padding(vertical = 13.dp),
+            .heightIn(min = 54.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
             if (glyph != null) {
-                RowIcon(glyph)
+                Box(Modifier.width(22.dp), contentAlignment = Alignment.CenterStart) {
+                    RowIcon(glyph, iconSize = 18.dp)
+                }
                 Spacer(Modifier.width(12.dp))
             }
             Column {
-                Text(text, style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+                Text(text, style = AppType.rowTitle, color = Ink.ink)
                 if (note != null) {
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         note,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                     )
                 }
             }
@@ -217,28 +207,16 @@ internal fun ChevronRow(
             if (tag != null) {
                 Text(
                     tag,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 10.5.sp,
+                    style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+                    color = Ink.ink2,
                 )
                 Spacer(Modifier.width(8.dp))
             }
             if (status != null) {
-                Text(status, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
-                Spacer(Modifier.width(8.dp))
+                Text(status, style = AppType.rowValue, color = Ink.ink2)
+                Spacer(Modifier.width(5.dp))
             }
-            Canvas(Modifier.size(8.dp, 13.dp)) {
-                val path = Path().apply {
-                    moveTo(size.width * 0.2f, size.height * 0.12f)
-                    lineTo(size.width * 0.8f, size.height * 0.5f)
-                    lineTo(size.width * 0.2f, size.height * 0.88f)
-                }
-                drawPath(
-                    path,
-                    color = muted,
-                    style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            }
+            ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
         }
     }
 }
@@ -248,15 +226,15 @@ internal fun SegmentedOption(text: String, selected: Boolean, modifier: Modifier
     val scale = rememberMotionScale()
     val source = remember { MutableInteractionSource() }
     val bg by animateColorAsState(
-        if (selected) Ink.surface else Color.Transparent,
+        if (selected) Ink.selected else Color.Transparent,
         MotionToken.Control.spec(scale),
         label = "segmentedOption",
     )
     Box(
         modifier = modifier
-            .heightIn(min = 34.dp)
+            .heightIn(min = 48.dp)
             .pressScale(source, pressedScale = 0.96f)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(percent = 50))
             .background(bg)
             // 用 selectable 而不是 clickable：屏幕阅读器要能念出「已选中」
             .selectable(
@@ -266,15 +244,20 @@ internal fun SegmentedOption(text: String, selected: Boolean, modifier: Modifier
                 role = Role.RadioButton,
                 onClick = onClick,
             )
-            .padding(horizontal = 4.dp, vertical = 4.dp),
+            .padding(horizontal = 4.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (selected) Ink.ink else Ink.muted,
-            fontSize = 13.sp,
+            style = AppType.toolbarPill.copy(
+                fontSize = 13.sp,
+                lineHeight = 16.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = if (selected) Ink.ink else Ink.ink2,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }
@@ -290,8 +273,10 @@ internal fun HourStepper(
 ) {
     Row(
         modifier = modifier
-            .background(Ink.raised, RoundedCornerShape(14.dp))
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Ink.well)
+            .padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -299,12 +284,15 @@ internal fun HourStepper(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             SpringStepValue(
                 value = hourLabel(hour),
-                style = NumberSmall,
+                style = AppType.rowTitle.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = Ink.ink,
-                fontSize = 14.sp,
-                modifier = Modifier.heightIn(min = 20.dp),
+                fontSize = 17.sp,
+                modifier = Modifier.heightIn(min = 22.dp),
             )
-            Text(label, style = MaterialTheme.typography.labelSmall, color = Ink.muted, fontSize = 9.sp)
+            Text(label, style = AppType.caption, color = Ink.ink2)
         }
         StepButton("+", canInc) { onChange(hour + 1) }
     }
@@ -313,7 +301,7 @@ internal fun HourStepper(
 @Composable
 private fun StepButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
-    // 外层 48dp 可点区，里面仍是 30dp 的小方块，视觉尺寸不变
+    // 外层 48dp 可点区，里面仍是 32dp 的圆钮
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -328,15 +316,19 @@ private fun StepButton(text: String, enabled: Boolean, onClick: () -> Unit) {
     ) {
         Box(
             modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(9.dp))
-                .background(if (enabled) Ink.surface else Ink.raised),
+                .size(32.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(if (enabled) Ink.selected else Color.Transparent),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text,
-                style = NumberSmall,
-                color = if (enabled) Ink.ink else Ink.muted.copy(alpha = 0.5f),
+                style = AppType.rowTitle.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = if (enabled) Ink.ink else Ink.ink2,
+                fontSize = 17.sp,
             )
         }
     }
@@ -691,9 +683,9 @@ internal fun RowIcon(glyph: RowGlyph, iconSize: androidx.compose.ui.unit.Dp = 18
  */
 @Composable
 internal fun EntryGrid(items: List<EntryItem>, onClick: (EntryItem) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items.chunked(2).forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 pair.forEach { item ->
                     EntryTile(
                         item = item,
@@ -717,19 +709,17 @@ private fun EntryTile(
     Row(
         modifier = modifier
             .pressScale(source, pressedScale = 0.97f)
-            .clip(RoundedCornerShape(18.dp))
+            .glass(AppRadius.Tile, raised = true)
             .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
-            .glass(18.dp)
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RowIcon(item.glyph, iconSize = 16.dp)
+        RowIcon(item.glyph, iconSize = 18.dp)
         Spacer(Modifier.width(10.dp))
         Text(
             item.text,
-            style = MaterialTheme.typography.bodyMedium,
+            style = AppType.rowTitle,
             color = Ink.ink,
-            fontSize = 13.sp,
             maxLines = 2,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
@@ -740,8 +730,8 @@ private fun EntryTile(
 internal fun PermIcon(glyph: PermGlyph, ok: Boolean?) {
     val color = when (ok) {
         true -> Ink.success
-        false -> Ink.accent
-        null -> Ink.muted
+        false -> Ink.tint
+        null -> Ink.ink2
     }
     Canvas(Modifier.size(18.dp)) {
         val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)

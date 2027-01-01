@@ -1,133 +1,68 @@
 package com.heybox.checkin.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.NumberSmall
-import com.heybox.checkin.ui.theme.glass
 
 /**
- * 今天页的「今日收益」卡。
+ * 今日收益：一行入口，不再单独占一张列表卡。
  *
- * 回答的是「今天领到了什么」——进度卡回答的是「签了几个」，两件事。
- *
- * 平台上只放得下几个，其余的收在「还有 N 个」里，点进去看全屏页。
+ * 进度回答「签了几个」，这一行把「领到了什么」收成一个可点的目的地；
+ * 只在真有收益时出现——今天还没跑的时候没有可说的。
  */
 @Composable
 internal fun TodayGainCard(
-    gains: List<TodayGain>,
-    /** 还有几个平台没列出来。 */
-    restCount: Int,
+    totalPlatforms: Int,
     onOpenAll: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .glass(24.dp, raised = false)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "今日收益",
-                style = MaterialTheme.typography.titleMedium,
-                color = Ink.ink,
-                fontSize = 14.sp,
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                // 卡上只显示前几个平台，但这里说的是今天有收益的总数
-                "${gains.size + restCount} 个平台",
-                style = NumberSmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        gains.forEach { gain ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlatformIcon(platform = gain.platform, iconSize = 26)
-                Spacer(Modifier.width(9.dp))
-                Text(
-                    gain.platform.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Ink.ink,
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+    val source = remember { MutableInteractionSource() }
+    ListPanel {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 54.dp)
+                .pressScale(source, pressedScale = 0.985f)
+                .clickable(
+                    interactionSource = source,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onOpenAll,
                 )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    gain.lines.joinToString(" · "),
-                    style = NumberSmall,
-                    color = Ink.muted,
-                    fontSize = 12.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                .padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterStart) {
+                GiftGlyph(Modifier.size(18.dp), color = Ink.ink2)
             }
-        }
-
-        if (restCount > 0) {
-            val source = remember { MutableInteractionSource() }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-                    .clickable(
-                        interactionSource = source,
-                        role = androidx.compose.ui.semantics.Role.Button,
-                        onClick = onOpenAll,
-                    )
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "查看全部",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    "›",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                    fontSize = 15.sp,
-                )
-            }
+            Spacer(Modifier.width(12.dp))
+            Text("今日收益", style = AppType.rowTitle, color = Ink.ink)
+            Spacer(Modifier.width(5.dp))
+            Text(
+                "$totalPlatforms 个平台",
+                style = AppType.rowSub,
+                color = Ink.ink2,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
+            Text("查看全部", style = AppType.rowSub, color = Ink.ink2, maxLines = 1)
+            Spacer(Modifier.width(4.dp))
+            ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
         }
     }
 }

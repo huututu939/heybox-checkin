@@ -133,7 +133,7 @@ internal enum class GlobalSearchAction(
     MONTHLY("月度报告", "本月完成率与热力日历", "月报 月度 报告 本月", RowGlyph.Document),
     AUDIT("奖励对账", "核对各平台奖励到账", "对账 奖励 收益 核对", RowGlyph.Scale),
     GAINS("今日收益", "今天各平台领到了什么", "收益 今天 奖励 赚到", RowGlyph.Chart),
-    ACCOUNTS("账号与登录", "", "账号 登录 平台 管理 改备注 改名", RowGlyph.Account),
+    ACCOUNTS("账号与平台", "", "账号 登录 平台 管理 改备注 改名", RowGlyph.Account),
     PICKER("添加平台", "", "添加 新平台 登录 新账号", RowGlyph.Plus),
     DATA("数据与备份", "导出、导入与自动备份", "数据 备份 导出 导入 恢复", RowGlyph.Box),
     TRANSFER("换机迁移", "旧机数据传到新机", "迁移 换机 传给 新手机", RowGlyph.Migration),

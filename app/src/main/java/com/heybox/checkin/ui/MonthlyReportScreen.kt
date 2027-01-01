@@ -1,11 +1,10 @@
 package com.heybox.checkin.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,13 +19,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.heybox.checkin.data.AccountEntry
@@ -50,9 +49,10 @@ import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.SessionStore
 import com.heybox.checkin.data.buildMonthlyReport
 import com.heybox.checkin.data.reportMonths
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.NumberStyle
-import com.heybox.checkin.ui.theme.NumberTiny
+import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.work.MonthlyReportPush
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -60,7 +60,7 @@ import kotlinx.coroutines.withContext
 import java.time.YearMonth
 
 /**
- * 月报页：一个自然月的完成率、月历、平台汇总和分享入口。
+ * 月报页（Native）：一个自然月的完成率、月历、平台汇总和分享入口。
  *
  * 只从本地历史算，不额外请求平台；默认当前月，可切到近 12 个月。
  */
@@ -92,117 +92,120 @@ internal fun MonthlyReportScreen(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column {
-                TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                    Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                }
-                Spacer(Modifier.height(8.dp))
-                Text("月报", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
-            }
-        }
+        BackCircleButton(onBack = onBack)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "月报",
+            style = AppType.pageTitle,
+            color = Ink.ink,
+            modifier = Modifier.padding(start = 2.dp),
+        )
 
         Spacer(Modifier.height(12.dp))
-        Row(
-            modifier = Modifier
+        Box(
+            Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .rightEdgeFade(Ink.canvas, 28.dp),
         ) {
-            months.forEach { month ->
-                FilterChip(
-                    label = month.label(),
-                    selected = month == selected,
-                    onClick = { selected = month },
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 28.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                months.forEach { month ->
+                    FilterChip(
+                        label = month.label(),
+                        selected = month == selected,
+                        onClick = { selected = month },
+                    )
+                }
             }
         }
 
-        GroupLabel("该月概况", first = true)
-        Card {
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glass(AppRadius.Hero, raised = true)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+        ) {
+            Text("该月概况", style = AppType.sectionLabel, color = Ink.ink2)
+            Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 if (report.isEmpty) {
-                    Text(
-                        "—",
-                        style = NumberStyle,
-                        color = Ink.ink,
-                        fontSize = 30.sp,
-                    )
+                    Text("—", style = AppType.panelNumber, color = Ink.ink)
                 } else {
                     OdometerNumber(
                         value = report.rate,
-                        style = NumberStyle,
+                        style = AppType.panelNumber,
                         color = Ink.ink,
-                        fontSize = 30.sp,
-                        suffix = "%",
+                        fontSize = 64.sp,
+                    )
+                    Text(
+                        "%",
+                        style = AppType.panelUnit,
+                        color = Ink.ink2,
+                        modifier = Modifier.padding(start = 3.dp, bottom = 9.dp),
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "完成率",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
-                    modifier = Modifier.weight(1f, fill = false),
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
+                    modifier = Modifier.padding(bottom = 10.dp),
                 )
             }
             Spacer(Modifier.height(6.dp))
             if (report.isEmpty) {
                 Text(
                     "该月还没有记录",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                 )
             } else {
                 FlowRow(verticalArrangement = Arrangement.Center) {
                     Text(
                         "${report.accounts.size} 个账号 · 共签到 ",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                     )
                     OdometerNumber(
                         value = report.completed,
-                        style = NumberTiny,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub.copy(fontFeatureSettings = "tnum"),
+                        color = Ink.ink2,
+                        fontSize = 15.sp,
                     )
                     Text(
                         " 次 · 失败 ",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                     )
                     OdometerNumber(
                         value = report.failed,
-                        style = NumberTiny,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub.copy(fontFeatureSettings = "tnum"),
+                        color = Ink.ink2,
+                        fontSize = 15.sp,
                     )
                     Text(
                         " 次",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Ink.muted,
-                        fontSize = 11.5.sp,
+                        style = AppType.rowSub,
+                        color = Ink.ink2,
                     )
                 }
             }
             if (report.unpaid > 0) {
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(6.dp))
                 val auditSource = remember { MutableInteractionSource() }
                 Text(
                     "奖励未到账 ${report.unpaid} 天 · 查看对账",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.accent,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
+                    color = Ink.accentText,
                     modifier = Modifier
                         .pressScale(auditSource, pressedScale = 0.94f)
                         .clickable(interactionSource = auditSource, role = Role.Button, onClick = onOpenAudit),
@@ -213,37 +216,60 @@ internal fun MonthlyReportScreen(
                 Spacer(Modifier.height(5.dp))
                 Text(
                     "最长连续 ${best.first} ${best.second} 天",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
+                    style = AppType.caption,
+                    color = Ink.ink2,
                 )
             }
         }
 
         if (!report.isEmpty) {
-            GroupLabel("该月日历")
-            Card {
+            SectionLabel("该月日历", top = 18.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glass(AppRadius.Panel, raised = true)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
                 MonthHeat(report)
             }
 
-            GroupLabel("平台")
-            Card {
+            SectionLabel("平台", top = 18.dp)
+            ListPanel {
                 report.platforms.forEachIndexed { index, platform ->
-                    if (index > 0) Spacer(Modifier.height(5.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PlatformIcon(platform = platform.platform, iconSize = 32)
-                        Spacer(Modifier.width(11.dp))
+                    if (index > 0) RowDivider(inset = 60.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(30.dp), contentAlignment = Alignment.CenterStart) {
+                            PlatformIcon(
+                                platform = platform.platform,
+                                iconSize = 20,
+                                description = null,
+                                boxed = false,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(platform.platform.label, style = MaterialTheme.typography.bodyMedium, color = Ink.ink)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    platform.platform.label,
+                                    style = AppType.rowTitle,
+                                    color = Ink.ink,
+                                )
                                 Text(
                                     "${platform.done + platform.skipped}/${platform.expected}",
-                                    style = NumberTiny,
-                                    color = Ink.muted,
-                                    fontSize = 11.sp,
+                                    style = AppType.rowValue,
+                                    color = Ink.ink2,
                                 )
                             }
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(6.dp))
                             ProgressBar(
                                 if (platform.expected == 0) 0f
                                 else (platform.done + platform.skipped).toFloat() / platform.expected,
@@ -257,12 +283,11 @@ internal fun MonthlyReportScreen(
                                 }
                             }
                             if (detail.isNotEmpty()) {
-                                Spacer(Modifier.height(3.dp))
+                                Spacer(Modifier.height(4.dp))
                                 Text(
                                     detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Ink.muted,
-                                    fontSize = 10.5.sp,
+                                    style = AppType.caption,
+                                    color = Ink.ink2,
                                 )
                             }
                         }
@@ -271,42 +296,42 @@ internal fun MonthlyReportScreen(
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ActionButton(
+            GlowButton(
                 text = if (busy) "正在处理…" else "分享长图",
-                primary = true,
+                onClick = {
+                    if (MonthlyReportPoster.share(context, report)) {
+                        message = "长图已生成"
+                    } else {
+                        message = "生成长图失败"
+                    }
+                },
                 enabled = !report.isEmpty && !busy,
                 modifier = Modifier.weight(1f),
-            ) {
-                if (MonthlyReportPoster.share(context, report)) {
-                    message = "长图已生成"
-                } else {
-                    message = "生成长图失败"
-                }
-            }
+            )
             if (pushEnabled) {
-                ActionButton(
+                GlassButton(
                     text = if (busy) "正在推送…" else "推送到群",
-                    primary = false,
+                    onClick = {
+                        busy = true
+                        message = null
+                        scope.launch {
+                            val count = withContext(Dispatchers.IO) {
+                                runCatching { MonthlyReportPush.sendNow(context, report) }.getOrDefault(0)
+                            }
+                            message = if (count > 0) "已推送到 $count 个渠道" else "没有已开启的推送渠道"
+                            busy = false
+                        }
+                    },
                     enabled = !report.isEmpty && !busy,
                     modifier = Modifier.weight(1f),
-                ) {
-                    busy = true
-                    message = null
-                    scope.launch {
-                        val count = withContext(Dispatchers.IO) {
-                            runCatching { MonthlyReportPush.sendNow(context, report) }.getOrDefault(0)
-                        }
-                        message = if (count > 0) "已推送到 $count 个渠道" else "没有已开启的推送渠道"
-                        busy = false
-                    }
-                }
+                )
             }
         }
         message?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.sp)
+            Text(it, style = AppType.caption, color = Ink.ink2)
         }
 
         Spacer(Modifier.height(30.dp))
@@ -316,7 +341,7 @@ internal fun MonthlyReportScreen(
 @Composable
 private fun MonthHeat(report: MonthlyReport) {
     if (report.days.isEmpty()) {
-        Text("该月还没有记录", style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 12.sp)
+        Text("该月还没有记录", style = AppType.rowSub, color = Ink.ink2)
         return
     }
     val offset = mondayIndex(report.year, report.month, 1)
@@ -326,15 +351,14 @@ private fun MonthHeat(report: MonthlyReport) {
             listOf("一", "二", "三", "四", "五", "六", "日").forEach {
                 Text(
                     it,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Ink.muted,
-                    fontSize = 10.sp,
+                    style = AppType.caption,
+                    color = Ink.ink2,
                     modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    textAlign = TextAlign.Center,
                 )
             }
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         cells.chunked(7).forEach { week ->
             Row(modifier = Modifier.fillMaxWidth()) {
                 week.forEach { day ->
@@ -353,25 +377,30 @@ private fun MonthHeat(report: MonthlyReport) {
 @Composable
 private fun HeatDay(day: MonthDay, modifier: Modifier = Modifier) {
     val fill = when {
-        day.failed > 0 -> Ink.error.copy(alpha = 0.18f)
-        day.done + day.skipped > 0 && day.missed == 0 -> Ink.success.copy(alpha = 0.18f)
-        day.done + day.skipped > 0 -> Ink.accent.copy(alpha = 0.16f)
-        else -> Color.Transparent
+        day.failed > 0 -> Ink.error.copy(alpha = 0.20f)
+        day.done + day.skipped > 0 && day.missed == 0 -> Ink.ink.copy(alpha = 0.16f)
+        day.done + day.skipped > 0 -> Ink.tint.copy(alpha = 0.24f)
+        else -> Ink.well
     }
     val color = when {
         day.failed > 0 -> Ink.error
-        day.done + day.skipped > 0 -> Ink.success
-        else -> Ink.muted.copy(alpha = 0.45f)
+        day.done + day.skipped > 0 -> Ink.ink
+        else -> Ink.ink2
     }
     Box(
         modifier = modifier
             .padding(2.dp)
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(fill),
         contentAlignment = Alignment.Center,
     ) {
-        Text(day.day.toString(), style = NumberTiny, color = color, fontSize = 10.sp)
+        Text(
+            day.day.toString(),
+            style = AppType.caption.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"),
+            color = color,
+            fontSize = 11.sp,
+        )
     }
 }
 
@@ -380,49 +409,15 @@ private fun ProgressBar(fraction: Float) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(5.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(Ink.raised),
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(Ink.well),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxHeight()
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .background(Ink.accent),
-        )
-    }
-}
-
-@Composable
-private fun ActionButton(
-    text: String,
-    primary: Boolean,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        modifier = modifier
-            .height(48.dp)
-            .pressScale(source, pressedScale = 0.96f, enabled = enabled)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (primary) Ink.ink else Ink.raised)
-            .then(
-                if (enabled) {
-                    Modifier.clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (!enabled) Ink.muted else if (primary) Ink.onInk else Ink.ink,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
+                .background(Ink.tint),
         )
     }
 }

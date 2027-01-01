@@ -76,9 +76,10 @@ import com.heybox.checkin.data.MAX_CUSTOM_SLOTS
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformStore
 import com.heybox.checkin.data.SessionStore
+import com.heybox.checkin.ui.theme.AppType
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.ui.theme.Ink
-import com.heybox.checkin.ui.theme.NumberTiny
-import com.heybox.checkin.ui.theme.NumberSmall
 import com.heybox.checkin.ui.theme.glass
 import com.heybox.checkin.work.Scheduler
 import kotlinx.coroutines.Dispatchers
@@ -237,17 +238,17 @@ private fun CustomRecipeListPage(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
         BackRow(onBack)
         Spacer(Modifier.height(10.dp))
-        Text("自定义配方", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text("自定义配方", style = AppType.pageTitle, color = Ink.ink)
         Spacer(Modifier.height(16.dp))
 
         if (accounts.isEmpty() && drafts.isEmpty()) {
-            Card {
-                Text("还没有自定义配方", style = MaterialTheme.typography.titleMedium, color = Ink.ink)
+            PanelBlock {
+                Text("还没有自定义配方", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink)
             }
             Spacer(Modifier.height(14.dp))
         }
@@ -291,7 +292,7 @@ private fun CustomAccountRow(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.98f)
-            .glass(18.dp, raised = false)
+            .glass(AppRadius.Panel, raised = true)
             .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -301,18 +302,16 @@ private fun CustomAccountRow(
         Column(Modifier.weight(1f)) {
             Text(
                 account.alias.ifBlank { account.name },
-                style = MaterialTheme.typography.titleMedium,
+                style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                 color = Ink.ink,
-                fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 hostOf(account.baseUrl),
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -321,17 +320,16 @@ private fun CustomAccountRow(
             Spacer(Modifier.width(8.dp))
             Text(
                 "待填凭据",
-                style = MaterialTheme.typography.labelSmall,
-                color = Ink.accent,
-                fontSize = 10.sp,
+                style = AppType.caption,
+                color = Ink.accentText,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Ink.accent.copy(alpha = 0.13f))
+                    .background(Ink.tint.copy(alpha = 0.13f))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
         Spacer(Modifier.width(6.dp))
-        Text("›", style = MaterialTheme.typography.titleMedium, color = Ink.muted, fontSize = 18.sp)
+        Text("›", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink2, fontSize = 18.sp)
     }
 }
 
@@ -345,12 +343,12 @@ private fun CustomDraftRow(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.98f)
-            .glass(18.dp, raised = false)
+            .glass(AppRadius.Panel, raised = true)
             .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val accent = Ink.accent
+        val accent = Ink.tint
         Box(
             modifier = Modifier
                 .size(32.dp)
@@ -369,18 +367,16 @@ private fun CustomDraftRow(
         Column(Modifier.weight(1f)) {
             Text(
                 draft.name.ifBlank { draft.recipeId },
-                style = MaterialTheme.typography.titleMedium,
+                style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                 color = Ink.ink,
-                fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 hostOf(draft.baseUrl),
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -389,12 +385,11 @@ private fun CustomDraftRow(
             Spacer(Modifier.width(8.dp))
             Text(
                 "待更新",
-                style = MaterialTheme.typography.labelSmall,
-                color = Ink.accent,
-                fontSize = 10.sp,
+                style = AppType.caption,
+                color = Ink.accentText,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .background(Ink.accent.copy(alpha = 0.13f))
+                    .background(Ink.tint.copy(alpha = 0.13f))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -410,7 +405,7 @@ private fun AgentEntryRow(onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.98f)
-            .glass(18.dp, raised = false)
+            .glass(AppRadius.Panel, raised = true)
             .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -418,7 +413,7 @@ private fun AgentEntryRow(onClick: () -> Unit) {
         AgentGlyph(iconSize = 32)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text("Agent 模式", style = MaterialTheme.typography.titleMedium, color = Ink.ink, fontSize = 14.sp)
+            Text("Agent 模式", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink, fontSize = 14.sp)
             Spacer(Modifier.height(2.dp))
             Text(
                 when {
@@ -426,12 +421,11 @@ private fun AgentEntryRow(onClick: () -> Unit) {
                     running -> "运行中 · 等待连接"
                     else -> "未开启 · 让电脑上的 Agent 写配方草稿"
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = if (running) Ink.success else Ink.muted,
-                fontSize = 11.sp,
+                style = AppType.rowSub,
+                color = if (running) Ink.success else Ink.ink2,
             )
         }
-        Text("›", style = MaterialTheme.typography.titleMedium, color = Ink.muted, fontSize = 18.sp)
+        Text("›", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink2, fontSize = 18.sp)
     }
 }
 
@@ -469,14 +463,14 @@ private fun RecipeImportPage(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
         BackRow(onBack)
         Spacer(Modifier.height(10.dp))
         Text(
             if (updateSlot != null) "更新配方" else "粘贴配方",
-            style = MaterialTheme.typography.displayLarge,
+            style = AppType.pageTitle,
             color = Ink.ink,
         )
         Spacer(Modifier.height(14.dp))
@@ -489,37 +483,35 @@ private fun RecipeImportPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(360.dp),
-            textStyle = MaterialTheme.typography.bodySmall.copy(
+            textStyle = AppType.rowSub.copy(
                 fontFamily = FontFamily.Monospace,
-                fontSize = 11.sp,
                 lineHeight = 17.sp,
                 color = Ink.ink,
             ),
             placeholder = {
                 Text(
                     "schema: heybox-recipe/1\nid: example-site.daily\nname: 示例站签到\nbaseUrl: https://example-site.invalid\n...",
-                    style = MaterialTheme.typography.bodySmall.copy(
+                    style = AppType.rowSub.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp,
                         lineHeight = 17.sp,
                     ),
-                    color = Ink.muted,
+                    color = Ink.ink2,
                 )
             },
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Ink.raised.copy(alpha = 0.55f),
-                unfocusedContainerColor = Ink.raised.copy(alpha = 0.55f),
-                focusedBorderColor = Ink.accent,
-                unfocusedBorderColor = Ink.line,
+                focusedContainerColor = Ink.well.copy(alpha = 0.55f),
+                unfocusedContainerColor = Ink.well.copy(alpha = 0.55f),
+                focusedBorderColor = Ink.tint,
+                unfocusedBorderColor = Ink.hairline,
                 focusedTextColor = Ink.ink,
                 unfocusedTextColor = Ink.ink,
-                cursorColor = Ink.accent,
+                cursorColor = Ink.tint,
             ),
         )
         error?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.error, fontSize = 11.5.sp)
+            Text(it, style = AppType.rowSub, color = Ink.error, fontSize = 11.5.sp)
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -601,14 +593,14 @@ private fun RecipeReviewPage(
             Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = 16.dp),
         ) {
             Spacer(Modifier.height(8.dp))
             BackRow(onBack)
             Spacer(Modifier.height(18.dp))
-            Text("配方校验失败", style = MaterialTheme.typography.titleMedium, color = Ink.error)
+            Text("配方校验失败", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.error)
             Spacer(Modifier.height(6.dp))
-            Text("请返回修改 YAML。", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
+            Text("请返回修改 YAML。", style = AppType.rowSub, color = Ink.ink2)
         }
         return
     }
@@ -686,19 +678,19 @@ private fun RecipeReviewPage(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
         BackRow(onBack)
         Spacer(Modifier.height(10.dp))
         Text(
             if (existingAccount != null) "更新配方" else "核对配方",
-            style = MaterialTheme.typography.displayLarge,
+            style = AppType.pageTitle,
             color = Ink.ink,
         )
         Spacer(Modifier.height(12.dp))
 
-        Card {
+        PanelBlock {
             SummaryLine("名称", recipe.name)
             SummaryLine("目标域名", hostOf(recipe.baseUrl), mono = true)
             SummaryLine(
@@ -736,7 +728,7 @@ private fun RecipeReviewPage(
                     if (changedOriginOrKeys) append("旧凭据已作废，保存后需要重新填写；")
                     append("cred.* 只能代入与 baseUrl 同域的请求，改域名或凭据键后旧凭据作废。凭据用 Keystore 加密保存，Agent、日志与导出都读不到值。")
                 },
-                color = Ink.accent,
+                color = Ink.accentText,
             )
             Spacer(Modifier.height(14.dp))
         }
@@ -749,8 +741,8 @@ private fun RecipeReviewPage(
                 val optional = key !in requiredKeys
                 Text(
                     "$key · ${if (isCookie) "Cookie" else "Secret"}${if (optional) " · 可留空" else ""}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Ink.muted,
+                    style = AppType.caption,
+                    color = Ink.ink2,
                 )
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
@@ -763,16 +755,15 @@ private fun RecipeReviewPage(
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    textStyle = AppType.note.copy(
                         fontFamily = FontFamily.Monospace,
-                        fontSize = 13.sp,
                         color = Ink.ink,
                     ),
                     placeholder = {
                         Text(
                             if (isCookie) "Cookie 值" else "Secret 值",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ink.muted,
+                            style = AppType.rowSub,
+                            color = Ink.ink2,
                         )
                     },
                     trailingIcon = {
@@ -783,18 +774,18 @@ private fun RecipeReviewPage(
                                 error = null
                             }
                         }) {
-                            Text("粘贴", style = MaterialTheme.typography.bodySmall, color = Ink.accent, fontSize = 12.sp)
+                            Text("粘贴", style = AppType.rowSub, color = Ink.accentText, fontSize = 12.sp)
                         }
                     },
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Ink.raised.copy(alpha = 0.55f),
-                        unfocusedContainerColor = Ink.raised.copy(alpha = 0.55f),
-                        focusedBorderColor = Ink.accent,
-                        unfocusedBorderColor = Ink.line,
+                        focusedContainerColor = Ink.well.copy(alpha = 0.55f),
+                        unfocusedContainerColor = Ink.well.copy(alpha = 0.55f),
+                        focusedBorderColor = Ink.tint,
+                        unfocusedBorderColor = Ink.hairline,
                         focusedTextColor = Ink.ink,
                         unfocusedTextColor = Ink.ink,
-                        cursorColor = Ink.accent,
+                        cursorColor = Ink.tint,
                     ),
                 )
                 Spacer(Modifier.height(10.dp))
@@ -802,7 +793,7 @@ private fun RecipeReviewPage(
         }
 
         error?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.error)
+            Text(it, style = AppType.rowSub, color = Ink.error)
             Spacer(Modifier.height(8.dp))
         }
         result?.let { outcome ->
@@ -908,12 +899,12 @@ private fun RecipeDetailPage(
             Modifier
                 .fillMaxSize()
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = 16.dp),
         ) {
             Spacer(Modifier.height(8.dp))
             BackRow(onBack)
             Spacer(Modifier.height(18.dp))
-            Text("配方不存在或已删除", style = MaterialTheme.typography.titleMedium, color = Ink.muted)
+            Text("配方不存在或已删除", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink2)
         }
         return
     }
@@ -930,26 +921,26 @@ private fun RecipeDetailPage(
             .fillMaxSize()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
     ) {
         Spacer(Modifier.height(8.dp))
         BackRow(onBack)
         Spacer(Modifier.height(10.dp))
-        Text(title, style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+        Text(title, style = AppType.pageTitle, color = Ink.ink)
         Spacer(Modifier.height(4.dp))
         Text(
             "槽位 ${slot + 1}/$MAX_CUSTOM_SLOTS",
-            style = NumberTiny,
-            color = Ink.muted,
+            style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+            color = Ink.ink2,
         )
         Spacer(Modifier.height(14.dp))
 
-        Card {
+        PanelBlock {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PlatformIcon(platform = Platform.CUSTOM, iconSize = 34)
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(hostOf(account.baseUrl), style = MaterialTheme.typography.titleMedium, color = Ink.ink, fontSize = 14.sp)
+                    Text(hostOf(account.baseUrl), style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink, fontSize = 14.sp)
                     Spacer(Modifier.height(2.dp))
                     Text(
                         when {
@@ -957,20 +948,18 @@ private fun RecipeDetailPage(
                             paused -> "自动签到已暂停"
                             else -> "凭据已保存"
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AppType.rowSub,
                         color = when {
-                            !ready || paused -> Ink.accent
+                            !ready || paused -> Ink.accentText
                             else -> Ink.success
                         },
-                        fontSize = 11.5.sp,
                     )
                     if (recipe != null && recipe.credential.allKeys.isNotEmpty()) {
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "凭据键：${recipe.credential.allKeys.joinToString("、")}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ink.muted,
-                            fontSize = 11.sp,
+                            style = AppType.rowSub,
+                            color = Ink.ink2,
                         )
                     }
                 }
@@ -979,9 +968,8 @@ private fun RecipeDetailPage(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     "最近：$lastResult",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Ink.muted,
-                    fontSize = 11.5.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
                 )
             }
         }
@@ -1044,18 +1032,17 @@ private fun RecipeDetailPage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(200.dp),
-                textStyle = MaterialTheme.typography.bodySmall.copy(
+                textStyle = AppType.rowSub.copy(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.5.sp,
                     lineHeight = 16.sp,
                     color = Ink.ink,
                 ),
                 shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = Ink.raised.copy(alpha = 0.55f),
-                    unfocusedContainerColor = Ink.raised.copy(alpha = 0.55f),
-                    focusedBorderColor = Ink.line,
-                    unfocusedBorderColor = Ink.line,
+                    focusedContainerColor = Ink.well.copy(alpha = 0.55f),
+                    unfocusedContainerColor = Ink.well.copy(alpha = 0.55f),
+                    focusedBorderColor = Ink.hairline,
+                    unfocusedBorderColor = Ink.hairline,
                     focusedTextColor = Ink.ink,
                     unfocusedTextColor = Ink.ink,
                 ),
@@ -1070,7 +1057,7 @@ private fun RecipeDetailPage(
                 val ok = startActivityKept(context, Intent.createChooser(intent, "分享配方 YAML"))
                 if (!ok) ToastCenter.show(context, "没有可用的分享应用", ToastKind.Error)
             }) {
-                Text("分享文本", style = MaterialTheme.typography.bodySmall, color = Ink.accent)
+                Text("分享文本", style = AppType.rowSub, color = Ink.accentText)
             }
             DialogActions(
                 primary = "复制 YAML",
@@ -1112,12 +1099,7 @@ private fun RecipeDetailPage(
 
 @Composable
 internal fun BackRow(onBack: () -> Unit) {
-    TextButton(
-        onClick = onBack,
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-    ) {
-        Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-    }
+    BackCircleButton(onBack = onBack)
 }
 
 @Composable
@@ -1127,27 +1109,7 @@ internal fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val source = remember { MutableInteractionSource() }
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .pressScale(source, pressedScale = 0.97f)
-            .semanticsRole(),
-        shape = RoundedCornerShape(13.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Ink.ink,
-            contentColor = Ink.onInk,
-            disabledContainerColor = Ink.raised,
-            disabledContentColor = Ink.muted,
-        ),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
-        interactionSource = source,
-    ) {
-        Text(text, style = MaterialTheme.typography.titleMedium, fontSize = 13.5.sp, maxLines = 1)
-    }
+    GlowButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled)
 }
 
 @Composable
@@ -1157,26 +1119,12 @@ internal fun OutlineButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val source = remember { MutableInteractionSource() }
-    Button(
+    GlassButton(
+        text = text,
         onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
         enabled = enabled,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp)
-            .pressScale(source, pressedScale = 0.97f),
-        shape = RoundedCornerShape(13.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = Ink.raised.copy(alpha = 0.75f),
-            contentColor = Ink.ink,
-            disabledContainerColor = Ink.raised,
-            disabledContentColor = Ink.muted,
-        ),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
-        interactionSource = source,
-    ) {
-        Text(text, style = MaterialTheme.typography.titleMedium, fontSize = 13.sp, maxLines = 1)
-    }
+    )
 }
 
 private fun Modifier.semanticsRole(): Modifier = this
@@ -1186,17 +1134,16 @@ private fun SummaryLine(label: String, value: String, mono: Boolean = false) {
     Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 4.dp)) {
         Text(
             label,
-            style = MaterialTheme.typography.bodySmall,
-            color = Ink.muted,
-            fontSize = 11.5.sp,
+            style = AppType.rowSub,
+            color = Ink.ink2,
             modifier = Modifier.width(64.dp),
         )
         Text(
             value,
             style = if (mono) {
-                MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 18.sp)
+                AppType.rowSub.copy(fontFamily = FontFamily.Monospace, fontSize = 11.5.sp, lineHeight = 18.sp)
             } else {
-                MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 19.sp)
+                AppType.note.copy(fontSize = 13.sp, lineHeight = 19.sp)
             },
             color = Ink.ink,
             modifier = Modifier.weight(1f),
@@ -1213,9 +1160,9 @@ private fun NoticeBox(title: String, body: String, color: Color) {
             .background(color.copy(alpha = 0.10f))
             .padding(horizontal = 13.dp, vertical = 11.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = color, fontSize = 12.5.sp)
+        Text(title, style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = color, fontSize = 12.5.sp)
         Spacer(Modifier.height(3.dp))
-        Text(body, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 11.5.sp, lineHeight = 18.sp)
+        Text(body, style = AppType.rowSub, color = Ink.ink2, fontSize = 11.5.sp, lineHeight = 18.sp)
     }
 }
 
@@ -1225,22 +1172,20 @@ private fun TestResultCard(recipe: Recipe, result: RecipeResult) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .glass(18.dp, raised = false)
+            .glass(AppRadius.Panel, raised = true)
             .padding(horizontal = 13.dp, vertical = 12.dp),
     ) {
         Text(
             if (result.success) "试运行通过" else "试运行失败",
-            style = MaterialTheme.typography.titleMedium,
+            style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
             color = color,
-            fontSize = 13.sp,
         )
         Spacer(Modifier.height(4.dp))
         if (!result.success) {
             Text(
                 result.error ?: result.summary,
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
             Spacer(Modifier.height(6.dp))
         }
@@ -1254,9 +1199,8 @@ private fun TestResultCard(recipe: Recipe, result: RecipeResult) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         "${step.name} · ${step.method}",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AppType.rowSub,
                         color = Ink.ink,
-                        fontSize = 12.sp,
                     )
                     val detail = buildString {
                         if (step.skipped) append("条件不满足，跳过")
@@ -1267,7 +1211,7 @@ private fun TestResultCard(recipe: Recipe, result: RecipeResult) {
                         if (step.savedKeys.isNotEmpty()) append(" · 存下 ${step.savedKeys.joinToString(", ")}")
                         if (!step.note.isNullOrBlank()) append(" · ${step.note}")
                     }
-                    Text(detail, style = MaterialTheme.typography.bodySmall, color = Ink.muted, fontSize = 10.5.sp, lineHeight = 15.sp)
+                    Text(detail, style = AppType.rowSub, color = Ink.ink2, fontSize = 10.5.sp, lineHeight = 15.sp)
                 }
             }
         }
@@ -1281,17 +1225,15 @@ private fun TestResultCard(recipe: Recipe, result: RecipeResult) {
             if (rewardLine.isNotBlank()) {
                 Text(
                     rewardLine,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = AppType.note,
                     color = Ink.ink,
-                    fontSize = 13.sp,
                 )
                 Spacer(Modifier.height(2.dp))
             }
             Text(
                 "摘要：${result.summary}",
-                style = MaterialTheme.typography.bodySmall,
-                color = Ink.muted,
-                fontSize = 11.5.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
             )
         }
     }
@@ -1309,15 +1251,15 @@ private fun DetailActionRow(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(source, pressedScale = 0.98f)
-            .glass(16.dp, raised = false)
+            .glass(AppRadius.Tile, raised = true)
             .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
             .padding(horizontal = 13.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(text, style = MaterialTheme.typography.titleMedium, color = tint, fontSize = 13.5.sp)
+            Text(text, style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = tint, fontSize = 13.5.sp)
         }
-        Text("›", style = MaterialTheme.typography.titleMedium, color = if (danger) Ink.error else Ink.muted, fontSize = 18.sp)
+        Text("›", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = if (danger) Ink.error else Ink.ink2, fontSize = 18.sp)
     }
 }
 
@@ -1327,10 +1269,10 @@ internal fun AgentGlyph(iconSize: Int = 32) {
         modifier = Modifier
             .size(iconSize.dp)
             .clip(RoundedCornerShape((iconSize * 0.34f).dp))
-            .background(Ink.accent.copy(alpha = 0.15f)),
+            .background(Ink.tint.copy(alpha = 0.15f)),
         contentAlignment = Alignment.Center,
     ) {
-        val color = Ink.accent
+        val color = Ink.accentText
         Canvas(Modifier.size((iconSize * 0.55f).dp)) {
             val stroke = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
             drawRoundRect(

@@ -55,6 +55,18 @@ internal fun wheelGhostCount(distance: Float): Int = when {
 }
 
 /**
+ * 数字轮相邻两位的垂直间距。
+ *
+ * 可见窗的高度是 [layoutHeight] 与 1.12 倍字号的较大值；间距必须比它再宽一点，
+ * 否则停住时上一位的底部和下一位的顶部会从窗口上下露出来——系统字体行高比字号
+ * 大很多时（例如小米字体）尤其明显。
+ */
+internal fun wheelPitch(fontPx: Float, layoutHeight: Float): Float {
+    val window = maxOf(layoutHeight, fontPx * 1.12f)
+    return maxOf(fontPx * 1.02f, window + fontPx * 0.04f)
+}
+
+/**
  * 滚动数字：按位画数字轮，个位先滚、高位依次晚 35ms；滚动时沿速度方向叠残影。
  *
  * [startDelayMs] 非空时首次进场从 0 数到位（和原来的 [RollingNumber] 一样）；
@@ -74,13 +86,12 @@ internal fun OdometerNumber(
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val fsPx = with(density) { fontSize.toPx() }
-    val pitch = fsPx * 1.02f
     val text = value.toString()
     val count = text.length.coerceIn(1, MaxDigits)
     // 数字按调用方给的字号画：以前只改了 pitch 和后缀，数字本体一直用 style 自带的字号，
     // 30sp/34sp 的调用点会出现数字比旁边文字小一号。
     val digitStyle = remember(style, color, fontSize) {
-        style.copy(color = color, fontSize = fontSize, lineHeight = fontSize * 1.25f)
+        style.copy(color = color, fontSize = fontSize, lineHeight = fontSize * 1.05f)
     }
     val digitLayouts = remember(digitStyle) {
         (0..9).map { measurer.measure(it.toString(), digitStyle) }
@@ -88,11 +99,13 @@ internal fun OdometerNumber(
     val sampleLayout = remember(digitStyle, count) {
         measurer.measure("0".repeat(count), digitStyle)
     }
-    val canvasHeight = sampleLayout.size.height.coerceAtLeast((fsPx * 1.15f).roundToInt())
+    val layoutHeight = sampleLayout.size.height.toFloat()
+    val canvasHeight = sampleLayout.size.height.coerceAtLeast((fsPx * 1.12f).roundToInt())
+    val pitch = wheelPitch(fsPx, layoutHeight)
     val columnWidth = sampleLayout.size.width.toFloat() / count
 
     val reels = remember { List(MaxDigits) { Animatable(0f) } }
-    val wheelSpec = remember(scale) { Motion.springSpec<Float>(0.34f, 0.78f, scale) }
+    val wheelSpec = remember(scale) { MotionToken.Settle.spec<Float>(scale) }
     var lastValue by remember { mutableStateOf(if (startDelayMs != null && scale > 0f) 0 else value) }
     var first by remember { mutableStateOf(true) }
 

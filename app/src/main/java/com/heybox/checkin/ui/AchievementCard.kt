@@ -62,33 +62,32 @@ import com.heybox.checkin.data.AchievementRarity
 import com.heybox.checkin.data.AchievementState
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberTiny
+import com.heybox.checkin.ui.theme.glass
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** 六组低饱和分类色；只用于印章线稿、淡底和进度弧。 */
+/** 六组分类色：Native 单色预算下收成 ink / tint 两档，靠图形与文案区分。 */
 @Composable
 internal fun AchievementGroup.tint(): Color {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.2f
     return when (this) {
-        AchievementGroup.PERSIST -> Ink.accent
-        AchievementGroup.PERFECT -> Ink.success
-        AchievementGroup.EXPLORE -> if (dark) Color(0xFF8FB6D9) else Color(0xFF3F6E9E)
-        AchievementGroup.HARVEST -> if (dark) Color(0xFFD3A15F) else Color(0xFF8A5A2B)
-        AchievementGroup.FUN -> if (dark) Color(0xFFD994A0) else Color(0xFFA8505E)
-        AchievementGroup.SECRET -> if (dark) Color(0xFFB6A6D9) else Color(0xFF6B5A8E)
+        AchievementGroup.PERSIST -> Ink.tint
+        AchievementGroup.PERFECT -> Ink.ink
+        AchievementGroup.EXPLORE -> Ink.ink2
+        AchievementGroup.HARVEST -> Ink.tint
+        AchievementGroup.FUN -> Ink.tint
+        AchievementGroup.SECRET -> Ink.ink2
     }
 }
 
-/** 稀有度药丸的文字/底色颜色。 */
+/** 稀有度药丸的文字/底色颜色：从普通到传说逐步升到 ink 与琥珀 tint。 */
 @Composable
 internal fun rarityTint(rarity: AchievementRarity): Color {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.2f
     return when (rarity) {
-        AchievementRarity.COMMON -> Ink.muted
-        AchievementRarity.RARE -> if (dark) Color(0xFFA9CBE8) else Color(0xFF456277)
-        AchievementRarity.EPIC -> if (dark) Color(0xFFD0C2EE) else Color(0xFF6F5498)
-        AchievementRarity.LEGEND -> if (dark) annualGold() else Color(0xFF8A6421)
+        AchievementRarity.COMMON -> Ink.ink2
+        AchievementRarity.RARE -> Ink.ink2
+        AchievementRarity.EPIC -> Ink.ink
+        AchievementRarity.LEGEND -> Ink.accentText
     }
 }
 
@@ -99,33 +98,25 @@ internal fun RarityPill(
     modifier: Modifier = Modifier,
 ) {
     val label = if (hidden) "隐藏" else rarity.label
-    val color = if (hidden) Ink.muted else rarityTint(rarity)
-    val shape = RoundedCornerShape(999.dp)
-    val base = when {
-        hidden -> Modifier.border(1.dp, Ink.line, shape)
-        rarity == AchievementRarity.COMMON -> Modifier.background(Ink.raised, shape)
-        else -> Modifier.background(color.copy(alpha = 0.13f), shape)
-    }
+    val color = if (hidden) Ink.ink2 else rarityTint(rarity)
+    val shape = RoundedCornerShape(percent = 50)
     Text(
         text = label,
         color = color,
-        fontSize = 7.5.sp,
-        fontWeight = FontWeight.Bold,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium,
         maxLines = 1,
         overflow = TextOverflow.Clip,
         modifier = modifier
             .clip(shape)
-            .then(base)
-            .padding(horizontal = 5.dp, vertical = 2.5.dp),
+            .background(Ink.well)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
     )
 }
 
-/** 年度章的金色，跟随主题给两档。 */
+/** 年度章的主色：Native 琥珀 tint。 */
 @Composable
-internal fun annualGold(): Color {
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.2f
-    return if (dark) Color(0xFFD3A957) else Color(0xFFB48634)
-}
+internal fun annualGold(): Color = Ink.tint
 
 private fun mix(a: Color, b: Color, t: Float): Color = lerp(a, b, t.coerceIn(0f, 1f))
 
@@ -167,6 +158,12 @@ internal fun AchievementSeal(
     val success = Ink.success
     val surface = Ink.surface
     val white = Color.White
+    // Canvas 里取不到 @Composable getter：Native 材质色先在外面取好
+    val tintColor = Ink.tint
+    val glowColor = Ink.glow
+    val inkColor = Ink.ink
+    val ink2Color = Ink.ink2
+    val ink3Color = Ink.ink2
     val fraction = if (def.target <= 0) 0f
     else (state.progress.toFloat() / def.target).coerceIn(0f, 1f)
     val hidden = def.hidden && !state.unlocked
@@ -214,8 +211,8 @@ internal fun AchievementSeal(
                         )
                     }
                     AchievementRarity.RARE -> {
-                        val steel = if (dark) Color(0xFF9BAAB5) else Color(0xFFE7EDF2)
-                        val steelDeep = if (dark) Color(0xFF566571) else Color(0xFF83919C)
+                        val steel = if (dark) ink2Color else mix(ink3Color, white, 0.55f)
+                        val steelDeep = if (dark) mix(ink2Color, inkColor, 0.45f) else ink3Color
                         drawCircle(
                             brush = Brush.sweepGradient(
                                 colors = listOf(steel, steelDeep, white, steelDeep, steel, steelDeep, steel),
@@ -228,7 +225,7 @@ internal fun AchievementSeal(
                             brush = Brush.linearGradient(
                                 listOf(
                                     mix(tint, faceLight, if (dark) 0.45f else 0.82f),
-                                    mix(tint, if (dark) Color(0xFF6E7A84) else Color(0xFFCFD8DF), 0.45f),
+                                    mix(tint, if (dark) mix(ink2Color, inkColor, 0.3f) else mix(ink3Color, white, 0.4f), 0.45f),
                                     mix(tint, faceLight, if (dark) 0.56f else 0.78f),
                                 ),
                                 start = Offset(0f, 0f),
@@ -265,9 +262,9 @@ internal fun AchievementSeal(
                     }
                     AchievementRarity.EPIC -> {
                         val iridescent = listOf(
-                            Color(0xFFF2DDFF), Color(0xFF9FD8FF), Color(0xFFFFE7AB),
-                            Color(0xFFB9FFDC), Color(0xFFFFD3EC), Color(0xFFF2DDFF),
-                        ).map { if (dark) mix(it, Color(0xFF1A1C22), 0.25f) else it }
+                            glowColor, tintColor, mix(tintColor, white, 0.45f),
+                            glowColor, tintColor, glowColor,
+                        ).map { if (dark) mix(it, inkColor, 0.25f) else it }
                         drawCircle(
                             brush = Brush.sweepGradient(iridescent, Offset(this.size.width / 2f, this.size.height / 2f)),
                             radius = radius,
@@ -277,8 +274,8 @@ internal fun AchievementSeal(
                             brush = Brush.radialGradient(
                                 listOf(
                                     mix(tint, faceLight, if (dark) 0.42f else 0.88f),
-                                    mix(tint, if (dark) Color(0xFF7E8798) else Color(0xFFDFE4EE), 0.42f),
-                                    mix(tint, if (dark) Color(0xFF3D4656) else Color(0xFFBFC8D6), 0.45f),
+                                    mix(tint, if (dark) mix(ink2Color, inkColor, 0.3f) else mix(ink3Color, white, 0.55f), 0.42f),
+                                    mix(tint, if (dark) mix(ink2Color, inkColor, 0.6f) else mix(ink3Color, white, 0.35f), 0.45f),
                                 ),
                                 center = Offset(this.size.width * 0.32f, this.size.height * 0.24f),
                                 radius = this.size.minDimension * 0.86f,
@@ -305,8 +302,8 @@ internal fun AchievementSeal(
                     }
                     AchievementRarity.LEGEND -> {
                         val rainbow = listOf(
-                            Color(0xFFFFD8E8), Color(0xFFFFE9A8), Color(0xFFB8FFD9),
-                            Color(0xFF9FDCFF), Color(0xFFD8B8FF), Color(0xFFFFD8E8),
+                            glowColor, mix(tintColor, white, 0.35f), tintColor,
+                            glowColor, tintColor, glowColor,
                         )
                         drawCircle(
                             brush = Brush.sweepGradient(rainbow, Offset(this.size.width / 2f, this.size.height / 2f)),
@@ -317,9 +314,9 @@ internal fun AchievementSeal(
                             brush = Brush.linearGradient(
                                 listOf(
                                     mix(tint, faceLight, if (dark) 0.45f else 0.88f),
-                                    mix(tint, if (dark) Color(0xFF8796A8) else Color(0xFFBDE8FF), 0.42f),
-                                    mix(tint, if (dark) Color(0xFF7A6272) else Color(0xFFFFE4F0), 0.42f),
-                                    mix(tint, if (dark) Color(0xFF4A4860) else Color(0xFFD6C8FF), 0.48f),
+                                    mix(tint, if (dark) mix(ink2Color, inkColor, 0.35f) else mix(glowColor, white, 0.35f), 0.42f),
+                                    mix(tint, if (dark) mix(tintColor, inkColor, 0.3f) else mix(glowColor, white, 0.15f), 0.42f),
+                                    mix(tint, if (dark) mix(ink2Color, inkColor, 0.55f) else mix(glowColor, tintColor, 0.4f), 0.48f),
                                 ),
                                 start = Offset(0f, 0f),
                                 end = Offset(this.size.width, this.size.height),
@@ -450,20 +447,10 @@ internal fun AchievementCard(
     onClick: () -> Unit,
 ) {
     val def = state.def
-    val tint = def.group.tint()
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.2f
-    val surface = MaterialTheme.colorScheme.surface
-    val raised = Ink.raised
-    val line = Ink.line
     val hidden = def.hidden && !state.unlocked
     val unlocked = state.unlocked
     val title = if (hidden) "???" else def.title
     val description = if (hidden) (def.hint ?: "隐藏成就") else def.description
-    val fraction = when {
-        unlocked -> 1f
-        hidden || def.target <= 0 -> 0f
-        else -> (state.progress.toFloat() / def.target).coerceIn(0f, 1f)
-    }
     val status = when {
         unlocked -> "已解锁"
         hidden -> "隐藏"
@@ -472,122 +459,27 @@ internal fun AchievementCard(
     }
     val dateText = if (unlocked) formatAchievementDate(state.achievedAt) else null
     val source = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(18.dp)
 
     Column(
         modifier = modifier
             .pressScale(source, pressedScale = 0.97f)
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        surface,
-                        if (unlocked && def.rarity == AchievementRarity.LEGEND) {
-                            mix(surface, tint, if (dark) 0.13f else 0.055f)
-                        } else {
-                            surface
-                        },
-                    ),
-                ),
-            )
-            .drawBehind {
-                val radiusPx = 18.dp.toPx()
-                val corner = CornerRadius(radiusPx, radiusPx)
-                val w = size.width
-                val h = size.height
-                val inset = 1.dp.toPx() / 2f
-                // 纸卡顶部色线
-                val lineInset = 15.dp.toPx()
-                if (w > lineInset * 2) {
-                    drawRect(
-                        color = tint.copy(alpha = if (unlocked) 0.55f else 0.18f),
-                        topLeft = Offset(lineInset, 0f),
-                        size = Size(w - lineInset * 2, 2.dp.toPx()),
-                    )
-                }
-                // 基底线
-                drawRoundRect(
-                    color = line.copy(alpha = 0.85f),
-                    topLeft = Offset(inset, inset),
-                    size = Size(w - inset * 2, h - inset * 2),
-                    cornerRadius = corner,
-                    style = Stroke(1.dp.toPx()),
-                )
-                if (unlocked || def.rarity == AchievementRarity.COMMON) {
-                    val borderBrush: Brush? = when (def.rarity) {
-                        AchievementRarity.COMMON -> null
-                        AchievementRarity.RARE -> Brush.linearGradient(
-                            listOf(
-                                mix(tint, Color.White, 0.55f).copy(alpha = if (unlocked) 0.85f else 0.35f),
-                                mix(tint, Color(0xFFAEB9C4), 0.5f).copy(alpha = if (unlocked) 0.65f else 0.25f),
-                                mix(tint, Color.White, 0.45f).copy(alpha = if (unlocked) 0.55f else 0.25f),
-                            ),
-                        )
-                        AchievementRarity.EPIC -> Brush.sweepGradient(
-                            listOf(
-                                mix(tint, Color(0xFFD9C5FF), 0.45f),
-                                mix(tint, Color(0xFF9FDCFF), 0.42f),
-                                mix(tint, Color(0xFFFFF1B8), 0.42f),
-                                mix(tint, Color(0xFFC8FFE4), 0.42f),
-                                mix(tint, Color(0xFFD9C5FF), 0.45f),
-                            ),
-                            Offset(w / 2f, h / 2f),
-                        ).let { if (unlocked) it else it } // 锁定卡降透明度由下面统一处理
-                        AchievementRarity.LEGEND -> Brush.sweepGradient(
-                            listOf(
-                                Color(0xFFFFC9DF), Color(0xFFFFE0A0), Color(0xFFB5FFD8),
-                                Color(0xFFA0DCFF), Color(0xFFD8BFFF), Color(0xFFFFC9DF),
-                            ),
-                            Offset(w / 2f, h / 2f),
-                        )
-                    }
-                    if (borderBrush != null) {
-                        val alpha = when {
-                            unlocked && def.rarity == AchievementRarity.LEGEND -> 0.95f
-                            unlocked && def.rarity == AchievementRarity.EPIC -> 0.85f
-                            unlocked -> 0.65f
-                            def.rarity == AchievementRarity.LEGEND -> 0.30f
-                            def.rarity == AchievementRarity.EPIC -> 0.28f
-                            else -> 0.28f
-                        }
-                        drawRoundRect(
-                            brush = borderBrush,
-                            topLeft = Offset(inset, inset),
-                            size = Size(w - inset * 2, h - inset * 2),
-                            cornerRadius = corner,
-                            alpha = alpha,
-                            style = Stroke(1.dp.toPx()),
-                        )
-                    }
-                }
-            }
+            .glass(com.heybox.checkin.ui.theme.AppRadius.Panel, raised = true)
             .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-            .padding(11.dp),
+            .padding(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(5.dp).clip(CircleShape).background(tint))
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = def.group.label,
-                color = Ink.muted,
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.6.sp,
-                maxLines = 1,
-            )
-            Spacer(Modifier.width(4.dp))
             RarityPill(rarity = def.rarity, hidden = hidden)
             Spacer(Modifier.weight(1f))
             Box(contentAlignment = Alignment.CenterEnd) {
                 Text(
                     text = "No.${(index + 1).toString().padStart(2, '0')}",
-                    color = if (isNew) Color.Transparent else Ink.muted.copy(alpha = 0.78f),
-                    fontSize = 8.sp,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    style = com.heybox.checkin.ui.theme.AppType.caption.copy(fontFeatureSettings = "tnum"),
+                    color = if (isNew) Color.Transparent else Ink.ink2,
+                    fontSize = 10.sp,
                     maxLines = 1,
                 )
                 if (isNew) {
@@ -595,203 +487,106 @@ internal fun AchievementCard(
                         Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(Ink.accent)
-                            .border(1.5.dp, surface, CircleShape),
+                            .background(Ink.tint)
+                            .border(1.5.dp, Ink.surface, CircleShape),
                     )
                 }
             }
         }
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(6.dp))
         Box(
             modifier = Modifier
                 .size(64.dp)
                 .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(
-                            mix(raised, surface, 0.55f),
-                            raised,
-                        ),
-                        center = Offset(64.dp.value * 0.36f, 64.dp.value * 0.28f),
-                        radius = 64.dp.value * 1.05f,
-                    ),
-                )
-                .border(1.dp, line.copy(alpha = 0.55f), CircleShape),
+                .background(Ink.well)
+                .border(1.dp, Ink.hairline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             AchievementSeal(state = state, size = 54.dp)
         }
-        Spacer(Modifier.height(5.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = title,
-            color = if (unlocked) Ink.ink else Ink.muted,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Bold,
+            style = com.heybox.checkin.ui.theme.AppType.rowTitle.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
+            ),
+            color = if (unlocked) Ink.ink else Ink.ink2,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
         Text(
             text = description,
-            color = Ink.muted,
-            fontSize = 9.sp,
-            lineHeight = 12.sp,
+            style = com.heybox.checkin.ui.theme.AppType.caption,
+            color = Ink.ink2,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
             maxLines = 2,
             minLines = 2,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.heightIn(min = 24.dp),
+            modifier = Modifier.heightIn(min = 30.dp),
         )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(raised),
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(fraction)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (unlocked) tint else tint.copy(alpha = 0.55f)),
-                )
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = status,
-                style = NumberTiny,
-                color = if (unlocked) Ink.success else Ink.muted,
-                fontSize = 8.sp,
-                maxLines = 1,
-            )
-        }
-        // 日期行始终占位：未解锁卡没有日期，但也要留出这一行，
-        // 否则同一排卡片会一高一矮（已解锁的比未解锁的多一行）。
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(6.dp))
+        // 一张卡只留一处状态：已解锁显示日期，未解锁显示进度或「未开始」
         Text(
-            text = dateText ?: "\u00A0",
-            color = if (dateText != null) Ink.muted else Color.Transparent,
-            fontSize = 8.sp,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+            text = if (unlocked) (dateText ?: "已解锁") else status,
+            style = com.heybox.checkin.ui.theme.AppType.caption.copy(fontFeatureSettings = "tnum"),
+            color = Ink.ink2,
+            fontSize = 12.sp,
+            maxLines = 1,
         )
     }
 }
 
-/** 记录页顶部的成就墙入口：两枚迷你卡叠放 + 收集进度。 */
+/** 记录页顶部的成就墙入口：单行「成就墙 0 / 66 ›」；进度只写一遍。 */
 @Composable
 internal fun AchievementEntryCard(
     unlocked: Int,
     total: Int,
-    latest: AchievementDef?,
     hasNew: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val displayDef = latest ?: com.heybox.checkin.data.ACHIEVEMENTS.firstOrNull()
-    // latest 从 null 异步变成某个成就时，displayDef 可能仍是同一个（如 first）；
-    // 必须把 latest 也当输入，否则会停在首次的「未解锁」状态
-    val latestState = remember(displayDef, latest) {
-        displayDef?.let { def ->
-            if (latest != null && def.id == latest.id) AchievementState(def, def.target, true, null)
-            else AchievementState(def, 0, false, null)
-        }
-    }
     val source = remember { MutableInteractionSource() }
-    Box(
+    Row(
         modifier = modifier
-            .pressScale(source, pressedScale = 0.975f)
+            .pressScale(source, pressedScale = 0.985f)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(
-                Brush.horizontalGradient(
-                    listOf(
-                        Ink.accent.copy(alpha = 0.07f),
-                        MaterialTheme.colorScheme.surface,
-                    ),
-                ),
-            )
-            .border(
-                1.dp,
-                Ink.accent.copy(alpha = 0.22f),
-                RoundedCornerShape(20.dp),
-            )
+            .heightIn(min = 54.dp)
+            .glass(com.heybox.checkin.ui.theme.AppRadius.Panel, raised = true)
             .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-            .padding(14.dp),
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-                if (latestState != null) {
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .graphicsLayer { rotationZ = -9f }
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, Ink.line, RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AchievementSeal(latestState, size = 28.dp, showCheck = false)
-                    }
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .offset(x = 3.dp, y = 1.dp)
-                            .graphicsLayer { rotationZ = 7f }
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, Ink.line, RoundedCornerShape(8.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AchievementSeal(latestState, size = 28.dp)
-                    }
-                }
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "成就墙",
-                    color = Ink.ink,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = buildString {
-                        append("已收集 ")
-                        append(unlocked)
-                        append(" / ")
-                        append(total)
-                        append(" 张勋章卡")
-                        if (latest != null) {
-                            append(" · 最近解锁「")
-                            append(latest.title)
-                            append("」")
-                        }
-                    },
-                    color = Ink.muted,
-                    fontSize = 10.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text("›", color = Ink.muted, fontSize = 20.sp)
+        Box(Modifier.width(30.dp), contentAlignment = Alignment.CenterStart) {
+            RowIcon(RowGlyph.Award, iconSize = 18.dp)
         }
+        Spacer(Modifier.width(12.dp))
+        Text(
+            "成就墙",
+            style = com.heybox.checkin.ui.theme.AppType.rowTitle,
+            color = com.heybox.checkin.ui.theme.Ink.ink,
+            modifier = Modifier.weight(1f),
+        )
         if (hasNew) {
             Box(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .size(8.dp)
+                    .size(5.dp)
                     .clip(CircleShape)
-                    .background(Ink.accent)
-                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                    .background(com.heybox.checkin.ui.theme.Ink.tint),
             )
+            Spacer(Modifier.width(8.dp))
         }
+        Text(
+            "$unlocked / $total",
+            style = com.heybox.checkin.ui.theme.AppType.rowValue,
+            color = com.heybox.checkin.ui.theme.Ink.ink2,
+        )
+        Spacer(Modifier.width(5.dp))
+        ChevronIcon(Modifier.size(13.dp), color = com.heybox.checkin.ui.theme.Ink.ink2, strokeWidth = 1.8.dp)
     }
 }
 

@@ -77,6 +77,8 @@ import com.heybox.checkin.data.AnnualTier
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.RunRecord
 import com.heybox.checkin.data.buildCurrentAnnualReport
+import com.heybox.checkin.ui.theme.AppRadius
+import com.heybox.checkin.ui.theme.AppType
 import com.heybox.checkin.ui.theme.Ink
 import com.heybox.checkin.ui.theme.NumberStyle
 import com.heybox.checkin.ui.theme.glass
@@ -166,20 +168,20 @@ internal fun AchievementScreen(
                 }
                 .then(if (selected == null) Modifier else Modifier.blur(8.dp))
                 .navigationBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 30.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 30.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
                 Column(Modifier.fillMaxWidth()) {
-                    TextButton(
-                        onClick = onBack,
-                        contentPadding = PaddingValues(0.dp),
-                    ) {
-                        Text("← 返回", style = MaterialTheme.typography.bodySmall, color = Ink.muted)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text("成就", style = MaterialTheme.typography.displayLarge, color = Ink.ink)
+                    BackCircleButton(onBack = onBack)
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "成就",
+                        style = AppType.pageTitle,
+                        color = Ink.ink,
+                        modifier = Modifier.padding(start = 2.dp),
+                    )
                 }
             }
             if (backfillCount > 0) {
@@ -198,7 +200,12 @@ internal fun AchievementScreen(
             val snap = snapshot
             if (snap == null) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "loading") {
-                    Text("正在整理勋章…", color = Ink.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    Text(
+                        "正在整理勋章…",
+                        style = AppType.note,
+                        color = Ink.ink2,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             } else {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "overview") {
@@ -209,9 +216,6 @@ internal fun AchievementScreen(
                     item(span = { GridItemSpan(maxLineSpan) }, key = "showcase") {
                         AchievementShowcase(snap.states) { selectedId = it }
                     }
-                }
-                item(span = { GridItemSpan(maxLineSpan) }, key = "rarity") {
-                    AchievementRarityStats(snap.states)
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "next") {
                     AchievementNextUp(snap.states) { selectedId = it }
@@ -235,14 +239,22 @@ internal fun AchievementScreen(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(top = 2.dp),
+                                .padding(top = 4.dp, start = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Box(Modifier.size(6.dp).clip(CircleShape).background(group.tint()))
                             Spacer(Modifier.width(7.dp))
-                            Text(group.label, color = Ink.ink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                            Spacer(Modifier.width(7.dp))
-                            Text("$count / ${list.size}", color = Ink.muted, fontSize = 9.5.sp)
+                            Text(
+                                group.label,
+                                style = AppType.sectionLabel,
+                                color = Ink.ink2,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "$count / ${list.size}",
+                                style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+                                color = Ink.ink2,
+                            )
                         }
                     }
                     items(
@@ -260,27 +272,11 @@ internal fun AchievementScreen(
                     }
                 }
                 item(span = { GridItemSpan(maxLineSpan) }, key = "share") {
-                    val shareSource = remember { MutableInteractionSource() }
                     Spacer(Modifier.height(4.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .pressScale(shareSource, pressedScale = 0.97f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Ink.ink)
-                            .clickable(interactionSource = shareSource, role = Role.Button) {
-                                AchievementPoster.share(context, snap.states)
-                            }
-                            .padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "分享成就长图",
-                            color = Ink.onInk,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
+                    GlowButton(
+                        text = "分享成就长图",
+                        onClick = { AchievementPoster.share(context, snap.states) },
+                    )
                 }
             }
         }
@@ -299,38 +295,42 @@ private fun AchievementBackfillBanner(count: Int, onAccept: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Ink.accent.copy(alpha = 0.08f))
-            .border(1.dp, Ink.accent.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
-            .padding(horizontal = 11.dp, vertical = 10.dp),
+            .glass(AppRadius.Panel, raised = true)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("↺", color = Ink.accent, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(9.dp))
+        Text("↺", color = Ink.accentText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 "按过去 365 天记录补发 $count 枚勋章",
+                style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
                 color = Ink.ink,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
             )
             Text(
                 "静默入账，不逐条弹庆祝",
-                color = Ink.muted,
-                fontSize = 9.sp,
+                style = AppType.caption,
+                color = Ink.ink2,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
         Spacer(Modifier.width(8.dp))
         val source = remember { MutableInteractionSource() }
         Box(
-            Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(Ink.accent)
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .pressScale(source, pressedScale = 0.94f)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(Ink.glow)
                 .clickable(interactionSource = source, role = Role.Button, onClick = onAccept)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 16.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Text("收下", color = Ink.onAccent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "收下",
+                style = AppType.toolbarPill.copy(fontSize = 13.sp, lineHeight = 16.sp),
+                color = Ink.onGlow,
+            )
         }
     }
 }
@@ -343,22 +343,22 @@ private fun AchievementOverviewCard(snapshot: AchievementSnapshot) {
     Column(
         Modifier
             .fillMaxWidth()
-            .glass(24.dp)
-            .padding(16.dp),
+            .glass(AppRadius.Hero, raised = true)
+            .padding(horizontal = 18.dp, vertical = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.Bottom) {
             Row(verticalAlignment = Alignment.Bottom) {
                 OdometerNumber(
                     value = done,
-                    style = NumberStyle,
+                    style = AppType.panelNumber,
                     color = Ink.ink,
-                    fontSize = 34.sp,
+                    fontSize = 64.sp,
                 )
                 Text(
                     " / $total 张",
-                    color = Ink.muted,
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
                 )
             }
             Spacer(Modifier.weight(1f))
@@ -368,11 +368,11 @@ private fun AchievementOverviewCard(snapshot: AchievementSnapshot) {
                     .widthIn(max = 150.dp),
                 horizontalAlignment = Alignment.End,
             ) {
-                Text(rank.first, color = Ink.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(rank.first, style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.accentText)
                 Text(
                     rank.second,
-                    color = Ink.muted,
-                    fontSize = 9.sp,
+                    style = AppType.caption,
+                    color = Ink.ink2,
                     textAlign = TextAlign.End,
                     maxLines = 2,
                 )
@@ -382,16 +382,16 @@ private fun AchievementOverviewCard(snapshot: AchievementSnapshot) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(5.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Ink.raised),
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Ink.well),
         ) {
             Box(
                 Modifier
                     .fillMaxWidth(if (total == 0) 0f else done.toFloat() / total)
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.accent),
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Ink.tint),
             )
         }
     }
@@ -411,20 +411,11 @@ private fun AchievementShowcase(states: List<AchievementState>, onSelect: (Strin
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Ink.accent.copy(alpha = 0.09f),
-                        MaterialTheme.colorScheme.surface,
-                    ),
-                ),
-            )
-            .border(1.dp, Ink.accent.copy(alpha = 0.20f), RoundedCornerShape(22.dp))
-            .padding(12.dp),
+            .glass(AppRadius.Panel, raised = true)
+            .padding(14.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("勋章展示台", color = Ink.ink, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("勋章展示台", style = AppType.sectionLabel, color = Ink.ink2)
         }
         Spacer(Modifier.height(8.dp))
         Row(
@@ -490,16 +481,16 @@ private fun ShowcaseItem(
         }
         Text(
             state.def.title,
+            style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp),
             color = Ink.ink,
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             state.def.rarity.label,
-            color = Ink.muted,
-            fontSize = 7.5.sp,
+            style = AppType.caption,
+            color = Ink.ink2,
+            fontSize = 10.sp,
             modifier = Modifier.padding(top = 1.dp),
         )
     }
@@ -519,43 +510,19 @@ private fun EmptyShowcaseSlot(modifier: Modifier = Modifier) {
                 Modifier
                     .size(54.dp)
                     .clip(CircleShape)
-                    .background(Ink.raised.copy(alpha = 0.65f))
-                    .border(1.dp, Ink.line, CircleShape),
+                    .background(Ink.well.copy(alpha = 0.7f))
+                    .border(1.dp, Ink.hairline, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Text("?", color = Ink.muted.copy(alpha = 0.55f), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("?", color = Ink.ink2, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        Text("尚未点亮", color = Ink.muted, fontSize = 8.5.sp)
-        Text(" ", color = Ink.muted, fontSize = 7.5.sp)
+        Text("尚未点亮", style = AppType.caption, color = Ink.ink2, fontSize = 10.sp)
+        Text(" ", style = AppType.caption, color = Ink.ink2, fontSize = 10.sp)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AchievementRarityStats(states: List<AchievementState>) {
-    // 单行图例：大字号或窄屏自动折行，不再用四个方卡占掉两行高度
-    FlowRow(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        AchievementRarity.entries.forEach { rarity ->
-            val all = states.filter { it.def.rarity == rarity }
-            val done = all.count { it.unlocked }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(rarityTint(rarity)))
-                Spacer(Modifier.width(4.dp))
-                Text(rarity.label, color = Ink.muted, fontSize = 10.sp, maxLines = 1)
-                Spacer(Modifier.width(3.dp))
-                Text("$done/${all.size}", color = Ink.ink, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-        }
-    }
-}
-
 @Composable
 private fun AchievementNextUp(states: List<AchievementState>, onClick: (String) -> Unit) {
     val next = states
@@ -565,60 +532,57 @@ private fun AchievementNextUp(states: List<AchievementState>, onClick: (String) 
         ?: return
     val fraction = if (next.def.target == 0) 0f
     else (next.progress.toFloat() / next.def.target).coerceIn(0f, 1f)
+    val source = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Ink.accent.copy(alpha = 0.05f))
-            .border(1.dp, Ink.accent.copy(alpha = 0.18f), RoundedCornerShape(20.dp))
-            .clickable { onClick(next.def.id) }
-            .padding(13.dp),
+            .pressScale(source, pressedScale = 0.985f)
+            .glass(AppRadius.Panel, raised = true)
+            .clickable(interactionSource = source, role = Role.Button) { onClick(next.def.id) }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
                 .size(50.dp)
                 .clip(CircleShape)
-                .background(Ink.raised),
+                .background(Ink.well),
             contentAlignment = Alignment.Center,
         ) {
             AchievementSeal(next, size = 40.dp)
         }
-        Spacer(Modifier.width(11.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("接下来", color = Ink.accent, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Spacer(Modifier.height(3.dp))
-            Text(next.def.title, color = Ink.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Text("接下来", style = AppType.caption.copy(fontWeight = FontWeight.SemiBold), color = Ink.accentText)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                next.def.title,
+                style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                color = Ink.ink,
+            )
             Text(
                 "还差 ${(next.def.target - next.progress).coerceAtLeast(0)} 天 / 步",
-                color = Ink.muted,
-                fontSize = 9.5.sp,
+                style = AppType.rowSub,
+                color = Ink.ink2,
                 modifier = Modifier.padding(top = 2.dp),
             )
-            Spacer(Modifier.height(7.dp))
+            Spacer(Modifier.height(8.dp))
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Ink.raised),
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Ink.well),
             ) {
                 Box(
                     Modifier
                         .fillMaxWidth(fraction)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Ink.accent),
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Ink.tint),
                 )
             }
         }
-        Text(
-            "${(fraction * 100).toInt()}%",
-            color = Ink.accent,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-        )
     }
 }
 
@@ -631,58 +595,65 @@ private fun AnnualEntryCard(summary: AnnualSummary, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .pressScale(source, pressedScale = 0.98f)
-            .clip(RoundedCornerShape(20.dp))
-            .background(gold.copy(alpha = 0.06f))
-            .border(1.dp, gold.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+            .pressScale(source, pressedScale = 0.985f)
+            .glass(AppRadius.Panel, raised = true)
             .clickable(interactionSource = source, role = Role.Button, onClick = onClick)
-            .padding(13.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
                 .size(yearSize)
                 .clip(CircleShape)
-                .background(gold.copy(alpha = 0.10f))
+                .background(Ink.glow.copy(alpha = 0.32f))
                 .border(2.dp, gold, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 "${summary.year}",
-                color = gold,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
+                style = AppType.caption.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"),
+                color = Ink.ink,
                 maxLines = 1,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
             )
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text("${summary.year} 年度报告", color = Ink.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "${summary.year} 年度报告",
+                style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                color = Ink.ink,
+            )
             Text(
                 if (summary.tier == AnnualTier.NONE) "进行中 · 已签到 ${summary.signedDays} 天"
                 else "${summary.tier.label}章 · 已签到 ${summary.signedDays} 天",
-                color = Ink.muted,
-                fontSize = 9.5.sp,
-                modifier = Modifier.padding(top = 3.dp),
+                style = AppType.rowSub,
+                color = Ink.ink2,
+                modifier = Modifier.padding(top = 2.dp),
             )
         }
-        Text("›", color = Ink.muted, fontSize = 20.sp)
+        ChevronIcon(Modifier.size(13.dp), color = Ink.ink2, strokeWidth = 1.8.dp)
     }
 }
 
 @Composable
 private fun AchievementFilterRow(selected: String?, onSelect: (String?) -> Unit) {
-    Row(
+    Box(
         Modifier
             .fillMaxWidth()
             .padding(top = 1.dp)
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .rightEdgeFade(Ink.canvas, 28.dp),
     ) {
-        FilterChip("全部", selected == null, { onSelect(null) })
-        AchievementGroup.entries.forEach { group ->
-            FilterChip(group.label, selected == group.name, { onSelect(group.name) })
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(end = 28.dp)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip("全部", selected == null, { onSelect(null) })
+            AchievementGroup.entries.forEach { group ->
+                FilterChip(group.label, selected == group.name, { onSelect(group.name) })
+            }
         }
     }
 }
@@ -727,9 +698,7 @@ private fun AchievementDetailOverlay(
                         scaleY = 0.82f + 0.18f * appear.value
                         alpha = appear.value
                     }
-                    .clip(RoundedCornerShape(26.dp))
-                    .background(Ink.surface)
-                    .border(1.dp, Ink.line, RoundedCornerShape(26.dp))
+                    .glass(AppRadius.Hero, raised = true)
                     // 必须用启用态的点击吃掉卡片上的点击；enabled=false 不消费事件，
                     // 点卡片正文会穿透到外层遮罩，把弹窗关掉
                     .clickable(
@@ -742,23 +711,25 @@ private fun AchievementDetailOverlay(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(tint.copy(alpha = 0.10f))
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(Ink.well)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(Modifier.size(5.dp).clip(CircleShape).background(tint))
                         Spacer(Modifier.width(5.dp))
-                        Text(def.group.label, color = tint, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            def.group.label,
+                            style = AppType.caption.copy(fontWeight = FontWeight.Medium),
+                            color = Ink.ink2,
+                        )
                     }
                     Spacer(Modifier.width(6.dp))
                     RarityPill(rarity = def.rarity, hidden = hidden)
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = onDismiss, contentPadding = PaddingValues(0.dp)) {
-                        Text("关闭", color = Ink.muted, fontSize = 11.sp)
-                    }
+                    TextAction(text = "关闭", onClick = onDismiss, color = Ink.ink2)
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 Box(contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
@@ -766,25 +737,24 @@ private fun AchievementDetailOverlay(
                             .clip(CircleShape)
                             .background(
                                 Brush.radialGradient(
-                                    listOf(tint.copy(alpha = 0.18f), Color.Transparent),
+                                    listOf(tint.copy(alpha = 0.16f), Color.Transparent),
                                 ),
                             ),
                     )
                     AchievementSeal(state, size = 112.dp, shine = true)
                 }
-                Spacer(Modifier.height(5.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     if (hidden) "???" else def.title,
+                    style = AppType.keyWord,
                     color = Ink.ink,
-                    fontSize = 21.sp,
-                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                 )
                 Text(
                     if (hidden) (def.hint ?: "隐藏成就") else def.description,
-                    color = Ink.muted,
-                    fontSize = 11.sp,
-                    lineHeight = 16.sp,
+                    style = AppType.rowSub,
+                    color = Ink.ink2,
+                    lineHeight = 21.sp,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 6.dp),
                 )
@@ -792,24 +762,23 @@ private fun AchievementDetailOverlay(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         "线索 · 解锁后显示完整条件",
-                        color = Ink.muted,
-                        fontSize = 9.sp,
+                        style = AppType.caption,
+                        color = Ink.ink2,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .border(1.dp, Ink.line, RoundedCornerShape(999.dp))
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(Ink.well)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
                 Spacer(Modifier.height(13.dp))
                 if (!hidden) AchievementMilestones(state)
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("总进度", color = Ink.muted, fontSize = 9.sp)
+                    Text("总进度", style = AppType.caption, color = Ink.ink2)
                     Text(
                         if (hidden) "???" else "${state.progress} / ${def.target}",
-                        color = Ink.ink,
-                        fontSize = 9.sp,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        style = AppType.caption.copy(fontFeatureSettings = "tnum"),
+                        color = Ink.ink2,
                     )
                 }
                 Spacer(Modifier.height(6.dp))
@@ -817,8 +786,8 @@ private fun AchievementDetailOverlay(
                     Modifier
                         .fillMaxWidth()
                         .height(4.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Ink.raised),
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Ink.well),
                 ) {
                     Box(
                         Modifier
@@ -827,7 +796,7 @@ private fun AchievementDetailOverlay(
                                 else (state.progress.toFloat() / def.target).coerceIn(0f, 1f),
                             )
                             .height(4.dp)
-                            .clip(RoundedCornerShape(999.dp))
+                            .clip(RoundedCornerShape(2.dp))
                             .background(tint),
                     )
                 }
@@ -841,27 +810,14 @@ private fun AchievementDetailOverlay(
                         state.progress > 0 -> "还差 ${(def.target - state.progress).coerceAtLeast(0)}"
                         else -> "尚未开始"
                     },
-                    color = Ink.muted,
-                    fontSize = 9.5.sp,
+                    style = AppType.caption,
+                    color = Ink.ink2,
                 )
-                Spacer(Modifier.height(10.dp))
-                val doneSource = remember { MutableInteractionSource() }
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Ink.ink)
-                        .clickable(interactionSource = doneSource, role = Role.Button, onClick = onDismiss)
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        if (state.unlocked) "知道了" else "收下线索",
-                        color = Ink.onInk,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                Spacer(Modifier.height(12.dp))
+                GlowButton(
+                    text = if (state.unlocked) "知道了" else "收下线索",
+                    onClick = onDismiss,
+                )
             }
         }
     }
@@ -887,24 +843,23 @@ private fun AchievementMilestones(state: AchievementState) {
             ) {
                 Box(
                     Modifier
-                        .size(16.dp)
+                        .size(18.dp)
                         .clip(CircleShape)
-                        .background(if (done) Ink.success.copy(alpha = 0.14f) else Ink.raised),
+                        .background(Ink.well),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         if (done) "✓" else "${index + 1}",
-                        color = if (done) Ink.success else Ink.muted,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
+                        color = if (done) Ink.success else Ink.ink2,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     if (state.def.group == AchievementGroup.PERSIST) "$mark 天" else "阶段 ${index + 1}",
+                    style = AppType.rowSub.copy(fontWeight = FontWeight.Medium),
                     color = Ink.ink,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
                 )
             }
         }
