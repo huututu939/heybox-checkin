@@ -59,15 +59,6 @@
       "pinned": true
     },
     {
-      "id": "feedback-channel",
-      "title": "问题反馈",
-      "body": "有问题或者建议，欢迎发邮件告诉我。\n\n反馈邮箱：muse-htt@muse.ai\n\n如果是执行、奖励到账这类问题，附上「关于盒签 → 遇到问题 → 生成诊断包」导出的文件，能省掉很多来回。",
-      "published_at": "2026-12-17T12:30:00+08:00",
-      "level": "info",
-      "pinned": true,
-      "link": "mailto:muse-htt@muse.ai"
-    },
-    {
       "id": "sponsor-2026-12",
       "title": "关于赞赏",
       "body": "盒签是免费的个人工具，没有广告，也没有付费功能。\n如果它确实帮到了你，可以自愿扫码赞赏，支持后续维护。\n\n赞赏不附带额外功能或服务，也不影响正常使用。",

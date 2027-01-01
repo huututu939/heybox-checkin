@@ -102,16 +102,10 @@ class ReleaseContentTest {
     }
 
     @Test
-    fun `收件箱下发的反馈邮箱与反馈公告一致`() {
+    fun `收件箱下发的反馈邮箱合法`() {
         val root = inboxJson()
         val email = sanitizeFeedbackEmail(root.optString("feedback_email"))
         assertNotNull("docs/inbox.json 缺少合法的 feedback_email", email)
-        val array = root.getJSONArray("messages")
-        val feedback = (0 until array.length())
-            .map { array.getJSONObject(it) }
-            .firstOrNull { it.optString("id") == "feedback-channel" }
-        assertNotNull("缺少 feedback-channel 公告（旧版本 App 靠它拉起新邮箱）", feedback)
-        assertEquals("mailto:$email", feedback!!.optString("link"))
     }
 
     @Test
