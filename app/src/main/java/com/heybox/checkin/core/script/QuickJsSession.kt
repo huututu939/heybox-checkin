@@ -38,12 +38,13 @@ internal class QuickJsSession : AutoCloseable {
         stackLimitBytes: Long = DEFAULT_STACK_LIMIT_BYTES,
         host: QuickJsHost? = null,
     ): String {
-        check(handle != 0L) { "QuickJS 会话已关闭" }
-        val result = try {
-            nativeEval(handle, source, timeoutMs, memoryLimitBytes, stackLimitBytes, host)
-        } finally {
-            if (host != null) runCatching { host.cancelAll() }
-        }
+        val result = withHandle { current ->
+            try {
+                nativeEval(current, source, timeoutMs, memoryLimitBytes, stackLimitBytes, host)
+            } finally {
+                if (host != null) runCatching { host.cancelAll() }
+            }
+        } ?: throw IllegalStateException("QuickJS 会话已关闭")
         val status = result[0]
         val value = result[1]
         if (status == "ok") return value
@@ -59,28 +60,47 @@ internal class QuickJsSession : AutoCloseable {
 
     /** 从另一线程打断正在执行的脚本（包括等待宿主 HTTP 返回时）。 */
     fun cancel() {
-        val current = handle
-        if (current != 0L) nativeCancel(current)
+        withHandle { current -> nativeCancel(current) }
     }
 
     /** 宿主异步调用（HTTP / sleep）完成时由宿主线程回调。 */
     internal fun completeHttp(id: Long, ok: Boolean, payload: String) {
-        synchronized(lock) {
-            val current = handle
-            if (current != 0L) nativeHttpDone(current, id, ok, payload)
-        }
+        withHandle { current -> nativeHttpDone(current, id, ok, payload) }
     }
 
     override fun close() {
-        val current: Long
-        synchronized(lock) {
-            current = handle
+        val current = synchronized(lock) {
+            val h = handle
             handle = 0L
+            h
         }
         if (current != 0L) nativeClose(current)
     }
 
+    /**
+     * 在持有原生引用期间执行调用：close() 只释放持有者那份引用，
+     * 在途的 eval / cancel / completeHttp 各自持有引用，关闭后不会踩到已释放的内存。
+     */
+    private inline fun <T> withHandle(block: (Long) -> T): T? {
+        var current = 0L
+        synchronized(lock) {
+            val h = handle
+            if (h == 0L) return null
+            nativeRetain(h)
+            current = h
+        }
+        return try {
+            block(current)
+        } finally {
+            nativeRelease(current)
+        }
+    }
+
     private external fun nativeNew(): Long
+
+    private external fun nativeRetain(handle: Long)
+
+    private external fun nativeRelease(handle: Long)
 
     private external fun nativeEval(
         handle: Long,

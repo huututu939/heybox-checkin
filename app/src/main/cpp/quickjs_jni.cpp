@@ -29,7 +29,10 @@ struct PendingCall {
 };
 
 struct SessionHandle {
+    std::atomic<int> refs{1};
     std::atomic<bool> cancel{false};
+    std::atomic<bool> closed{false};
+    std::mutex state_mutex;
     std::mutex eval_mutex;
 
     std::mutex queue_mutex;
@@ -37,6 +40,15 @@ struct SessionHandle {
     std::deque<HostResult> queue;
     long long next_id = 1;
 };
+
+void retain_session(SessionHandle* session) {
+    if (session != nullptr) session->refs.fetch_add(1, std::memory_order_relaxed);
+}
+
+void release_session(SessionHandle* session) {
+    if (session == nullptr) return;
+    if (session->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) delete session;
+}
 
 struct EvalState {
     SessionHandle* session = nullptr;
@@ -365,6 +377,20 @@ Java_com_heybox_checkin_core_script_QuickJsSession_nativeNew(JNIEnv* env, jobjec
 }
 
 extern "C" JNIEXPORT void JNICALL
+Java_com_heybox_checkin_core_script_QuickJsSession_nativeRetain(JNIEnv* env, jobject thiz, jlong handle) {
+    (void)env;
+    (void)thiz;
+    retain_session(reinterpret_cast<SessionHandle*>(handle));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_heybox_checkin_core_script_QuickJsSession_nativeRelease(JNIEnv* env, jobject thiz, jlong handle) {
+    (void)env;
+    (void)thiz;
+    release_session(reinterpret_cast<SessionHandle*>(handle));
+}
+
+extern "C" JNIEXPORT void JNICALL
 Java_com_heybox_checkin_core_script_QuickJsSession_nativeCancel(JNIEnv* env, jobject thiz, jlong handle) {
     (void)env;
     (void)thiz;
@@ -383,8 +409,16 @@ Java_com_heybox_checkin_core_script_QuickJsSession_nativeClose(JNIEnv* env, jobj
     (void)thiz;
     auto* session = reinterpret_cast<SessionHandle*>(handle);
     if (session == nullptr) return;
-    std::lock_guard<std::mutex> lock(session->eval_mutex);
-    delete session;
+    {
+        std::lock_guard<std::mutex> lock(session->state_mutex);
+        session->closed.store(true, std::memory_order_release);
+        session->cancel.store(true, std::memory_order_relaxed);
+    }
+    {
+        std::lock_guard<std::mutex> lock(session->queue_mutex);
+        session->queue_cv.notify_all();
+    }
+    release_session(session);
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -428,7 +462,13 @@ Java_com_heybox_checkin_core_script_QuickJsSession_nativeEval(
     if (env->ExceptionCheck()) return nullptr;
 
     std::lock_guard<std::mutex> lock(session->eval_mutex);
-    session->cancel.store(false, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> state_lock(session->state_mutex);
+        if (session->closed.load(std::memory_order_acquire)) {
+            return make_result(env, "error", "session closed");
+        }
+        session->cancel.store(false, std::memory_order_relaxed);
+    }
     {
         std::lock_guard<std::mutex> queue_lock(session->queue_mutex);
         session->queue.clear();

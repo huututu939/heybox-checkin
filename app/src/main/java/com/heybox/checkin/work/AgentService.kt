@@ -19,6 +19,7 @@ import com.heybox.checkin.data.AgentServer
 import com.heybox.checkin.data.AndroidAgentRepository
 import com.heybox.checkin.data.MigrationLan
 import com.heybox.checkin.ui.MainActivity
+import kotlinx.coroutines.runBlocking
 import java.net.InetAddress
 
 /**
@@ -63,12 +64,14 @@ class AgentService : Service() {
                 repo = AndroidAgentRepository(this),
                 appVersion = com.heybox.checkin.BuildConfig.VERSION_NAME,
                 runScript = { script, credentials ->
-                    ScriptRunner.runDaily(
-                        context = this,
-                        script = script,
-                        credentials = credentials,
-                        transport = Platforms.transport(this),
-                    )
+                    runBlocking {
+                        ScriptRunner.runDaily(
+                            context = this@AgentService,
+                            script = script,
+                            credentials = credentials,
+                            transport = Platforms.transport(this@AgentService),
+                        )
+                    }
                 },
             )
             AgentAuditLog.clear()

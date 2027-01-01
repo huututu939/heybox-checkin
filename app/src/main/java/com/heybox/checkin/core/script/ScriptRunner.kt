@@ -7,6 +7,9 @@ import com.heybox.checkin.core.platform.PlatformRunResult
 import com.heybox.checkin.core.recipe.NetworkGuard
 import com.heybox.checkin.data.AppLog
 import com.heybox.checkin.data.FailureKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.InetAddress
 
@@ -20,7 +23,7 @@ import java.net.InetAddress
  */
 internal object ScriptRunner {
 
-    fun runDaily(
+    suspend fun runDaily(
         context: Context,
         script: Script,
         credentials: Map<String, String>,
@@ -38,12 +41,10 @@ internal object ScriptRunner {
             )
         }
         val passed = declared.associateWith { credentials[it].orEmpty() }
-        return AppLog.withRuntimeSecrets(passed.values.toList()) {
-            run(context, script, passed, transport, onStage, nowMs, resolve)
-        }
+        return run(context, script, passed, transport, onStage, nowMs, resolve)
     }
 
-    private fun run(
+    private suspend fun run(
         context: Context,
         script: Script,
         credentials: Map<String, String>,
@@ -51,54 +52,68 @@ internal object ScriptRunner {
         onStage: (String) -> Unit,
         nowMs: Long,
         resolve: (String) -> List<InetAddress>,
-    ): PlatformRunResult {
+    ): PlatformRunResult = withContext(Dispatchers.IO) {
         val timeoutMs = script.timeoutMs.coerceIn(SCRIPT_MIN_TIMEOUT_MS, SCRIPT_MAX_TIMEOUT_MS)
         val source = buildSource(script, credentials, nowMs)
-        return try {
-            QuickJsSession().use { session ->
-                val host = ScriptHost(
-                    context = context,
-                    script = script,
-                    credentials = credentials,
-                    transport = transport,
-                    deadlineEpochMs = System.currentTimeMillis() + timeoutMs,
-                    onStage = onStage,
-                    complete = { id, ok, payload -> session.completeHttp(id, ok, payload) },
-                    resolve = resolve,
-                )
-                try {
-                    val json = session.eval(
-                        source = source,
-                        timeoutMs = timeoutMs,
-                        memoryLimitBytes = QuickJsSession.DEFAULT_MEMORY_LIMIT_BYTES,
-                        stackLimitBytes = QuickJsSession.DEFAULT_STACK_LIMIT_BYTES,
-                        host = host,
-                    )
-                    val result = parseResult(json)
-                    val updates = host.credentialUpdates()
-                    if (result.success && updates.isNotEmpty()) {
-                        val cookies = updates.filterKeys { script.credential.isCookie(it) }
-                        val secrets = updates.filterKeys { script.credential.isSecret(it) }
-                        result.copy(
-                            refreshedCookies = cookies.takeIf { it.isNotEmpty() },
-                            refreshedSecrets = secrets.takeIf { it.isNotEmpty() },
+        suspendCancellableCoroutine { cont ->
+            val session = QuickJsSession()
+            val host = ScriptHost(
+                context = context,
+                script = script,
+                credentials = credentials,
+                transport = transport,
+                deadlineEpochMs = System.currentTimeMillis() + timeoutMs,
+                onStage = onStage,
+                complete = { id, ok, payload -> session.completeHttp(id, ok, payload) },
+                resolve = resolve,
+            )
+            cont.invokeOnCancellation { runCatching { session.cancel() } }
+            val outcome = try {
+                AppLog.withRuntimeSecrets(credentials.values.toList()) {
+                    try {
+                        val json = session.eval(
+                            source = source,
+                            timeoutMs = timeoutMs,
+                            memoryLimitBytes = QuickJsSession.DEFAULT_MEMORY_LIMIT_BYTES,
+                            stackLimitBytes = QuickJsSession.DEFAULT_STACK_LIMIT_BYTES,
+                            host = host,
                         )
-                    } else {
-                        result
+                        val result = parseResult(json, host)
+                        val updates = host.credentialUpdates()
+                        if (result.success && updates.isNotEmpty()) {
+                            val cookies = updates.filterKeys { script.credential.isCookie(it) }
+                            val secrets = updates.filterKeys { script.credential.isSecret(it) }
+                            result.copy(
+                                refreshedCookies = cookies.takeIf { it.isNotEmpty() },
+                                refreshedSecrets = secrets.takeIf { it.isNotEmpty() },
+                            )
+                        } else {
+                            result
+                        }
+                    } catch (e: QuickJsException) {
+                        failureFor(e, host)
                     }
-                } finally {
-                    host.close()
                 }
+            } finally {
+                host.close()
+                session.close()
             }
-        } catch (e: QuickJsException) {
-            val message = when (e.kind) {
-                QuickJsError.TIMEOUT -> "脚本执行超时"
-                QuickJsError.CANCELLED -> "脚本已取消"
-                QuickJsError.OUT_OF_MEMORY -> "脚本内存超限"
-                QuickJsError.STACK_OVERFLOW -> "脚本递归过深"
-                QuickJsError.SCRIPT -> "脚本错误：${e.message.orEmpty().take(120)}"
-            }
-            PlatformRunResult.failure(message, FailureKind.OTHER)
+            if (cont.isActive) cont.resume(outcome, onCancellation = null)
+        }
+    }
+
+    private fun failureFor(e: QuickJsException, host: ScriptHost): PlatformRunResult {
+        val kind = host.failureKind()
+        return when (e.kind) {
+            QuickJsError.TIMEOUT -> PlatformRunResult.failure("脚本执行超时", FailureKind.STALLED)
+            QuickJsError.CANCELLED -> PlatformRunResult.failure("脚本已取消", FailureKind.OTHER)
+            QuickJsError.OUT_OF_MEMORY -> PlatformRunResult.failure("脚本内存超限", FailureKind.OTHER)
+            QuickJsError.STACK_OVERFLOW -> PlatformRunResult.failure("脚本递归过深", FailureKind.OTHER)
+            QuickJsError.SCRIPT -> PlatformRunResult.failure(
+                "脚本错误：${AppLog.redact(e.message.orEmpty()).take(120)}",
+                kind,
+                sessionExpired = kind == FailureKind.SESSION,
+            )
         }
     }
 
@@ -161,22 +176,29 @@ internal object ScriptRunner {
         }
     }
 
-    private fun parseResult(json: String): PlatformRunResult {
+    private fun parseResult(json: String, host: ScriptHost): PlatformRunResult {
         if (json.isBlank() || json == "null" || json == "undefined") {
             return PlatformRunResult.failure("脚本没有返回结果对象", FailureKind.OTHER)
         }
         val obj = runCatching { JSONObject(json) }.getOrElse {
             return PlatformRunResult.failure("脚本返回的结果不是 JSON 对象", FailureKind.OTHER)
         }
-        val summary = obj.optString("summary").trim().take(200).ifEmpty { "脚本执行完成" }
+        val explicitSuccess = obj.opt("success")
+        val failed = explicitSuccess is Boolean && !explicitSuccess
+        val summary = AppLog.redact(obj.optString("summary")).trim().take(200)
+        if (failed) {
+            val message = summary.ifEmpty { "脚本执行失败" }
+            val kind = host.failureKind()
+            return PlatformRunResult.failure(message, kind, sessionExpired = kind == FailureKind.SESSION)
+        }
         val tasks = LinkedHashMap<String, String>()
         obj.optJSONObject("tasks")?.let { raw ->
             val keys = raw.keys()
             var count = 0
             while (keys.hasNext() && count < 50) {
-                val key = keys.next().take(64)
-                val state = raw.optString(key)
-                if (state in TASK_STATES) tasks[key] = state
+                val rawKey = keys.next()
+                val state = raw.optString(rawKey)
+                if (state in TASK_STATES) tasks[AppLog.redact(rawKey).take(64)] = state
                 count++
             }
         }
@@ -185,15 +207,16 @@ internal object ScriptRunner {
             val keys = raw.keys()
             var count = 0
             while (keys.hasNext() && count < 30) {
-                val key = keys.next().take(64)
-                rewards[key] = raw.optLong(key).coerceIn(-1_000_000_000L, 1_000_000_000L)
+                val rawKey = keys.next()
+                rewards[AppLog.redact(rawKey).take(64)] =
+                    raw.optLong(rawKey).coerceIn(-1_000_000_000L, 1_000_000_000L)
                 count++
             }
         }
         val balance = if (obj.has("balance")) obj.optLong("balance").coerceAtLeast(0L) else null
         return PlatformRunResult(
             success = true,
-            summary = summary,
+            summary = summary.ifEmpty { "脚本执行完成" },
             tasks = tasks,
             rewards = rewards,
             balance = balance,

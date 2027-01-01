@@ -614,6 +614,59 @@ class AgentApiTest {
     }
 
     @Test
+    fun `SET_CREDENTIAL 不能修改已启用脚本凭据`() {
+        val a = api()
+        repo.seedScriptEnabled(scriptYaml, slot = 1)
+        val error = failed(
+            a.handle(
+                "SET_CREDENTIAL",
+                JSONObject().put("id", "example-script.daily")
+                    .put("cookies", JSONObject().put("session", "x")),
+            ),
+        )
+        assertEquals("ENABLED_SCRIPT", error.code)
+        assertEquals(0, repo.savedCredentialCalls)
+
+        // 提交待确认草稿后，SET_CREDENTIAL 才对脚本草稿生效
+        repo.seedScriptDraft(scriptYaml, pending = true)
+        val saved = ok(
+            a.handle(
+                "SET_CREDENTIAL",
+                JSONObject().put("id", "example-script.daily")
+                    .put("cookies", JSONObject().put("session", "y")),
+            ),
+        )
+        assertEquals(listOf("cookies.session"), saved.getJSONArray("saved").listStrings())
+    }
+
+    @Test
+    fun `PUT_SCRIPT 返回未使用凭据等非致命警告`() {
+        val a = api()
+        val warningYaml = """
+            schema: heybox-script/1
+            id: warn-script
+            name: 警告脚本
+            domains: [example.com, unused.example.com]
+            credential:
+              cookies: [session, unused_key]
+              secrets: [ghost_secret]
+            script: |
+              host.log(host.credentials.missing_key);
+              host.updateCredential('session', 'x');
+              const r = await host.http({ url: 'https://example.com/sign' });
+              return { summary: 'ok', success: true };
+        """.trimIndent()
+        val result = ok(a.handle("PUT_SCRIPT", JSONObject().put("yaml", warningYaml)))
+        val warnings = (0 until result.getJSONArray("warnings").length())
+            .map { result.getJSONArray("warnings").getString(it) }
+        assertTrue(warnings.toString(), warnings.any { it.contains("unused_key") })
+        assertTrue(warnings.toString(), warnings.any { it.contains("ghost_secret") })
+        assertTrue(warnings.toString(), warnings.any { it.contains("missing_key") })
+        assertTrue(warnings.toString(), warnings.any { it.contains("unused.example.com") })
+        assertTrue(warnings.toString(), warnings.any { it.contains("updateCredential") })
+    }
+
+    @Test
     fun `TEST_SCRIPT 返回与配方对齐的结果并脱敏`() {
         repo.seedScriptDraft(scriptYaml)
         repo.credentials["example-script.daily@https://example.com:443"] =

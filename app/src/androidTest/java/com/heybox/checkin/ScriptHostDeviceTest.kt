@@ -9,12 +9,19 @@ import com.heybox.checkin.core.TransportResponse
 import com.heybox.checkin.core.script.ScriptKv
 import com.heybox.checkin.core.script.ScriptRunner
 import com.heybox.checkin.core.script.ScriptYaml
+import com.heybox.checkin.data.FailureKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.IOException
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -57,13 +64,18 @@ class ScriptHostDeviceTest {
         body: String,
         transport: Transport,
         timeoutMs: Int = 5000,
-    ) = ScriptRunner.runDaily(
-        context = context,
-        script = ScriptYaml.parse(yaml(id, body, timeoutMs)),
-        credentials = mapOf("session" to "sid-123"),
-        transport = transport,
-        resolve = resolve,
-    )
+        onStage: (String) -> Unit = {},
+        resolve: (String) -> List<InetAddress> = this.resolve,
+    ) = runBlocking {
+        ScriptRunner.runDaily(
+            context = context,
+            script = ScriptYaml.parse(yaml(id, body, timeoutMs)),
+            credentials = mapOf("session" to "sid-123"),
+            transport = transport,
+            onStage = onStage,
+            resolve = resolve,
+        )
+    }
 
     @Test
     fun 异步HTTP请求复用Transport并返回状态头体() {
@@ -72,6 +84,7 @@ class ScriptHostDeviceTest {
             assertEquals("https://api.example.com/mcs-mimp/sign", request.url)
             assertEquals("sid=sid-123", request.headers["Cookie"])
             assertEquals("""{"channelFrom":"SFAPP"}""", request.body)
+            assertEquals(2 * 1024 * 1024, request.maxResponseBytes)
             TransportResponse(
                 body = """{"ok":true}""",
                 headers = mapOf(
@@ -291,8 +304,178 @@ class ScriptHostDeviceTest {
         assertTrue(started.await(500, TimeUnit.MILLISECONDS))
         assertFalse(result.success)
         assertEquals("脚本执行超时", result.summary)
+        assertEquals(FailureKind.STALLED, result.errorKind)
         assertTrue("超时打断太慢：${elapsedMs}ms", elapsedMs < 3_000)
     }
+
+    @Test
+    fun 脚本返回success_false记为失败() {
+        val result = run(
+            "host-explicit-failure",
+            """
+            return { success: false, summary: '业务失败：签名不对' };
+            """,
+            FakeTransport { error("不应该发出请求") },
+        )
+        assertFalse(result.success)
+        assertEquals("业务失败：签名不对", result.summary)
+        assertEquals(FailureKind.OTHER, result.errorKind)
+        assertFalse(result.sessionExpired)
+    }
+
+    @Test
+    fun 失败分类接通登录限流与网络() {
+        val unauthorized = run(
+            "host-401",
+            """
+            const r = await host.http({ url: 'https://api.example.com/protected' });
+            return { success: false, summary: 'HTTP ' + r.status };
+            """,
+            FakeTransport { throw HeyboxHttpException(401, "expired") },
+        )
+        assertFalse(unauthorized.success)
+        assertEquals(FailureKind.SESSION, unauthorized.errorKind)
+        assertTrue(unauthorized.sessionExpired)
+
+        val forbidden = run(
+            "host-403",
+            """
+            const r = await host.http({ url: 'https://api.example.com/protected' });
+            return { success: false, summary: 'HTTP ' + r.status };
+            """,
+            FakeTransport { throw HeyboxHttpException(403, "forbidden") },
+        )
+        assertFalse(forbidden.success)
+        assertEquals(FailureKind.SESSION, forbidden.errorKind)
+        assertTrue(forbidden.sessionExpired)
+
+        val limited = run(
+            "host-429",
+            """
+            const r = await host.http({ url: 'https://api.example.com/limited' });
+            return { success: false, summary: '太频繁 ' + r.status };
+            """,
+            FakeTransport { throw HeyboxHttpException(429, "rate") },
+        )
+        assertFalse(limited.success)
+        assertEquals(FailureKind.RATE_LIMIT, limited.errorKind)
+
+        val network = run(
+            "host-network",
+            """
+            try {
+              await host.http({ url: 'https://api.example.com/x' });
+              return { summary: 'unexpected' };
+            } catch (e) {
+              return { success: false, summary: '网络失败' };
+            }
+            """,
+            FakeTransport { throw IOException("offline") },
+        )
+        assertFalse(network.success)
+        assertEquals(FailureKind.NETWORK, network.errorKind)
+    }
+
+    @Test
+    fun 摘要与错误信息按凭据值脱敏() {
+        val ok = run(
+            "host-redact-summary",
+            """
+            return { summary: 'token=' + host.credentials.session };
+            """,
+            FakeTransport { error("不应该发出请求") },
+        )
+        assertTrue(ok.success)
+        assertFalse(ok.summary, ok.summary.contains("sid-123"))
+        assertTrue(ok.summary, ok.summary.contains("<脱敏>"))
+
+        val failed = run(
+            "host-redact-error",
+            """
+            throw new Error('boom ' + host.credentials.session);
+            """,
+            FakeTransport { error("不应该发出请求") },
+        )
+        assertFalse(failed.success)
+        assertTrue(failed.summary, failed.summary.startsWith("脚本错误："))
+        assertFalse(failed.summary, failed.summary.contains("sid-123"))
+        assertTrue(failed.summary, failed.summary.contains("<脱敏>"))
+    }
+
+    @Test
+    fun 协程取消会打断脚本() = runBlocking {
+        val started = CountDownLatch(1)
+        val script = ScriptYaml.parse(
+            yaml(
+                "host-cancel-coroutine",
+                """
+                const r = await host.http({ url: 'https://api.example.com/slow' });
+                return { summary: r.body };
+                """,
+                60_000,
+            ),
+        )
+        val job = launch(Dispatchers.Default) {
+            ScriptRunner.runDaily(
+                context = context,
+                script = script,
+                credentials = mapOf("session" to "sid-123"),
+                transport = FakeTransport {
+                    started.countDown()
+                    try {
+                        Thread.sleep(3_000)
+                    } catch (e: InterruptedException) {
+                        throw RuntimeException("interrupted")
+                    }
+                    TransportResponse(body = "late", status = 200)
+                },
+                resolve = resolve,
+            )
+        }
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        val cancelledAt = System.nanoTime()
+        job.cancel()
+        withTimeout(5_000) { job.join() }
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - cancelledAt)
+        assertTrue(job.isCancelled)
+        assertTrue("取消打断太慢：${elapsedMs}ms", elapsedMs < 3_000)
+    }
+
+    @Test
+    fun 超时后在途请求不再回调阶段() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val stages = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val slowResolve: (String) -> List<InetAddress> = {
+            entered.countDown()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (System.nanoTime() < deadline) {
+                try {
+                    if (release.await(50, TimeUnit.MILLISECONDS)) break
+                } catch (_: InterruptedException) {
+                }
+            }
+            listOf(InetAddress.getByName("93.184.216.34"))
+        }
+        val result = run(
+            "host-stage-after-timeout",
+            """
+            const r = await host.http({ url: 'https://api.example.com/slow' });
+            return { summary: r.body };
+            """,
+            FakeTransport { TransportResponse(body = "late", status = 200) },
+            timeoutMs = 1000,
+            onStage = { stages += it },
+            resolve = slowResolve,
+        )
+        assertFalse(result.success)
+        assertEquals("脚本执行超时", result.summary)
+        assertTrue(entered.await(500, TimeUnit.MILLISECONDS))
+        release.countDown()
+        Thread.sleep(300)
+        assertTrue("超时后不应该再回调阶段：$stages", stages.isEmpty())
+    }
+
     @Test
     fun 内置脚本可在白名单内写回凭据而用户脚本不能() {
         val builtinYaml = "schema: heybox-script/1\n" +
@@ -308,13 +491,15 @@ class ScriptHostDeviceTest {
             "  host.updateCredential('token', 'new-token');\n" +
             "  return { summary: 'updated' };\n"
         val builtin = ScriptYaml.parse(builtinYaml, builtIn = true)
-        val builtinResult = ScriptRunner.runDaily(
-            context = context,
-            script = builtin,
-            credentials = mapOf("session" to "old-session", "token" to "old-token"),
-            transport = FakeTransport { error("不应该发出请求") },
-            resolve = resolve,
-        )
+        val builtinResult = runBlocking {
+            ScriptRunner.runDaily(
+                context = context,
+                script = builtin,
+                credentials = mapOf("session" to "old-session", "token" to "old-token"),
+                transport = FakeTransport { error("不应该发出请求") },
+                resolve = resolve,
+            )
+        }
         assertTrue(builtinResult.summary, builtinResult.success)
         assertEquals(mapOf("session" to "new-session"), builtinResult.refreshedCookies)
         assertEquals(mapOf("token" to "new-token"), builtinResult.refreshedSecrets)
@@ -334,13 +519,15 @@ class ScriptHostDeviceTest {
             ),
             builtIn = true,
         )
-        val readOnlyResult = ScriptRunner.runDaily(
-            context = context,
-            script = readOnlyBuiltin,
-            credentials = mapOf("session" to "old"),
-            transport = FakeTransport { error("不应该发出请求") },
-            resolve = resolve,
-        )
+        val readOnlyResult = runBlocking {
+            ScriptRunner.runDaily(
+                context = context,
+                script = readOnlyBuiltin,
+                credentials = mapOf("session" to "old"),
+                transport = FakeTransport { error("不应该发出请求") },
+                resolve = resolve,
+            )
+        }
         assertTrue(readOnlyResult.success)
         assertTrue(readOnlyResult.summary, readOnlyResult.summary.contains("不能写回"))
         assertNull(readOnlyResult.refreshedCookies)
@@ -359,13 +546,15 @@ class ScriptHostDeviceTest {
                 """,
             ),
         )
-        val userResult = ScriptRunner.runDaily(
-            context = context,
-            script = userScript,
-            credentials = mapOf("session" to "old"),
-            transport = FakeTransport { error("不应该发出请求") },
-            resolve = resolve,
-        )
+        val userResult = runBlocking {
+            ScriptRunner.runDaily(
+                context = context,
+                script = userScript,
+                credentials = mapOf("session" to "old"),
+                transport = FakeTransport { error("不应该发出请求") },
+                resolve = resolve,
+            )
+        }
         assertTrue(userResult.success)
         assertTrue(userResult.summary, userResult.summary.contains("不能写回"))
     }

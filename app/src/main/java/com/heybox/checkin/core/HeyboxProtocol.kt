@@ -59,6 +59,11 @@ data class PreparedRequest(
     val method: String? = null,
     val connectTimeoutMs: Int = 10_000,
     val readTimeoutMs: Int = 20_000,
+    /**
+     * 响应体最大字节数；只对 [HttpTransport] 生效，超过时在读取过程中就中断并抛
+     * [ResponseTooLargeException]，不会先把整个 body 读进内存再检查。
+     */
+    val maxResponseBytes: Int? = null,
 )
 
 object HeyboxCrypto {
@@ -142,6 +147,15 @@ object HeyboxCrypto {
 }
 
 /**
+ * 响应体超过调用方给定的上限。
+ *
+ * 在读取响应流的过程中抛出，不等读完整个 body；不属于 [java.io.IOException]，
+ * 因此重试层不会把它当成临时网络错误反复重试。
+ */
+internal class ResponseTooLargeException(val maxBytes: Int) :
+    Exception("响应体超过 ${maxBytes / 1024 / 1024} MB")
+
+/**
  * 带响应头的响应。
  *
  * 扫码登录的凭据在 `Set-Cookie` 里，普通接口只关心 body。
@@ -178,10 +192,15 @@ object HttpTransport : Transport {
             conn.doOutput = true
             conn.outputStream.use { it.write(request.body.toByteArray(Charsets.UTF_8)) }
         }
+        val maxBytes = request.maxResponseBytes
         val code = conn.responseCode
+        if (maxBytes != null && conn.contentLengthLong > maxBytes) {
+            conn.disconnect()
+            throw ResponseTooLargeException(maxBytes)
+        }
         val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-        val text = decodeResponseBody(bytes)
+        val bytes = stream?.use { readBytesLimited(it, maxBytes) } ?: ByteArray(0)
+        val text = decodeResponseBody(bytes, maxBytes)
         // 头名统一小写，调用方不用猜服务端怎么写
         val headers = conn.headerFields
             .filterKeys { it != null }
@@ -193,13 +212,34 @@ object HttpTransport : Transport {
     }
 }
 
+/** 读取流；给定上限时边读边计数，超限立刻抛出，不等到整个 body 读完。 */
+internal fun readBytesLimited(input: java.io.InputStream, maxBytes: Int?): ByteArray {
+    if (maxBytes == null) return input.readBytes()
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) throw ResponseTooLargeException(maxBytes)
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
+
 /** 服务端可能无视请求头直接回 gzip；统一在这里解，调用方只看文本。 */
-internal fun decodeResponseBody(bytes: ByteArray): String {
+internal fun decodeResponseBody(bytes: ByteArray, maxBytes: Int? = null): String {
     if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
-        runCatching {
-            java.util.zip.GZIPInputStream(bytes.inputStream())
-                .use { it.readBytes().toString(Charsets.UTF_8) }
-        }.getOrNull()?.let { return it }
+        try {
+            GZIPInputStream(bytes.inputStream()).use { input ->
+                return readBytesLimited(input, maxBytes).toString(Charsets.UTF_8)
+            }
+        } catch (e: ResponseTooLargeException) {
+            throw e
+        } catch (_: Exception) {
+            // 坏掉的 gzip 退化为原文
+        }
     }
     return bytes.toString(Charsets.UTF_8)
 }

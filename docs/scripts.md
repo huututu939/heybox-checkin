@@ -19,7 +19,7 @@ note: 演示一次 GET 请求、读取 JSON 与记日志
 script: |
   const res = await host.http({ url: 'https://httpbin.org/json' });
   if (res.status !== 200) {
-    return { summary: '请求失败：HTTP ' + res.status };
+    return { success: false, summary: '请求失败：HTTP ' + res.status };
   }
   const data = JSON.parse(res.body);
   host.log('标题', data.slideshow && data.slideshow.title);
@@ -65,7 +65,7 @@ script: |
   });
   const data = JSON.parse(res.body);
   if (res.status !== 200 || data.code !== 0) {
-    return { summary: '签到失败：' + (data.message || ('HTTP ' + res.status)) };
+    return { success: false, summary: '签到失败：' + (data.message || ('HTTP ' + res.status)) };
   }
   const reward = data.reward || 0;
   return {
@@ -84,7 +84,7 @@ script: |
 | `id` | 是 | 1~80 字符，字母数字与 `. _ -`，不能以符号开头；与配方共享命名空间；`builtin-` 开头保留给内置脚本 |
 | `name` | 是 | 显示名，最多 40 字符 |
 | `version` | 否 | 1~100000 的整数，默认 1 |
-| `domains` | 是 | 允许访问的域名列表（1~50 个）：只写主机名，小写、精确匹配，不含协议、端口、路径或通配符 |
+| `domains` | 是 | 允许访问的域名列表（1~50 个）：只写域名，小写、精确匹配，不含协议、端口、路径或通配符，也不接受 IP 地址 |
 | `credential.cookies` | 否 | Cookie 类凭据的键名列表（各最多 64 个） |
 | `credential.secrets` | 否 | 其它密钥类凭据的键名列表（各最多 64 个） |
 | `timeout_ms` | 否 | 本次执行的最长墙钟时间，1000~60000 毫秒，默认 60000 |
@@ -121,10 +121,13 @@ YAML 文件（含 `script`）整体不超过 256 KB；不允许锚点、别名�
 
 | 字段 | 说明 |
 | --- | --- |
-| `summary` | 本次运行摘要（最多 200 字符），显示在账号详情与记录里 |
+| `success` | 布尔值；返回 `false` 记为本次执行失败，`summary` 会作为失败原因；省略或 `true` 表示成功。失败也可以直接 `throw new Error('原因')` |
+| `summary` | 本次运行摘要（最多 200 字符），显示在账号详情与记录里；里面的凭据值会被替换成 `<脱敏>` |
 | `tasks` | 任务状态：`{ checkin: 'finish' }`；状态取 `waiting`、`executed`、`finish`、`failed`、`skipped` |
 | `rewards` | 今日奖励增量：`{ points: 10 }`；只记记录，不计入今日收益与对账 |
 | `balance` | 非负整数余额，显示在账号详情 |
+
+失败时会尽量归类（超时记为「卡住」，HTTP 401/403 记为「登录过期」，429 记为「限流」，网络异常记为「网络」，5xx 记为「服务」，其余记为「其它」），方便在记录页和 Agent 的 `TEST_SCRIPT` 结果里看出该重登还是稍后重试。
 
 ## 沙箱限制
 
@@ -136,7 +139,7 @@ YAML 文件（含 `script`）整体不超过 256 KB；不允许锚点、别名�
 
 - 导入脚本时要核对它的域名白名单与凭据键并手动确认，之后才能试运行或启用；启用前可以试运行看结果
 - **用户脚本对凭据只读**：脚本只能拿到 `credential` 里声明的键，不能写回（`host.updateCredential` 会报错），也拿不到别的账号或平台的凭据
-- 日志里的凭据值会被自动隐藏，请求日志同样脱敏
+- 日志里的凭据值会被自动隐藏，请求日志同样脱敏；脚本返回的 `summary`、错误信息和任务 / 奖励键名里的凭据值也会替换成 `<脱敏>`
 - 脚本只能通过 `host.http` 访问白名单里的域名，写操作与其它网络访问都不可用
 - **DNS rebinding 限制**：发请求前会先解析域名并拒绝内网、回环与云元数据地址，但系统建立连接时会再次解析 DNS。校验通过之后、真正连接之前，若该域名的 DNS 解析被换成内网地址，这一层拦不住。请只导入可信来源的脚本，并在导入时确认域名白名单
 
@@ -144,4 +147,4 @@ YAML 文件（含 `script`）整体不超过 256 KB；不允许锚点、别名�
 
 - 历史备份与换机迁移会带上用户脚本的 YAML（含源码）；内置脚本只记 id 与版本号
 - KV 不进历史备份，也不进换机迁移
-- Agent 模式也可以写脚本草稿：`LIST_SCRIPTS` / `GET_SCRIPT` / `PUT_SCRIPT` / `DELETE_SCRIPT` / `TEST_SCRIPT`（与配方方法分开，凭据共用 `SET_CREDENTIAL`）。Agent 只能写草稿，启用仍要在 App 的「脚本」Tab 里核对域名与凭据后确认
+- Agent 模式也可以写脚本草稿：`LIST_SCRIPTS` / `GET_SCRIPT` / `PUT_SCRIPT` / `DELETE_SCRIPT` / `TEST_SCRIPT`（与配方方法分开，凭据共用 `SET_CREDENTIAL`）。Agent 只能写草稿，启用仍要在 App 的「脚本」Tab 里核对域名与凭据后确认；`SET_CREDENTIAL` 对脚本只作用于草稿，已启用脚本的凭据不能用 Agent 修改（返回 `ENABLED_SCRIPT`）；`PUT_SCRIPT` 的 `warnings` 会列出未使用的凭据键、未声明的凭据引用、未出现的域名等非致命提示

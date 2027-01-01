@@ -47,7 +47,7 @@ import java.io.IOException
 internal object Platforms {
 
     /** 跑一次日常。凭据由调用方从 PlatformStore 取出。 */
-    fun runDaily(
+    suspend fun runDaily(
         context: Context,
         platform: Platform,
         cookies: Map<String, String>,

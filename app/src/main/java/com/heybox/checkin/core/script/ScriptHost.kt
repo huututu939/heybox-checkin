@@ -3,11 +3,14 @@ package com.heybox.checkin.core.script
 import android.content.Context
 import com.heybox.checkin.core.HeyboxHttpException
 import com.heybox.checkin.core.PreparedRequest
+import com.heybox.checkin.core.ResponseTooLargeException
 import com.heybox.checkin.core.Transport
 import com.heybox.checkin.core.recipe.NetworkGuard
 import com.heybox.checkin.data.AppLog
+import com.heybox.checkin.data.FailureKind
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.net.InetAddress
 import java.net.URI
 import java.util.Locale
@@ -53,8 +56,47 @@ internal class ScriptHost(
     private val sleepCount = AtomicInteger(0)
     private val credentialUpdates = LinkedHashMap<String, String>()
 
+    private val stateLock = Any()
+
     @Volatile
     private var closed = false
+
+    @Volatile
+    private var sawSessionStatus = false
+
+    @Volatile
+    private var sawRateLimitStatus = false
+
+    @Volatile
+    private var sawServerStatus = false
+
+    @Volatile
+    private var sawNetworkError = false
+
+    /** 本次脚本运行观测到的最相关的失败分类：401/403 优先，其次 429、网络异常、5xx。 */
+    fun failureKind(): FailureKind = when {
+        sawSessionStatus -> FailureKind.SESSION
+        sawRateLimitStatus -> FailureKind.RATE_LIMIT
+        sawNetworkError -> FailureKind.NETWORK
+        sawServerStatus -> FailureKind.SERVER
+        else -> FailureKind.OTHER
+    }
+
+    private fun recordStatus(status: Int) {
+        when {
+            status == 401 || status == 403 -> sawSessionStatus = true
+            status == 429 -> sawRateLimitStatus = true
+            status in 500..599 -> sawServerStatus = true
+        }
+    }
+
+    /** 阶段回调只在脚本还没结束的时候触发；超时/取消后不再回调上层。 */
+    private fun notifyStage(stage: String) {
+        synchronized(stateLock) {
+            if (closed) throw ScriptHttpException("脚本已结束")
+            onStage(stage)
+        }
+    }
 
     override fun sync(method: String, argsJson: String): String {
         return try {
@@ -129,6 +171,7 @@ internal class ScriptHost(
                     val payload = AppLog.withRuntimeSecrets(secretValues) { executeHttp(requestJson) }
                     if (!closed) complete(id, true, payload)
                 } catch (e: Exception) {
+                    if (e is IOException) sawNetworkError = true
                     if (!closed) {
                         complete(id, false, e.message?.take(200)?.takeIf { it.isNotBlank() } ?: "HTTP 请求失败")
                     }
@@ -171,8 +214,12 @@ internal class ScriptHost(
     }
 
     override fun cancelAll() {
-        if (closed) return
-        closed = true
+        val alreadyClosed = synchronized(stateLock) {
+            val wasClosed = closed
+            closed = true
+            wasClosed
+        }
+        if (alreadyClosed) return
         futures.forEach { it.cancel(true) }
         futures.clear()
         executor.shutdownNow()
@@ -217,14 +264,18 @@ internal class ScriptHost(
                 method = method,
                 connectTimeoutMs = minOf(10_000L, remaining).toInt().coerceAtLeast(500),
                 readTimeoutMs = minOf(20_000L, remaining).toInt().coerceAtLeast(500),
+                maxResponseBytes = MAX_RESPONSE_BYTES,
             )
-            onStage("脚本请求 $method ${parsed.host}")
+            notifyStage("脚本请求 $method ${parsed.host}")
             try {
                 val response = transport.executeWithHeaders(prepared)
+                recordStatus(response.status)
                 if (response.body.toByteArray(Charsets.UTF_8).size > MAX_RESPONSE_BYTES) {
                     throw ScriptHttpException("响应体超过 ${MAX_RESPONSE_BYTES / 1024 / 1024} MB")
                 }
                 return responseToJson(response.status, response.headers, response.body)
+            } catch (e: ResponseTooLargeException) {
+                throw ScriptHttpException("响应体超过 ${MAX_RESPONSE_BYTES / 1024 / 1024} MB")
             } catch (e: HeyboxHttpException) {
                 if (e.status in REDIRECT_STATUSES) {
                     val location = e.responseHeaders["location"]?.firstOrNull()?.takeIf { it.isNotBlank() }
@@ -242,6 +293,7 @@ internal class ScriptHost(
                     url = nextUrl
                     continue
                 }
+                recordStatus(e.status)
                 if (e.rawBody.toByteArray(Charsets.UTF_8).size > MAX_RESPONSE_BYTES) {
                     throw ScriptHttpException("响应体超过 ${MAX_RESPONSE_BYTES / 1024 / 1024} MB")
                 }

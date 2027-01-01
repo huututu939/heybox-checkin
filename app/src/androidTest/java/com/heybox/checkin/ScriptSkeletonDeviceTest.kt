@@ -25,6 +25,7 @@ import com.heybox.checkin.data.CustomStore
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformOptions
 import com.heybox.checkin.data.PlatformStore
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -64,7 +65,7 @@ class ScriptSkeletonDeviceTest {
     @Test
     fun 脚本同步结果映射到PlatformRunResult() {
         val script = ScriptYaml.parse(scriptYaml)
-        val result = ScriptRunner.runDaily(context, script, mapOf("session" to "s", "token" to "abcd"))
+        val result = runBlocking { ScriptRunner.runDaily(context, script, mapOf("session" to "s", "token" to "abcd")) }
         assertTrue(result.success)
         assertEquals("脚本完成 4", result.summary)
         assertEquals(mapOf("checkin" to "finish", "share" to "waiting"), result.tasks)
@@ -75,14 +76,14 @@ class ScriptSkeletonDeviceTest {
     @Test
     fun 缺少凭据与脚本报错都归类失败() {
         val script = ScriptYaml.parse(scriptYaml)
-        val missing = ScriptRunner.runDaily(context, script, mapOf("session" to "s"))
+        val missing = runBlocking { ScriptRunner.runDaily(context, script, mapOf("session" to "s")) }
         assertFalse(missing.success)
         assertTrue(missing.summary.contains("缺少凭据"))
         assertTrue(missing.summary.contains("token"))
 
         val boom = ScriptYaml.parse(scriptYaml.replace("skel-test-script", "skel-boom"))
             .copy(script = "throw new Error('boom');")
-        val failed = ScriptRunner.runDaily(context, boom, mapOf("session" to "s", "token" to "t"))
+        val failed = runBlocking { ScriptRunner.runDaily(context, boom, mapOf("session" to "s", "token" to "t")) }
         assertFalse(failed.success)
         assertTrue(failed.summary.contains("脚本错误"))
         assertTrue(failed.summary.contains("boom"))
@@ -93,10 +94,11 @@ class ScriptSkeletonDeviceTest {
         val script = ScriptYaml.parse(scriptYaml.replace("skel-test-script", "skel-timeout"))
             .copy(script = "while (true) {}", timeoutMs = 1000)
         val started = System.nanoTime()
-        val result = ScriptRunner.runDaily(context, script, mapOf("session" to "s", "token" to "t"))
+        val result = runBlocking { ScriptRunner.runDaily(context, script, mapOf("session" to "s", "token" to "t")) }
         val elapsedMs = (System.nanoTime() - started) / 1_000_000
         assertFalse(result.success)
         assertEquals("脚本执行超时", result.summary)
+        assertEquals(com.heybox.checkin.data.FailureKind.STALLED, result.errorKind)
         assertTrue("超时打断太慢：${elapsedMs}ms", elapsedMs < 3_000)
     }
 
@@ -126,13 +128,15 @@ class ScriptSkeletonDeviceTest {
             val entries = AccountRegistry.all(context)
             assertTrue(entries.any { it.ref == ref && it.label == script.name && it.hasCredentials })
 
-            val result = Platforms.runDaily(
-                context = context,
-                platform = Platform.CUSTOM,
-                cookies = AccountRegistry.cookies(context, ref).orEmpty(),
-                options = PlatformOptions(),
-                ref = ref,
-            )
+            val result = runBlocking {
+                Platforms.runDaily(
+                    context = context,
+                    platform = Platform.CUSTOM,
+                    cookies = AccountRegistry.cookies(context, ref).orEmpty(),
+                    options = PlatformOptions(),
+                    ref = ref,
+                )
+            }
             assertTrue(result.success)
             assertEquals("脚本完成 1", result.summary)
         } finally {
@@ -229,7 +233,7 @@ class ScriptSkeletonDeviceTest {
             appVersion = "2.14.0",
             transport = transport,
             resolve = { listOf(java.net.InetAddress.getByName("93.184.216.34")) },
-            runScript = { script, creds -> ScriptRunner.runDaily(context, script, creds, transport) },
+            runScript = { script, creds -> runBlocking { ScriptRunner.runDaily(context, script, creds, transport) } },
         )
         try {
             val put = api.handle("PUT_SCRIPT", JSONObject().put("yaml", yaml))

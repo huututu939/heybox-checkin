@@ -89,13 +89,13 @@ python3 agent-skill/client/heybox_agent.py "heybox-agent://..." test-script exam
 2. **先探针确认**：用 `probe` 看接口状态码、响应结构与错误码（不带任何 Cookie）。
 3. **写脚本 YAML**：按下面格式写，只做签到与领奖：
    - 顶层必须有 `schema: heybox-script/1`、`id`、`name`、`domains`、`script`；
-   - `domains` 只写要访问的精确主机名（小写、无协议/端口/通配符）；
+   - `domains` 只写要访问的精确域名（小写、无协议/端口/通配符，不能写 IP 地址）；
    - 只在 `credential.cookies` / `credential.secrets` 写**键名**，脚本里用 `host.credentials.<key>` 取；
-   - `script` 是 async 函数体（直接使用 `host`，可 `await`），最后 `return` 结果对象 `{ summary?, tasks?, rewards?, balance? }`；
+   - `script` 是 async 函数体（直接使用 `host`，可 `await`），最后 `return` 结果对象 `{ success?, summary?, tasks?, rewards?, balance? }`；
    - 用 `host.http({ method, url, headers, body })` 发请求：非 2xx 不抛异常，返回 `{ status, headers, body }`，自己判断；
-   - 失败时返回 `summary` 说明原因；成功返回 `tasks` / `rewards` / `balance`。
-4. **提交草稿**：`put-script` / `PUT_SCRIPT`；校验失败会返回 `VALIDATION_FAILED` 与字段路径，按提示改 YAML 再提交。若 `id` 已启用，新提交是「待确认更新草稿」，原脚本继续生效，直到用户在 App 里确认。
-5. **凭据**：与配方共用 `SET_CREDENTIAL`（按 `id` 自动区分配方 / 脚本）；告诉用户在 App 的「填写凭据」里填哪些项，或用户明确同意后提交；值不回显、不进日志。
+   - 失败时返回 `{ success: false, summary: '原因' }` 或直接 `throw`；成功返回 `tasks` / `rewards` / `balance`（`success` 省略按成功）。
+4. **提交草稿**：`put-script` / `PUT_SCRIPT`；校验失败会返回 `VALIDATION_FAILED` 与字段路径，按提示改 YAML 再提交。若 `id` 已启用，新提交是「待确认更新草稿」，原脚本继续生效，直到用户在 App 里确认。返回的 `warnings` 会提示没使用的凭据键、没声明的 `host.credentials` 引用、没出现的域名等非致命问题。
+5. **凭据**：与配方共用 `SET_CREDENTIAL`（按 `id` 自动区分配方 / 脚本）；对脚本只对草稿生效（已启用脚本的凭据不能用 Agent 改，会返回 `ENABLED_SCRIPT`）；告诉用户在 App 的「填写凭据」里填哪些项，或用户明确同意后提交；值不回显、不进日志。
 6. **试运行**：`test-script` / `TEST_SCRIPT` 真跑一遍脚本（不写历史、不进收益汇总、不写回凭据）；按返回的 `success` / `summary` / `tasks` / `rewards` / `balance` / `error` 修脚本。
 7. **让用户启用**：交给用户在盒签 App 的「脚本」Tab 里点「待确认草稿」→ 核对域名与凭据 → 确认 → 启用；你不能替用户启用或停用。
 8. **收尾**：告诉用户这份脚本会访问哪些域名、做什么请求；提醒随时可以停用/删除。
@@ -141,7 +141,7 @@ T1 摘要签名示例（把 key 放进 `credential.secrets`，只拼在请求里
 | `id` | 是 | 稳定 id（字母数字与 `. _ -`，1~80 字符）；与配方共享命名空间；`builtin-` 前缀保留给内置脚本 |
 | `name` | 是 | 显示名，最多 40 字符 |
 | `version` | 否 | 1~100000 的整数，默认 1 |
-| `domains` | 是 | 允许访问的域名列表（1~50 个）：精确主机名，小写，无协议/端口/路径/通配符 |
+| `domains` | 是 | 允许访问的域名列表（1~50 个）：精确域名，小写，无协议/端口/路径/通配符，不接受 IP 地址 |
 | `credential.cookies` / `.secrets` | 否 | 凭据键名列表（不是值）；各最多 64 个 |
 | `timeout_ms` | 否 | 单次运行墙钟上限，1000~60000 毫秒，默认 60000 |
 | `note` | 否 | 备注，最多 500 字符 |
@@ -162,7 +162,7 @@ T1 摘要签名示例（把 key 放进 `credential.secrets`，只拼在请求里
 
 限制：单次最多 30 个请求；响应体最大 2 MB；请求体最大 1 MB；请求头最多 30 个；最多 3 跳重定向（跨域跳转剥离 `Cookie` 与 `Authorization`）；不能设置 `Host` / `Content-Length` / `Connection` / `Transfer-Encoding` / 代理头；单次运行内存 32 MB、调用栈 1 MB、墙钟最多 60 秒。
 
-返回值：`{ summary?, tasks?, rewards?, balance? }`；`tasks` 状态取 `waiting` / `executed` / `finish` / `failed` / `skipped`。
+返回值：`{ success?, summary?, tasks?, rewards?, balance? }`；`success: false` 记为失败（`summary` 作为失败原因），失败也可以直接 `throw`；`tasks` 状态取 `waiting` / `executed` / `finish` / `failed` / `skipped`。失败会按观测到的请求状态归类（超时 `stalled`、401/403 `session`、429 `rate_limit`、网络异常 `network`）。
 
 示例：见 `examples/example-script.daily.yaml`。完整说明见仓库的 `docs/scripts.md`。
 
@@ -171,7 +171,7 @@ T1 摘要签名示例（把 key 放进 `credential.secrets`，只拼在请求里
 - `VALIDATION_FAILED`：按 `details.field` / `details.message` 修 YAML；不要猜字段。配方常见：未知字段、缺少必填、步骤名不合法、GET 带 body、模板/表达式语法错误、`save_credential` 写未声明的键；脚本常见：缺少必填、`domains` 格式不对、`script` 为空或超 128 KB、`writable_credentials` 不能为 true、id 用了 `builtin-` 前缀或与配方冲突。
 - `NETWORK_BLOCKED`：协议/地址被安全规则拒绝（私网、回环、非 https 等）；告诉用户不支持或请用户在 App 里显式放行 http 域名。
 - `QUOTA_EXCEEDED`：降低探针/试运行频率，或让用户关闭再重新开启 Agent 模式。
-- `ENABLED_RECIPE` / `ENABLED_SCRIPT`：已启用配方 / 脚本不能删；只能通过 App 停用/删除。
+- `ENABLED_RECIPE` / `ENABLED_SCRIPT`：已启用配方 / 脚本不能删；`ENABLED_SCRIPT` 也表示已启用脚本的凭据不能通过 `SET_CREDENTIAL` 修改；只能在 App 里停用/删除或先提交待确认草稿。
 - `NOT_FOUND`：先 `list-recipes` / `list-scripts` 确认 id。
 - `BAD_REQUEST`：参数缺失或类型不对（例如 `id`/`yaml`/`url` 不是字符串、`probe` 使用了禁用的请求头）。
 - 连接断开：Agent 模式仍在时可用同一配对串重连；窗口关闭后需用户在 App 里重新开启。`PING` 返回的方法列表与 limits 是当前协议能力的准绳。

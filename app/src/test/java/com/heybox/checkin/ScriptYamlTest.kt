@@ -117,6 +117,20 @@ class ScriptYamlTest {
     }
 
     @Test
+    fun 域名不能写IP地址或全数字主机名() {
+        for (bad in listOf("1.2.3.4", "127.0.0.1", "10.0.0.1", "192.168.1.10", "1234")) {
+            val yaml = validYaml.replace("- API.Example.com", "- \"$bad\"")
+            try {
+                val parsed = ScriptYaml.parse(yaml)
+                fail("$bad 应该被拒绝，实际域名=${parsed.domains}")
+            } catch (e: ScriptValidationException) {
+                assertEquals("bad=$bad", "domains[0]", e.field)
+                assertTrue("bad=$bad message=${e.message}", e.message.orEmpty().contains("只支持域名"))
+            }
+        }
+    }
+
+    @Test
     fun 超时只能收紧不能超过六十秒() {
         val tooLong = parseError(validYaml.replace("timeout_ms: 5000", "timeout_ms: 60001"))
         assertEquals("timeout_ms", tooLong.field)

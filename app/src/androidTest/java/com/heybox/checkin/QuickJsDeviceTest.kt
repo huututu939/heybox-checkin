@@ -136,4 +136,33 @@ class QuickJsDeviceTest {
             assertEquals("undefined", session.eval("typeof globalThis.__leak"))
         }
     }
+
+    @Test
+    fun cancel与close并发调用不会崩() {
+        repeat(20) {
+            val session = QuickJsSession()
+            val worker = Thread {
+                runCatching { session.eval("while (true) {}", timeoutMs = 5_000) }
+            }
+            worker.start()
+            Thread.sleep(5)
+            val closer = Thread {
+                session.cancel()
+                session.close()
+            }
+            closer.start()
+            closer.join(3_000)
+            worker.join(3_000)
+            assertTrue("并发关闭后求值线程没有退出", !worker.isAlive)
+        }
+    }
+
+    @Test
+    fun 关闭后调用cancel与completeHttp不崩溃() {
+        val session = QuickJsSession()
+        session.close()
+        session.cancel()
+        session.completeHttp(1, true, "x")
+        session.close()
+    }
 }

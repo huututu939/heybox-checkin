@@ -124,12 +124,25 @@ internal object ScriptYaml {
             if (host.isEmpty() || host.length > 253 || !HOST_PATTERN.matches(host)) {
                 throw ScriptValidationException(
                     "domains[$index]",
-                    "只能写域名或 IP（不含协议、端口、路径与通配符）",
+                    "只能写域名（不含协议、端口、路径、通配符或 IP 地址）",
                 )
+            }
+            if (isIpLiteral(host)) {
+                throw ScriptValidationException("domains[$index]", "只支持域名，不接受 IP 地址或全数字主机名")
             }
             host
         }.distinct().also {
             if (it.size != list.size) throw ScriptValidationException("domains", "域名不能重复")
+        }
+    }
+
+    private fun isIpLiteral(host: String): Boolean {
+        if (host.contains(':')) return true
+        val parts = host.split('.')
+        if (parts.size == 1) return parts[0].isNotEmpty() && parts[0].all { it.isDigit() }
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            part.isNotEmpty() && part.length <= 3 && part.all { it.isDigit() } && part.toInt() <= 255
         }
     }
 

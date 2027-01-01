@@ -32,7 +32,7 @@
 2. 配方里 `cred.*` 只允许出现在与 `baseUrl` 同源的请求（跨域引用会被盒签直接拒绝）；脚本只能访问 `domains` 白名单里的 https 443 域名。
 3. 不要把凭据值拼进 `summary`、失败消息或 `host.log` 里；盒签的日志与 `TEST_RECIPE` / `TEST_SCRIPT` 响应也会按运行时的凭据值再脱敏一遍。
 4. 只提交用户明确同意提交的凭据；`SET_CREDENTIAL` 传空字符串表示清除该项；值不会回显。
-5. 你只能写草稿与试跑；启用/停用必须用户在盒签 App 里手动完成。
+5. 你只能写草稿与试跑；启用/停用必须用户在盒签 App 里手动完成。对脚本，`SET_CREDENTIAL` 也只对草稿生效，已启用脚本的凭据不能通过 Agent 修改（返回 `ENABLED_SCRIPT`）。
 6. 脚本里不能写 `writable_credentials: true`（用户脚本对凭据只读），id 不能用 `builtin-` 前缀，也不能与已有配方同 id。
 7. PROBE 只是探路：不带任何盒签 Cookie，只用 GET/POST，遵守 64KB / 15 秒 / 重定向 2 次 / 单窗口 20 个域名上限。
 
@@ -47,9 +47,9 @@
 
 ## 脚本交付前自检
 
-- [ ] 顶层 `schema: heybox-script/1`、`id`、`name`、`domains`（https、精确主机名）、`script` 齐全。
+- [ ] 顶层 `schema: heybox-script/1`、`id`、`name`、`domains`（https、精确域名、不能是 IP）、`script` 齐全。
 - [ ] `script` ≤ 128 KB；`timeout_ms` 在 1000~60000 之间；没有 `writable_credentials: true`。
 - [ ] 只请求 `domains` 里的域名；请求数 ≤ 30；单次响应 ≤ 2 MB；`sleep` 单次 ≤ 5000 ms 且 ≤ 20 次。
 - [ ] 所有 `credential.*` 键名都在脚本里通过 `host.credentials.<key>` 用到。
-- [ ] 非 2xx / 业务失败有明确的 `summary`；成功时返回约定的 `{ summary, tasks, rewards, balance }`。
+- [ ] 非 2xx / 业务失败返回 `{ success: false, summary: '...' }` 或直接 `throw`；成功时返回约定的 `{ summary, tasks, rewards, balance }`。
 - [ ] `TEST_SCRIPT` 走通一遍（或失败原因明确是缺少凭据，等待用户在 App 里填写后再试）。

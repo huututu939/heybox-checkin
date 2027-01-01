@@ -455,7 +455,16 @@ internal class AgentApi(
     private fun setCredential(params: JSONObject): JSONObject {
         val id = requireId(params)
         val recipeSummary = repo.draft(id) ?: repo.enabledById(id)
-        val scriptSummary = if (recipeSummary == null) repo.scriptDraft(id) ?: repo.scriptEnabledById(id) else null
+        val scriptSummary = if (recipeSummary == null) repo.scriptDraft(id) else null
+        if (recipeSummary == null && scriptSummary == null) {
+            if (repo.scriptEnabledById(id) != null) {
+                throw AgentApiException(
+                    "ENABLED_SCRIPT",
+                    "已启用脚本的凭据不能通过 Agent 修改；请在 App 里修改，或先提交待确认的脚本草稿",
+                )
+            }
+            throw AgentApiException("NOT_FOUND", "找不到配方或脚本：$id")
+        }
         val spec: CredentialSpec
         val origin: String
         val label: String
@@ -639,7 +648,39 @@ internal class AgentApi(
             .put("baseUrl", saved.baseUrl)
             .put("domains", stringsJson(saved.domains))
             .put("status", if (existed) "draft_updated" else "draft_created")
-            .put("warnings", JSONArray())
+            .put("warnings", stringsJson(scriptWarnings(parsed)))
+    }
+
+    /** PUT_SCRIPT 的非致命提示：未使用/未声明的凭据键、未出现的域名、用户脚本误用写回凭据。 */
+    private fun scriptWarnings(script: Script): List<String> {
+        val warnings = mutableListOf<String>()
+        val source = script.script
+        val declared = script.credential.allKeys.toSet()
+        val refs = LinkedHashSet<String>()
+        Regex("host\\s*\\.\\s*credentials\\s*\\.\\s*([A-Za-z0-9_-]+(?:\\.[A-Za-z0-9_-]+)*)")
+            .findAll(source)
+            .mapTo(refs) { it.groupValues[1] }
+        Regex("host\\s*\\.\\s*credentials\\s*\\[\\s*['\"]([A-Za-z0-9_.-]+)['\"]\\s*\\]")
+            .findAll(source)
+            .mapTo(refs) { it.groupValues[1] }
+        for (key in script.credential.cookies) {
+            if (key !in refs) warnings += "凭据键 $key 声明了但脚本里没用到"
+        }
+        for (key in script.credential.secrets) {
+            if (key !in refs) warnings += "凭据键 $key 声明了但脚本里没用到"
+        }
+        refs.filter { it !in declared }.sorted().forEach { key ->
+            warnings += "脚本引用了未声明的凭据键 $key"
+        }
+        for (host in script.domains) {
+            if (!source.contains(host, ignoreCase = true)) {
+                warnings += "域名 $host 声明了但脚本里没出现"
+            }
+        }
+        if (Regex("\\bhost\\s*\\.\\s*updateCredential\\b").containsMatchIn(source)) {
+            warnings += "用户脚本不能写回凭据，host.updateCredential 会报错"
+        }
+        return warnings
     }
 
     private fun deleteScript(params: JSONObject): JSONObject {

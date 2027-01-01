@@ -32,7 +32,7 @@ script: |
     status = {};
   }
   if (statusRes.status !== 200 || status.code !== 0) {
-    return { summary: '查询失败：HTTP ' + statusRes.status };
+    return { success: false, summary: '查询失败：HTTP ' + statusRes.status };
   }
   if (status.data && status.data.signed) {
     return {
@@ -62,4 +62,4 @@ script: |
       balance: (result.data && result.data.balance) || 0
     };
   }
-  return { summary: '签到失败：' + (result.message || ('HTTP ' + signRes.status)) };
+  return { success: false, summary: '签到失败：' + (result.message || ('HTTP ' + signRes.status)) };
