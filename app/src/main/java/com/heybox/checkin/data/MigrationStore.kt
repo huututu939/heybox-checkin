@@ -182,7 +182,16 @@ internal object MigrationSnapshot {
                 options = null,
                 shares = emptySet(),
                 records = platformStore.history(ref),
-                recipeYaml = account.yaml,
+                recipeYaml = if (account.kind == CustomKind.SCRIPT) {
+                    if (account.builtin) null else account.yaml
+                } else {
+                    account.yaml
+                },
+                script = if (account.kind == CustomKind.SCRIPT) {
+                    MigrationScript(builtin = account.builtin, version = account.scriptVersion)
+                } else {
+                    null
+                },
             )
         }
         val shared = SettingsExport.read(context, global)
@@ -331,20 +340,51 @@ internal object MigrationImport {
         wasAdd: Boolean,
         now: Long,
     ): Int {
-        val yaml = account.recipeYaml ?: throw IllegalStateException("缺少自定义配方结构")
-        val recipe = try {
-            com.heybox.checkin.core.recipe.RecipeYaml.parse(yaml)
-        } catch (e: Exception) {
-            throw IllegalStateException("自定义配方校验失败")
-        }
         val customStore = CustomStore(context)
         val ref = AccountRef(Platform.CUSTOM, slot)
         val existingDays = platformStore.history(ref).map { dayKey(it.at) }.toSet()
+        val scriptMeta = account.script
+        val script = if (scriptMeta != null) {
+            if (scriptMeta.builtin) {
+                com.heybox.checkin.core.script.BuiltinScripts.find(context, account.accountId)
+                    ?.takeIf { it.version == scriptMeta.version }
+                    ?: throw IllegalStateException("内置脚本不存在或版本不匹配")
+            } else {
+                val yaml = account.recipeYaml ?: throw IllegalStateException("缺少用户脚本内容")
+                val parsed = runCatching {
+                    com.heybox.checkin.core.script.ScriptYaml.parse(yaml, builtIn = false)
+                }.getOrNull() ?: throw IllegalStateException("用户脚本校验失败")
+                if (parsed.id != account.accountId || parsed.version != scriptMeta.version) {
+                    throw IllegalStateException("用户脚本 id 或版本不一致")
+                }
+                parsed
+            }
+        } else {
+            null
+        }
+        val recipe = if (script == null) {
+            val yaml = account.recipeYaml ?: throw IllegalStateException("缺少自定义配方结构")
+            try {
+                com.heybox.checkin.core.recipe.RecipeYaml.parse(yaml)
+            } catch (e: Exception) {
+                throw IllegalStateException("自定义配方校验失败")
+            }
+        } else {
+            null
+        }
         try {
-            val saved = customStore.enable(recipe, yaml, slot)
-                ?: throw IllegalStateException("自定义槽位不可用")
+            if (script != null) {
+                val yaml = if (scriptMeta!!.builtin) "" else account.recipeYaml.orEmpty()
+                customStore.enableScript(script, yaml, slot, builtin = scriptMeta.builtin)
+                    ?: throw IllegalStateException("自定义槽位不可用")
+            } else {
+                customStore.enable(recipe!!, account.recipeYaml.orEmpty(), slot)
+                    ?: throw IllegalStateException("自定义槽位不可用")
+            }
             customStore.setAlias(ref, account.alias)
-            customStore.setCredentials(recipe.id, recipe.origin, account.cookies.orEmpty())
+            val credentialId = if (script != null) script.id else recipe!!.id
+            val origin = if (script != null) script.origin else recipe!!.origin
+            customStore.setCredentials(credentialId, origin, account.cookies.orEmpty())
             platformStore.setPaused(ref, account.paused)
             platformStore.clearExpired(ref)
             platformStore.clearExpiresAt(ref)

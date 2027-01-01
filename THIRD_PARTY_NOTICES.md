@@ -1,6 +1,6 @@
 # 第三方开源许可
 
-盒签在实现各平台的每日签到、分享任务、请求签名与设备指纹时，参考并移植了下面这些项目。
+盒签在实现各平台的每日签到、分享任务、请求签名与设备指纹时，参考并移植了下面这些项目，并直接内嵌了脚本运行时使用的 QuickJS。
 它们均以 MIT License 发布；按 MIT 的要求，分发本应用时需要保留下面的版权与许可声明。
 
 ---
@@ -453,6 +453,42 @@ SOFTWARE.
 MIT License
 
 Copyright (c) 2026 HMuSeaB
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+## QuickJS (quickjs-ng)
+
+- 仓库：https://github.com/quickjs-ng/quickjs
+- 版本：v0.19.0（源码内嵌在 `app/src/main/cpp/quickjs`）
+- 版权：Copyright (c) 2017-2026 Fabrice Bellard；Copyright (c) 2017-2024 Charlie Gordon；Copyright (c) 2023-2026 Ben Noordhuis；Copyright (c) 2023-2026 Saúl Ibarra Corretgé
+- 用到的地方：自定义脚本运行时的 JavaScript 引擎（直接内嵌，MIT License）
+
+```
+MIT License
+
+Copyright (c) 2017-2026 Fabrice Bellard
+Copyright (c) 2017-2024 Charlie Gordon
+Copyright (c) 2023-2026 Ben Noordhuis
+Copyright (c) 2023-2026 Saúl Ibarra Corretgé
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

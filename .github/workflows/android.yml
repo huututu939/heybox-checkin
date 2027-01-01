@@ -17,7 +17,7 @@ jobs:
   build:
     name: Test & build debug
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -29,6 +29,11 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Install Android NDK & CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "cmake;3.31.6" > /dev/null
+
 
       - name: Unit tests
         run: ./gradlew testDebugUnitTest --stacktrace

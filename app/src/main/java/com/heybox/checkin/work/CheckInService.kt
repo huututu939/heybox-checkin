@@ -530,7 +530,7 @@ class CheckInService : Service() {
                 ref,
                 false,
                 if (ref.platform == Platform.CUSTOM) {
-                    "自定义配方凭据还没填完，打开 App 补全后再执行"
+                    "自定义配方或脚本凭据还没填完，打开 App 补全后再执行"
                 } else {
                     "还没有登录${ref.platform.label}账号，打开 App 登录一次再开启定时"
                 },

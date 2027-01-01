@@ -97,7 +97,7 @@ internal fun PlatformPickerScreen(
             }
             RowDivider(inset = 60.dp)
             NativeListRow(
-                title = "自定义配方",
+                title = "配方与脚本",
                 subtitle = null,
                 showDivider = false,
                 leading = {
@@ -108,7 +108,7 @@ internal fun PlatformPickerScreen(
                         PlatformIcon(
                             platform = Platform.CUSTOM,
                             iconSize = 20,
-                            description = "自定义配方",
+                            description = "配方与脚本",
                             boxed = false,
                         )
                     }

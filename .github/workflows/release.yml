@@ -15,7 +15,7 @@ jobs:
   release:
     name: Build signed APK & publish
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       # 需要完整历史：版本校验要读上一个 tag 里的 versionCode
       - uses: actions/checkout@v7
@@ -30,6 +30,11 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Install Android NDK & CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" "cmake;3.31.6" > /dev/null
+
 
       # tag 不经过 main 的 CI，发版前自己跑一遍单测，别把坏包发出去
       - name: Unit tests

@@ -6,19 +6,35 @@ import com.heybox.checkin.core.recipe.Recipe
 import com.heybox.checkin.core.recipe.RecipeValidationException
 import com.heybox.checkin.core.recipe.RecipeYaml
 import com.heybox.checkin.core.recipe.initiallyRequiredCredentialKeys
+import com.heybox.checkin.core.script.BUILTIN_SCRIPT_ID_PREFIX
+import com.heybox.checkin.core.script.BuiltinScripts
+import com.heybox.checkin.core.script.MAX_SCRIPT_YAML_BYTES
+import com.heybox.checkin.core.script.Script
+import com.heybox.checkin.core.script.ScriptKv
+import com.heybox.checkin.core.script.ScriptYaml
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
 
-/** 一个已启用的自定义配方账号（一个槽位一份配方）。 */
+/** CUSTOM 槽位的两种类型：配方（现有）与脚本（新增）。 */
+internal enum class CustomKind { RECIPE, SCRIPT }
+
+/** 一个已启用的自定义配方 / 脚本账号（一个槽位一份）。 */
 internal data class CustomAccount(
     val slot: Int,
+    val kind: CustomKind = CustomKind.RECIPE,
+    /** 配方 id 或脚本 id：两者共享命名空间。 */
     val recipeId: String,
     val name: String,
     val baseUrl: String,
+    /** 配方 YAML，或用户导入的脚本 YAML；内置脚本的定义随 APK，这里为空。 */
     val yaml: String,
     val alias: String = "",
     val enabledAt: Long = 0L,
+    /** 内置/用户脚本的版本；配方为 0。 */
+    val scriptVersion: Int = 0,
+    /** 是否内置脚本（定义来自 assets/scripts）。 */
+    val builtin: Boolean = false,
 )
 
 /** 一份配方草稿：粘贴/导入或 Agent 写入，尚未启用或待用户确认更新。 */
@@ -42,7 +58,8 @@ internal data class CustomDraft(
  */
 internal class CustomStore(context: Context) {
 
-    private val prefs = context.applicationContext
+    private val appContext = context.applicationContext
+    private val prefs = appContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val box = SecretBox(ALIAS)
 
@@ -56,17 +73,29 @@ internal class CustomStore(context: Context) {
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
                 val slot = item.optInt("slot", -1)
                 if (slot !in 0 until MAX_CUSTOM_SLOTS) return@mapNotNull null
+                val kind = when (item.optString("kind", "recipe")) {
+                    "script" -> CustomKind.SCRIPT
+                    "recipe", "" -> CustomKind.RECIPE
+                    else -> return@mapNotNull null
+                }
                 val id = item.optString("id").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val yaml = item.optString("yaml")
-                if (yaml.isBlank()) return@mapNotNull null
+                val builtin = item.optBoolean("builtin", false)
+                val scriptVersion = item.optInt("scriptVersion", 0)
+                if (kind == CustomKind.RECIPE && yaml.isBlank()) return@mapNotNull null
+                if (kind == CustomKind.SCRIPT && !builtin && yaml.isBlank()) return@mapNotNull null
+                if (kind == CustomKind.SCRIPT && builtin && scriptVersion <= 0) return@mapNotNull null
                 CustomAccount(
                     slot = slot,
+                    kind = kind,
                     recipeId = id,
                     name = item.optString("name").trim().take(40),
                     baseUrl = item.optString("baseUrl").trim().take(240),
                     yaml = yaml,
                     alias = item.optString("alias").trim().take(20),
                     enabledAt = item.optLong("enabledAt", 0L),
+                    scriptVersion = scriptVersion,
+                    builtin = builtin,
                 )
             }.sortedBy { it.slot }
         }.getOrDefault(emptyList())
@@ -77,7 +106,22 @@ internal class CustomStore(context: Context) {
 
     fun recipeFor(ref: AccountRef): Recipe? {
         val account = account(ref) ?: return null
+        if (account.kind != CustomKind.RECIPE) return null
         return parseRecipe(account.yaml)
+    }
+
+    /** 脚本定义：内置脚本来自 assets/scripts，用户脚本来自账号里的 YAML。 */
+    fun scriptFor(ref: AccountRef): Script? = account(ref)?.let(::scriptFor)
+
+    fun scriptFor(account: CustomAccount): Script? {
+        if (account.kind != CustomKind.SCRIPT) return null
+        return if (account.builtin) {
+            BuiltinScripts.find(appContext, account.recipeId)
+                ?.takeIf { it.version == account.scriptVersion }
+        } else {
+            runCatching { ScriptYaml.parse(account.yaml, builtIn = false) }.getOrNull()
+                ?.takeIf { it.id == account.recipeId }
+        }
     }
 
     fun parseRecipe(yaml: String): Recipe? =
@@ -90,6 +134,8 @@ internal class CustomStore(context: Context) {
      */
     fun enable(recipe: Recipe, yaml: String, slot: Int, now: Long = System.currentTimeMillis()): CustomAccount? {
         if (slot !in 0 until MAX_CUSTOM_SLOTS) return null
+        if (recipe.id.startsWith(BUILTIN_SCRIPT_ID_PREFIX)) return null
+        if (accounts().any { it.kind == CustomKind.SCRIPT && it.recipeId == recipe.id }) return null
         val list = accounts().toMutableList()
         val existing = list.firstOrNull { it.slot == slot }
         val alias = if (existing != null && existing.recipeId == recipe.id) existing.alias else ""
@@ -101,6 +147,7 @@ internal class CustomStore(context: Context) {
         }
         val account = CustomAccount(
             slot = slot,
+            kind = CustomKind.RECIPE,
             recipeId = recipe.id,
             name = recipe.name,
             baseUrl = recipe.baseUrl,
@@ -111,7 +158,63 @@ internal class CustomStore(context: Context) {
         list.removeAll { it.slot == slot }
         list += account
         setAccounts(list)
+        if (existing != null && existing.kind == CustomKind.SCRIPT && existing.recipeId != recipe.id) {
+            clearScriptKvIfUnused(existing.recipeId)
+        }
         removeDraft(recipe.id)
+        return account
+    }
+
+    /**
+     * 启用一份脚本到指定槽位。
+     *
+     * [builtin] 为 true 时 [yaml] 可为空（定义随 APK）；用户脚本必须带合法 YAML 且 id 与之一致。
+     * 配方与脚本共享 id 命名空间：同 id 已作为另一种类型存在时拒绝。
+     */
+    fun enableScript(
+        script: Script,
+        yaml: String,
+        slot: Int,
+        builtin: Boolean = false,
+        now: Long = System.currentTimeMillis(),
+    ): CustomAccount? {
+        if (slot !in 0 until MAX_CUSTOM_SLOTS) return null
+        if (builtin != script.builtIn) return null
+        if (yaml.toByteArray(Charsets.UTF_8).size > MAX_SCRIPT_YAML_BYTES) return null
+        if (!builtin) {
+            val parsed = runCatching { ScriptYaml.parse(yaml, builtIn = false) }.getOrNull() ?: return null
+            if (parsed.id != script.id) return null
+            if (drafts().any { it.recipeId == script.id }) return null
+        }
+        val list = accounts().toMutableList()
+        if (list.any { it.kind == CustomKind.RECIPE && it.recipeId == script.id }) return null
+        val existing = list.firstOrNull { it.slot == slot }
+        val alias = if (existing != null && existing.recipeId == script.id) existing.alias else ""
+        if (existing != null) {
+            val oldOrigin = NetworkGuard.originOf(existing.baseUrl)
+            if (oldOrigin != null && (existing.recipeId != script.id || oldOrigin != script.origin)) {
+                prefs.edit().remove(credentialKey(existing.recipeId, oldOrigin)).apply()
+            }
+        }
+        val account = CustomAccount(
+            slot = slot,
+            kind = CustomKind.SCRIPT,
+            recipeId = script.id,
+            name = script.name,
+            baseUrl = script.baseUrl,
+            yaml = if (builtin) "" else yaml,
+            alias = alias,
+            enabledAt = now,
+            scriptVersion = script.version,
+            builtin = builtin,
+        )
+        list.removeAll { it.slot == slot }
+        list += account
+        setAccounts(list)
+        if (existing != null && existing.kind == CustomKind.SCRIPT && existing.recipeId != script.id) {
+            clearScriptKvIfUnused(existing.recipeId)
+        }
+        if (!builtin) removeDraft(script.id)
         return account
     }
 
@@ -129,6 +232,7 @@ internal class CustomStore(context: Context) {
         }
         val list = accounts().filterNot { it.slot == ref.slot }
         setAccounts(list)
+        if (account.kind == CustomKind.SCRIPT) clearScriptKvIfUnused(account.recipeId)
     }
 
     private fun setAccounts(list: List<CustomAccount>) {
@@ -137,12 +241,24 @@ internal class CustomStore(context: Context) {
             array.put(
                 JSONObject().apply {
                     put("slot", account.slot)
-                    put("id", account.recipeId)
-                    put("name", account.name)
-                    put("baseUrl", account.baseUrl)
-                    put("yaml", account.yaml)
-                    put("alias", account.alias)
-                    put("enabledAt", account.enabledAt)
+                    if (account.kind == CustomKind.SCRIPT) {
+                        put("kind", "script")
+                        put("id", account.recipeId)
+                        put("name", account.name)
+                        put("baseUrl", account.baseUrl)
+                        if (!account.builtin) put("yaml", account.yaml)
+                        put("alias", account.alias)
+                        put("enabledAt", account.enabledAt)
+                        put("scriptVersion", account.scriptVersion)
+                        put("builtin", account.builtin)
+                    } else {
+                        put("id", account.recipeId)
+                        put("name", account.name)
+                        put("baseUrl", account.baseUrl)
+                        put("yaml", account.yaml)
+                        put("alias", account.alias)
+                        put("enabledAt", account.enabledAt)
+                    }
                 },
             )
         }
@@ -178,6 +294,12 @@ internal class CustomStore(context: Context) {
     /** 保存一份草稿；超过上限淘汰最旧的。YAML 不合法时抛 [RecipeValidationException]。 */
     fun putDraft(yaml: String, now: Long = System.currentTimeMillis()): CustomDraft {
         val recipe = RecipeYaml.parse(yaml)
+        if (recipe.id.startsWith(BUILTIN_SCRIPT_ID_PREFIX)) {
+            throw RecipeValidationException("id", "$BUILTIN_SCRIPT_ID_PREFIX 前缀保留给内置脚本")
+        }
+        if (accounts().any { it.kind == CustomKind.SCRIPT && it.recipeId == recipe.id }) {
+            throw RecipeValidationException("id", "脚本已使用这个 id")
+        }
         val list = drafts().toMutableList()
         list.removeAll { it.recipeId == recipe.id }
         val draft = CustomDraft(
@@ -242,12 +364,24 @@ internal class CustomStore(context: Context) {
      */
     fun hasCredentials(ref: AccountRef): Boolean {
         val account = account(ref) ?: return false
-        val recipe = parseRecipe(account.yaml) ?: return false
-        val required = recipe.initiallyRequiredCredentialKeys()
-        if (required.isEmpty()) return true
-        val origin = NetworkGuard.originOf(account.baseUrl) ?: return false
-        val stored = credentialsFor(account.recipeId, origin)
-        return required.all { !stored[it].isNullOrBlank() }
+        return when (account.kind) {
+            CustomKind.RECIPE -> {
+                val recipe = parseRecipe(account.yaml) ?: return false
+                val required = recipe.initiallyRequiredCredentialKeys()
+                if (required.isEmpty()) return true
+                val origin = NetworkGuard.originOf(account.baseUrl) ?: return false
+                val stored = credentialsFor(account.recipeId, origin)
+                required.all { !stored[it].isNullOrBlank() }
+            }
+            CustomKind.SCRIPT -> {
+                val script = scriptFor(account) ?: return false
+                val required = script.requiredCredentialKeys()
+                if (required.isEmpty()) return true
+                val origin = NetworkGuard.originOf(account.baseUrl) ?: return false
+                val stored = credentialsFor(account.recipeId, origin)
+                required.all { !stored[it].isNullOrBlank() }
+            }
+        }
     }
 
     fun credentialsFor(recipeId: String, origin: String): Map<String, String> {
@@ -288,6 +422,11 @@ internal class CustomStore(context: Context) {
 
     fun setAllowHttpDomains(domains: Set<String>) {
         prefs.edit().putStringSet(KEY_HTTP_ALLOW, domains.toSet()).apply()
+    }
+
+    private fun clearScriptKvIfUnused(scriptId: String) {
+        if (accounts().any { it.kind == CustomKind.SCRIPT && it.recipeId == scriptId }) return
+        ScriptKv(appContext, scriptId).clear()
     }
 
     private fun credentialKey(recipeId: String, origin: String): String {

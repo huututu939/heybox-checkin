@@ -16,6 +16,11 @@ internal data class MigrationHeyboxCredential(
     val tokenId: String,
 )
 
+internal data class MigrationScript(
+    val builtin: Boolean,
+    val version: Int,
+)
+
 internal data class MigrationAccount(
     val platform: Platform,
     val slot: Int,
@@ -33,8 +38,10 @@ internal data class MigrationAccount(
     /** 小黑盒槽位启用的分享任务 id；其它平台为空。 */
     val shares: Set<String>,
     val records: List<RunRecord>,
-    /** 自定义配方的 YAML 结构；其它平台为 null。 */
+    /** 自定义配方或用户脚本的 YAML 结构；内置脚本与其它平台为 null。 */
     val recipeYaml: String? = null,
+    /** 自定义脚本的元信息；配方与其它平台为 null。 */
+    val script: MigrationScript? = null,
 ) {
     val label: String
         get() = alias.ifBlank {
@@ -164,6 +171,15 @@ internal object MigrationPackage {
                                     )
                                     account.options?.let { put("options", it.toJson()) }
                                     account.recipeYaml?.let { put("recipe", it) }
+                                    account.script?.let { script ->
+                                        put(
+                                            "script",
+                                            JSONObject().apply {
+                                                put("builtin", script.builtin)
+                                                put("version", script.version)
+                                            },
+                                        )
+                                    }
                                 }
                                 put(
                                     "records",
@@ -288,6 +304,7 @@ internal object MigrationPackage {
         val options: PlatformOptions?
         val shares: Set<String>
         val recipeYaml: String?
+        val script: MigrationScript?
         if (platform == Platform.HEYBOX) {
             val heyboxId = credential.optString("heyboxId").trim()
             val pkey = credential.optString("pkey")
@@ -299,6 +316,7 @@ internal object MigrationPackage {
             cookies = null
             options = null
             recipeYaml = null
+            script = null
             val sharesArray = item.optJSONArray("shares")
             shares = buildSet {
                 if (sharesArray != null) {
@@ -319,15 +337,37 @@ internal object MigrationPackage {
             }
             if (map.isEmpty() && platform != Platform.CUSTOM) return null
             if (platform == Platform.CUSTOM) {
-                val recipe = item.optString("recipe")
-                if (recipe.isBlank() || recipe.length > 256 * 1024) return null
-                val parsed = runCatching {
-                    com.heybox.checkin.core.recipe.RecipeYaml.parse(recipe)
-                }.getOrNull() ?: return null
-                if (parsed.id != accountId) return null
-                recipeYaml = recipe
+                val scriptObj = item.optJSONObject("script")
+                if (scriptObj != null) {
+                    val builtin = scriptObj.optBoolean("builtin", false)
+                    val version = scriptObj.optInt("version", 0)
+                    if (version <= 0) return null
+                    if (builtin) {
+                        script = MigrationScript(builtin = true, version = version)
+                        recipeYaml = null
+                    } else {
+                        val yaml = item.optString("recipe")
+                        if (yaml.isBlank() || yaml.length > 256 * 1024) return null
+                        val parsed = runCatching {
+                            com.heybox.checkin.core.script.ScriptYaml.parse(yaml, builtIn = false)
+                        }.getOrNull() ?: return null
+                        if (parsed.id != accountId || parsed.version != version) return null
+                        script = MigrationScript(builtin = false, version = version)
+                        recipeYaml = yaml
+                    }
+                } else {
+                    val recipe = item.optString("recipe")
+                    if (recipe.isBlank() || recipe.length > 256 * 1024) return null
+                    val parsed = runCatching {
+                        com.heybox.checkin.core.recipe.RecipeYaml.parse(recipe)
+                    }.getOrNull() ?: return null
+                    if (parsed.id != accountId) return null
+                    recipeYaml = recipe
+                    script = null
+                }
             } else {
                 recipeYaml = null
+                script = null
             }
             heybox = null
             cookies = map
@@ -354,6 +394,7 @@ internal object MigrationPackage {
             shares = shares,
             records = records,
             recipeYaml = recipeYaml,
+            script = script,
         )
     }
 

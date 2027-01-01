@@ -114,9 +114,15 @@ internal class AndroidAgentRepository(context: Context) : AgentRepository {
         )
     }
 
-    override fun drafts(): List<AgentRecipeSummary> = store.drafts().map(::draftSummary)
+    private fun isScriptId(id: String): Boolean =
+        id.startsWith(com.heybox.checkin.core.script.BUILTIN_SCRIPT_ID_PREFIX) ||
+            store.accounts().any { it.kind == CustomKind.SCRIPT && it.recipeId == id }
 
-    override fun enabled(): List<AgentRecipeSummary> = store.accounts().map(::enabledSummary)
+    override fun drafts(): List<AgentRecipeSummary> =
+        store.drafts().filterNot { isScriptId(it.recipeId) }.map(::draftSummary)
+
+    override fun enabled(): List<AgentRecipeSummary> =
+        store.accounts().filter { it.kind == CustomKind.RECIPE }.map(::enabledSummary)
 
     override fun draft(id: String): AgentRecipeSummary? = drafts().firstOrNull { it.id == id }
 
@@ -131,14 +137,20 @@ internal class AndroidAgentRepository(context: Context) : AgentRepository {
     }
 
     override fun credentials(recipeId: String, origin: String): Map<String, String> =
-        store.credentialsFor(recipeId, origin)
+        if (isScriptId(recipeId)) emptyMap() else store.credentialsFor(recipeId, origin)
 
-    override fun setCredentials(recipeId: String, origin: String, values: Map<String, String>) =
+    override fun setCredentials(recipeId: String, origin: String, values: Map<String, String>) {
+        if (isScriptId(recipeId)) {
+            throw IllegalArgumentException("脚本凭据不能通过配方接口修改")
+        }
         store.setCredentials(recipeId, origin, values)
+    }
 
     override fun allowHttpDomains(): Set<String> = store.allowHttpDomains()
 
-    override fun accounts(): List<AgentAccountSummary> = store.accounts().map { account ->
+    override fun accounts(): List<AgentAccountSummary> = store.accounts()
+        .filter { it.kind == CustomKind.RECIPE }
+        .map { account ->
         val ref = AccountRef(Platform.CUSTOM, account.slot)
         val recipe = store.parseRecipe(account.yaml)
         val spec = recipe?.credential ?: CredentialSpec()

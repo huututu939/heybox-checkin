@@ -1232,6 +1232,9 @@ internal fun HomeScreen(
                 onRelogin = { ref ->
                     if (ref.platform == Platform.HEYBOX) {
                         onReloginAccount(ref)
+                    } else if (ref.platform == Platform.CUSTOM) {
+                        customSlot = ref.slot
+                        showCustom = true
                     } else {
                         reloginRef = ref
                         loginPlatform = ref.platform
@@ -1432,6 +1435,9 @@ internal fun HomeScreen(
                 onRelogin = { ref ->
                     if (ref.platform == Platform.HEYBOX) {
                         onReloginAccount(ref)
+                    } else if (ref.platform == Platform.CUSTOM) {
+                        customSlot = ref.slot
+                        showCustom = true
                     } else {
                         reloginRef = ref
                         loginPlatform = ref.platform

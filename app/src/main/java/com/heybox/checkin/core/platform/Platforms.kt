@@ -27,8 +27,10 @@ import com.heybox.checkin.core.platform.weibo.WeiboClient
 import com.heybox.checkin.core.platform.workbuddy.WorkBuddyClient
 import com.heybox.checkin.core.platform.zaimanhua.ZaimanhuaClient
 import com.heybox.checkin.core.recipe.RecipeClient
+import com.heybox.checkin.core.script.ScriptRunner
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AppLog
+import com.heybox.checkin.data.CustomKind
 import com.heybox.checkin.data.CustomStore
 import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.data.Platform
@@ -109,19 +111,38 @@ internal object Platforms {
                     if (currentRef == null) {
                         PlatformRunResult.failure("缺少账号引用", FailureKind.OTHER)
                     } else {
-                        val recipeStore = CustomStore(context)
-                        val recipe = recipeStore.recipeFor(currentRef)
-                        if (recipe == null) {
+                        val customStore = CustomStore(context)
+                        val account = customStore.account(currentRef)
+                        if (account == null) {
                             PlatformRunResult.failure("自定义配方不存在或校验失败", FailureKind.OTHER)
+                        } else if (account.kind == CustomKind.SCRIPT) {
+                            val script = customStore.scriptFor(account)
+                            if (script == null) {
+                                PlatformRunResult.failure("脚本不存在或校验失败", FailureKind.OTHER)
+                            } else {
+                                onStage("脚本执行")
+                                ScriptRunner.runDaily(
+                                    context = context,
+                                    script = script,
+                                    credentials = cookies,
+                                    transport = transport,
+                                    onStage = onStage,
+                                )
+                            }
                         } else {
-                            RecipeClient.runDaily(
-                                recipe = recipe,
-                                credentials = cookies,
-                                transport = transport,
-                                allowHttpDomains = recipeStore.allowHttpDomains(),
-                                slot = currentRef.slot.toLong(),
-                                userAgent = http.defaultUserAgent,
-                            )
+                            val recipe = customStore.recipeFor(currentRef)
+                            if (recipe == null) {
+                                PlatformRunResult.failure("自定义配方不存在或校验失败", FailureKind.OTHER)
+                            } else {
+                                RecipeClient.runDaily(
+                                    recipe = recipe,
+                                    credentials = cookies,
+                                    transport = transport,
+                                    allowHttpDomains = customStore.allowHttpDomains(),
+                                    slot = currentRef.slot.toLong(),
+                                    userAgent = http.defaultUserAgent,
+                                )
+                            }
                         }
                     }
                 }

@@ -65,6 +65,8 @@ import com.heybox.checkin.core.recipe.RecipeResult
 import com.heybox.checkin.core.recipe.RecipeValidationException
 import com.heybox.checkin.core.recipe.RecipeYaml
 import com.heybox.checkin.core.recipe.initiallyRequiredCredentialKeys
+import com.heybox.checkin.core.script.Script
+import com.heybox.checkin.data.CustomKind
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AgentModeState
 import com.heybox.checkin.data.AccountRegistry
@@ -98,7 +100,17 @@ private sealed interface CustomRoute {
     ) : CustomRoute
     data class Detail(val slot: Int) : CustomRoute
     data object Agent : CustomRoute
+    data class ScriptImport(val yaml: String = "") : CustomRoute
+    data class ScriptReview(
+        val script: Script,
+        val yaml: String,
+        val builtin: Boolean,
+    ) : CustomRoute
+    data class ScriptDetail(val slot: Int) : CustomRoute
+    data class ScriptLogs(val slot: Int) : CustomRoute
 }
+
+internal enum class CustomListTab { RECIPE, SCRIPT }
 
 /**
  * 自定义配方：入口在「添加平台」页末尾。
@@ -115,9 +127,15 @@ internal fun CustomRecipeScreen(
 ) {
     val context = LocalContext.current
     val store = remember { CustomStore(context) }
+    var listTab by remember { mutableStateOf(CustomListTab.RECIPE) }
     var route by remember {
         mutableStateOf<CustomRoute>(
-            if (initialSlot != null) CustomRoute.Detail(initialSlot) else CustomRoute.List,
+            when {
+                initialSlot == null -> CustomRoute.List
+                store.account(AccountRef(Platform.CUSTOM, initialSlot))?.kind == CustomKind.SCRIPT ->
+                    CustomRoute.ScriptDetail(initialSlot)
+                else -> CustomRoute.Detail(initialSlot)
+            },
         )
     }
     var tick by remember { mutableIntStateOf(0) }
@@ -126,6 +144,15 @@ internal fun CustomRecipeScreen(
     fun closeDetail() {
         // 从账号详情直接进来的：返回直接回来源页，不用先经过配方列表
         if (initialSlot != null) onBack() else route = CustomRoute.List
+    }
+
+    fun closeScriptDetail() {
+        if (initialSlot != null) {
+            onBack()
+        } else {
+            listTab = CustomListTab.SCRIPT
+            route = CustomRoute.List
+        }
     }
 
     fun goBack() {
@@ -146,6 +173,19 @@ internal fun CustomRecipeScreen(
                 ReviewOrigin.Detail -> current.updateSlot?.let { CustomRoute.Detail(it) } ?: CustomRoute.List
                 ReviewOrigin.Import -> CustomRoute.Import(current.yaml, current.updateSlot)
             }
+            is CustomRoute.ScriptImport -> {
+                listTab = CustomListTab.SCRIPT
+                CustomRoute.List
+            }
+            is CustomRoute.ScriptReview -> {
+                listTab = CustomListTab.SCRIPT
+                if (current.builtin) CustomRoute.List else CustomRoute.ScriptImport(current.yaml)
+            }
+            is CustomRoute.ScriptDetail -> {
+                closeScriptDetail()
+                return
+            }
+            is CustomRoute.ScriptLogs -> CustomRoute.ScriptDetail(current.slot)
         }
     }
 
@@ -156,6 +196,8 @@ internal fun CustomRecipeScreen(
             context = context,
             store = store,
             tick = tick,
+            listTab = listTab,
+            onListTabChange = { listTab = it },
             onBack = onBack,
             onImport = { route = CustomRoute.Import(yaml = it ?: "", updateSlot = null) },
             onOpenDraft = { draft ->
@@ -171,6 +213,9 @@ internal fun CustomRecipeScreen(
             },
             onOpenAccount = { route = CustomRoute.Detail(it.slot) },
             onAgent = { route = CustomRoute.Agent },
+            onScriptImport = { yaml -> route = CustomRoute.ScriptImport(yaml = yaml.orEmpty()) },
+            onOpenScriptAccount = { route = CustomRoute.ScriptDetail(it.slot) },
+            onOpenBuiltinScript = { script -> route = CustomRoute.ScriptReview(script, "", builtin = true) },
         )
         is CustomRoute.Import -> RecipeImportPage(
             context = context,
@@ -211,6 +256,43 @@ internal fun CustomRecipeScreen(
             },
         )
         CustomRoute.Agent -> AgentModeScreen(onBack = { route = CustomRoute.List; refresh() })
+        is CustomRoute.ScriptImport -> ScriptImportPage(
+            context = context,
+            initialYaml = current.yaml,
+            onBack = { goBack() },
+            onParsed = { script, yaml -> route = CustomRoute.ScriptReview(script, yaml, builtin = false) },
+        )
+        is CustomRoute.ScriptReview -> ScriptReviewPage(
+            context = context,
+            store = store,
+            script = current.script,
+            yaml = current.yaml,
+            builtin = current.builtin,
+            onBack = { goBack() },
+            onEnabled = { slot ->
+                onAccountsChanged()
+                refresh()
+                listTab = CustomListTab.SCRIPT
+                route = CustomRoute.ScriptDetail(slot)
+            },
+        )
+        is CustomRoute.ScriptDetail -> ScriptDetailPage(
+            context = context,
+            store = store,
+            slot = current.slot,
+            tick = tick,
+            onBack = { closeScriptDetail() },
+            onRefresh = { refresh() },
+            onAccountsChanged = onAccountsChanged,
+            onOpenLog = { route = CustomRoute.ScriptLogs(current.slot) },
+            onDeleted = {
+                onAccountsChanged()
+                refresh()
+                listTab = CustomListTab.SCRIPT
+                if (initialSlot != null) onBack() else route = CustomRoute.List
+            },
+        )
+        is CustomRoute.ScriptLogs -> LogScreen(onBack = { route = CustomRoute.ScriptDetail(current.slot) })
     }
 }
 
@@ -221,13 +303,20 @@ private fun CustomRecipeListPage(
     context: Context,
     store: CustomStore,
     tick: Int,
+    listTab: CustomListTab,
+    onListTabChange: (CustomListTab) -> Unit,
     onBack: () -> Unit,
     onImport: (String?) -> Unit,
     onOpenDraft: (CustomDraft) -> Unit,
     onOpenAccount: (CustomAccount) -> Unit,
     onAgent: () -> Unit,
+    onScriptImport: (String?) -> Unit,
+    onOpenScriptAccount: (CustomAccount) -> Unit,
+    onOpenBuiltinScript: (Script) -> Unit,
 ) {
-    val accounts = remember(tick) { store.accounts() }
+    val accounts = remember(tick) {
+        store.accounts().filter { it.kind == CustomKind.RECIPE }
+    }
     val accountReady = remember(tick) {
         accounts.associate { it.slot to store.hasCredentials(AccountRef(Platform.CUSTOM, it.slot)) }
     }
@@ -244,7 +333,27 @@ private fun CustomRecipeListPage(
         BackRow(onBack)
         Spacer(Modifier.height(10.dp))
         Text("自定义配方", style = AppType.pageTitle, color = Ink.ink)
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(12.dp))
+        SegmentedControl(
+            options = CustomListTab.entries,
+            selected = listTab,
+            onSelect = onListTabChange,
+            label = { if (it == CustomListTab.RECIPE) "配方" else "脚本" },
+        )
+        Spacer(Modifier.height(14.dp))
+
+        if (listTab == CustomListTab.SCRIPT) {
+            ScriptListContent(
+                context = context,
+                store = store,
+                tick = tick,
+                onImport = onScriptImport,
+                onOpenAccount = onOpenScriptAccount,
+                onOpenBuiltin = onOpenBuiltinScript,
+            )
+            Spacer(Modifier.height(30.dp))
+            return@Column
+        }
 
         if (accounts.isEmpty() && drafts.isEmpty()) {
             PanelBlock {
@@ -1130,7 +1239,7 @@ internal fun OutlineButton(
 private fun Modifier.semanticsRole(): Modifier = this
 
 @Composable
-private fun SummaryLine(label: String, value: String, mono: Boolean = false) {
+internal fun SummaryLine(label: String, value: String, mono: Boolean = false) {
     Row(verticalAlignment = Alignment.Top, modifier = Modifier.padding(vertical = 4.dp)) {
         Text(
             label,
@@ -1152,7 +1261,7 @@ private fun SummaryLine(label: String, value: String, mono: Boolean = false) {
 }
 
 @Composable
-private fun NoticeBox(title: String, body: String, color: Color) {
+internal fun NoticeBox(title: String, body: String, color: Color) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1240,7 +1349,7 @@ private fun TestResultCard(recipe: Recipe, result: RecipeResult) {
 }
 
 @Composable
-private fun DetailActionRow(
+internal fun DetailActionRow(
     text: String,
     danger: Boolean = false,
     onClick: () -> Unit,
@@ -1307,7 +1416,7 @@ internal fun AgentGlyph(iconSize: Int = 32) {
     }
 }
 
-private fun hostOf(url: String): String =
+internal fun hostOf(url: String): String =
     url.substringAfter("://").substringBefore('/').ifBlank { url }
 
 private fun credentialSummary(recipe: Recipe): String {

@@ -240,14 +240,17 @@ class MainActivitySmokeTest {
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("正在申请登录授权…").fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodesWithText("申请登录授权失败，请检查网络后重试")
-                    .fetchSemanticsNodes().isNotEmpty()
+                    .fetchSemanticsNodes().isNotEmpty() ||
+                // 网络正常时申请很快就成功，进入网页授权页：此时「正在申请」已经收起
+                compose.onAllNodesWithText("复制链接").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("国际版").performClick()
         compose.onNodeWithText("登录WorkBuddy").assertExists()
         compose.waitUntil(10_000) {
             compose.onAllNodesWithText("正在申请登录授权…").fetchSemanticsNodes().isNotEmpty() ||
                 compose.onAllNodesWithText("申请登录授权失败，请检查网络后重试")
-                    .fetchSemanticsNodes().isNotEmpty()
+                    .fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText("复制链接").fetchSemanticsNodes().isNotEmpty()
         }
     }
 
@@ -372,4 +375,20 @@ class MainActivitySmokeTest {
         }
         assertEquals("返回时今天页的整页进场被重播了", 0, lost)
     }
+    @Test
+    fun 自定义配方页能切到脚本并进入导入() {
+        launch("preview_custom_recipe" to true)
+
+        compose.onNodeWithText("脚本").performClick()
+        compose.mainClock.advanceTimeBy(600L)
+        compose.waitForIdle()
+        compose.onNodeWithText("粘贴 / 导入脚本 YAML").assertExists()
+
+        compose.onNodeWithText("粘贴 / 导入脚本 YAML").performClick()
+        compose.mainClock.advanceTimeBy(600L)
+        compose.waitForIdle()
+        compose.onNodeWithText("粘贴脚本").assertExists()
+        compose.onNodeWithText("解析并校验").assertExists()
+    }
+
 }

@@ -13,6 +13,16 @@ android {
     // backdrop 2.0.2 又要求 37.2。缺平台包时 AGP 会自己下载。
     compileSdkMinor = 2
 
+    // QuickJS 脚本运行时（PoC / 接入骨架）用 NDK + CMake 从源码构建四 ABI 原生库。
+    ndkVersion = "30.0.16248370"
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.heybox.checkin"
         minSdk = 26
@@ -24,6 +34,19 @@ android {
         buildConfigField("boolean", "PREVIEW_ENABLED", "true")
         // UI 回归测试要能起真正的 Activity
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        externalNativeBuild {
+            cmake {
+                // C++ 运行时静态链接，不多带一个 libc++_shared.so。
+                arguments += listOf("-DANDROID_STL=c++_static")
+                cppFlags += listOf("-std=c++17")
+            }
+        }
+        ndk {
+            // QuickJS 四 ABI 会把 APK 撑到 +3.13MiB；砍掉几乎没有真机的 32 位 x86，
+            // 保留 arm64 / armv7 真机与 x86_64 模拟器，增量约 +2.30MiB。
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     // 发布签名：keystore.properties 不进仓库，换机器时把 keystore 与属性文件一起带走，

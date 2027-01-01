@@ -17,8 +17,10 @@ internal object BackupRestore {
         val records: List<RunRecord>,
         /** 本机还没有的天数。 */
         val newDays: Int,
-        /** 自定义配方备份：本机还没有这个配方时，用这份 YAML 建一个待填凭据的账号。 */
+        /** 自定义配方/用户脚本备份：本机还没有时，用这份 YAML 建一个待填凭据的账号。 */
         val customRecipeYaml: String? = null,
+        /** 内置脚本备份：本机还没有时，按 id 启用随 APK 分发的脚本。 */
+        val customBuiltinScriptId: String? = null,
     )
 
     data class Plan(
@@ -58,12 +60,21 @@ internal object BackupRestore {
     fun apply(context: Context, plan: Plan, overwrite: Boolean) {
         plan.matches.forEach { match ->
             val yaml = match.customRecipeYaml
-            if (yaml != null && match.ref.platform == Platform.CUSTOM) {
-                val recipe = runCatching {
-                    com.heybox.checkin.core.recipe.RecipeYaml.parse(yaml)
-                }.getOrNull() ?: return@forEach
+            if (match.ref.platform == Platform.CUSTOM && match.customBuiltinScriptId != null) {
+                val script = com.heybox.checkin.core.script.BuiltinScripts
+                    .find(context, match.customBuiltinScriptId) ?: return@forEach
                 val created = runCatching {
-                    CustomStore(context).enable(recipe, yaml, match.ref.slot)
+                    CustomStore(context).enableScript(script, "", match.ref.slot, builtin = true)
+                }.getOrNull() ?: return@forEach
+                merge(context, AccountRef(Platform.CUSTOM, created.slot), match.records, overwrite)
+            } else if (yaml != null && match.ref.platform == Platform.CUSTOM) {
+                val store = CustomStore(context)
+                val created = runCatching {
+                    val script = com.heybox.checkin.core.script.ScriptYaml.parse(yaml, builtIn = false)
+                    store.enableScript(script, yaml, match.ref.slot, builtin = false)
+                }.getOrNull() ?: runCatching {
+                    val recipe = com.heybox.checkin.core.recipe.RecipeYaml.parse(yaml)
+                    store.enable(recipe, yaml, match.ref.slot)
                 }.getOrNull() ?: return@forEach
                 merge(context, AccountRef(Platform.CUSTOM, created.slot), match.records, overwrite)
             } else {
@@ -95,15 +106,26 @@ internal object BackupRestore {
             if (records.isEmpty()) return@forEach
             val local = resolve(rawKey, locals)
             if (local == null) {
-                // 备份里的自定义配方：本机还没有这个配方时，用结构 YAML 建一个待填凭据的账号
+                // 备份里的自定义配方 / 脚本：本机还没有时，用 YAML 或内置脚本目录建一个待填凭据的账号
                 if (rawKey.startsWith("custom:")) {
                     if (handled(rawKey)) return@forEach
-                    val recipeId = rawKey.substringAfter("custom:").trim()
+                    val customId = rawKey.substringAfter("custom:").trim()
                     val yaml = content.recipes[rawKey]
                     val recipe = yaml?.let {
                         runCatching { com.heybox.checkin.core.recipe.RecipeYaml.parse(it) }.getOrNull()
+                    }?.takeIf { it.id == customId }
+                    val script = yaml?.let {
+                        runCatching {
+                            com.heybox.checkin.core.script.ScriptYaml.parse(it, builtIn = false)
+                        }.getOrNull()
+                    }?.takeIf { it.id == customId }
+                    val builtin = if (yaml == null) {
+                        com.heybox.checkin.core.script.BuiltinScripts.find(context, customId)
+                    } else {
+                        null
                     }
-                    if (yaml == null || recipe == null || recipe.id != recipeId) {
+                    val label = recipe?.name ?: script?.name ?: builtin?.name
+                    if (label == null) {
                         skippedAccounts++
                         skippedDays += records.size
                         return@forEach
@@ -118,10 +140,11 @@ internal object BackupRestore {
                     matches += Match(
                         ref = AccountRef(Platform.CUSTOM, slot),
                         key = rawKey,
-                        label = recipe.name,
+                        label = label,
                         records = records,
                         newDays = records.size,
                         customRecipeYaml = yaml,
+                        customBuiltinScriptId = if (builtin != null) customId else null,
                     )
                 } else {
                     skippedAccounts++

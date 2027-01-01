@@ -82,6 +82,7 @@ private const val URL_ZAIMANHUA = "https://github.com/WeMingT/zaimanhua-auto-chi
 private const val URL_WORKBUDDY_DAILY = "https://github.com/L0NE-6/WorkBuddy-Daily"
 private const val URL_WORKBUDDY_SIGNIN = "https://github.com/88lin/workbuddy-auto-signin"
 private const val URL_WORKBUDDY_INTL = "https://github.com/HMuSeaB/wbmux"
+private const val URL_QUICKJS = "https://github.com/quickjs-ng/quickjs"
 private const val URL_MIHOYO_BBS = "https://github.com/Womsxd/MihoyoBBSTools"
 private const val URL_MIYOQIAN = "https://github.com/Marchen-orz/MiyoQian"
 private const val URL_REPO_GITHUB = "https://github.com/huututu939/heybox-checkin"
@@ -172,7 +173,7 @@ fun AboutScreen(
         Card {
             ChevronRow(
                 text = "参考项目",
-                note = "15 个开源项目",
+                note = "16 个开源项目",
                 onClick = { showReferences = true },
             )
         }
@@ -390,6 +391,8 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             ReferenceRepo("workbuddy-auto-signin", "github.com/88lin/workbuddy-auto-signin", URL_WORKBUDDY_SIGNIN)
             RepoDivider()
             ReferenceRepo("wbmux", "github.com/HMuSeaB/wbmux", URL_WORKBUDDY_INTL)
+            RepoDivider()
+            ReferenceRepo("QuickJS (quickjs-ng)", "github.com/quickjs-ng/quickjs", URL_QUICKJS)
         }
 
         Spacer(Modifier.height(14.dp))
@@ -411,6 +414,7 @@ private fun ReferencesScreen(onBack: () -> Unit, onOpenLicenses: () -> Unit) {
             ReferenceBullet("百度网盘", "成长值签到与每日答题参考 dailycheckin 的 baiduwp 模块；PC 积分签到按客户端公开请求实现。")
             ReferenceBullet("WorkBuddy", "插件授权登录、签到状态、成长中心领奖与错误码处理参考 WorkBuddy-Daily 与 workbuddy-auto-signin；国际版签到协议与业务码参考 wbmux；只领取服务端已判定完成的奖励，不伪造使用事件。")
             ReferenceBullet("OPPO商城", "登录、活动发现与签到按商城官网公开请求实现；活动 id 每次从活动页动态解析。")
+            ReferenceBullet("自定义脚本", "脚本运行时内嵌 QuickJS（quickjs-ng）作为 JavaScript 引擎，MIT License。")
         }
 
         Spacer(Modifier.height(14.dp))

@@ -352,4 +352,64 @@ class MigrationPackageTest {
         val huge = " ".repeat(16 * 1024 * 1024 + 1)
         assertTrue(MigrationPackage.inspect(huge) is MigrationPackage.Inspection.Invalid)
     }
+    @Test
+    fun `自定义脚本账号往返保留版本与源码`() {
+        val scriptYaml = """
+            schema: heybox-script/1
+            id: user-script
+            name: 用户脚本
+            version: 2
+            domains: [api.example.com]
+            credential:
+              cookies: [session]
+            script: |
+              return { summary: "完成" };
+        """.trimIndent()
+        val user = MigrationAccount(
+            platform = Platform.CUSTOM,
+            slot = 0,
+            accountId = "user-script",
+            displayName = "用户脚本",
+            alias = "我的脚本",
+            paused = false,
+            expiresAt = null,
+            heybox = null,
+            cookies = mapOf("session" to "s1"),
+            options = null,
+            shares = emptySet(),
+            records = listOf(customRecord(1)),
+            recipeYaml = scriptYaml,
+            script = com.heybox.checkin.data.MigrationScript(builtin = false, version = 2),
+        )
+        val decoded = MigrationPackage.decode(
+            MigrationPackage.encode(payload(accounts = listOf(user), order = listOf("custom:user-script"))),
+        )!!
+        val got = decoded.accounts.single()
+        assertEquals(scriptYaml, got.recipeYaml)
+        assertEquals(false, got.script?.builtin)
+        assertEquals(2, got.script?.version)
+
+        val builtin = user.copy(
+            accountId = "builtin-demo",
+            displayName = "内置示例",
+            recipeYaml = null,
+            cookies = emptyMap(),
+            script = com.heybox.checkin.data.MigrationScript(builtin = true, version = 3),
+        )
+        val decodedBuiltin = MigrationPackage.decode(
+            MigrationPackage.encode(payload(accounts = listOf(builtin), order = listOf("custom:builtin-demo"))),
+        )!!
+        val gotBuiltin = decodedBuiltin.accounts.single()
+        assertNull(gotBuiltin.recipeYaml)
+        assertTrue(gotBuiltin.script?.builtin == true)
+        assertEquals(3, gotBuiltin.script?.version)
+
+        // 用户脚本缺少源码整包拒绝
+        assertNull(
+            MigrationPackage.decode(
+                MigrationPackage.encode(payload(accounts = listOf(user.copy(recipeYaml = null)), order = listOf("custom:user-script"))),
+            ),
+        )
+    }
+
 }

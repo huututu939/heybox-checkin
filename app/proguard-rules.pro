@@ -32,3 +32,10 @@
 # 保留这两个类的全限定名（含包名）即可避免。
 -keepnames class org.yaml.snakeyaml.TypeDescription
 -keepnames class org.yaml.snakeyaml.introspector.PropertySubstitute
+
+# QuickJS JNI：native 方法按类名/方法名解析符号，release 不能重命名或裁掉
+-keep class com.heybox.checkin.core.script.QuickJsSession { *; }
+
+# QuickJS 宿主回调按方法名从 JNI 查找，接口与实现类名/方法名都保留
+-keep class com.heybox.checkin.core.script.QuickJsHost { *; }
+-keep class com.heybox.checkin.core.script.ScriptHost { *; }

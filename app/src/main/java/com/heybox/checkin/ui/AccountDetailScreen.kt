@@ -455,20 +455,25 @@ internal fun AccountDetailScreen(
             }
             Platform.CUSTOM -> {
                 Spacer(Modifier.height(18.dp))
-                DetailSection("自定义配方") {
-                    val store = remember(entry.ref) { com.heybox.checkin.data.CustomStore(context) }
-                    val account = remember(entry.ref) { store.account(entry.ref) }
+                val store = remember(entry.ref) { com.heybox.checkin.data.CustomStore(context) }
+                val account = remember(entry.ref) { store.account(entry.ref) }
+                val isScript = account?.kind == com.heybox.checkin.data.CustomKind.SCRIPT
+                DetailSection(if (isScript) "自定义脚本" else "自定义配方") {
                     val open = onOpenCustomRecipe
                     InsetList {
                         InsetRow(
-                            title = account?.baseUrl ?: "本地 YAML 配方",
+                            title = when {
+                                account == null -> if (isScript) "本地脚本" else "本地 YAML 配方"
+                                isScript -> account.name
+                                else -> account.baseUrl
+                            },
                             showDivider = false,
                             onClick = open,
                             trailing = if (open != null) {
                                 {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            "管理配方",
+                                            if (isScript) "管理脚本" else "管理配方",
                                             style = AppType.rowSub.copy(fontWeight = FontWeight.SemiBold),
                                             color = Ink.accentText,
                                         )
