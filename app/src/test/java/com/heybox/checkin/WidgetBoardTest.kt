@@ -7,6 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Calendar
 
 /** 多平台小组件：进度、登录过期与按钮跳转。 */
 class WidgetBoardTest {
@@ -43,6 +44,10 @@ class WidgetBoardTest {
         assertEquals("1/2", board.badge)
         assertEquals("立即补签", board.action)
         assertEquals("bilibili:0", board.runRefId)
+        assertEquals(1, board.done)
+        assertEquals(2, board.total)
+        assertEquals(0, board.needsLogin)
+        assertEquals(0, board.failed)
     }
 
     @Test
@@ -98,6 +103,9 @@ class WidgetBoardTest {
         assertEquals("1 个登录过期", board.status)
         assertEquals("去登录", board.action)
         assertEquals(WidgetTone.BAD, board.tone)
+        assertEquals(1, board.needsLogin)
+        assertEquals("重新登录", board.brief)
+        assertEquals("1 个账号需重登", board.delta)
         assertTrue(board.schedule.contains("重新登录"))
     }
 
@@ -122,7 +130,24 @@ class WidgetBoardTest {
             scheduled = true,
             now = 0,
         )
-        assertEquals("1 个失败，点开看原因", board.delta)
+        assertEquals("1 个失败，点开看", board.delta)
         assertEquals(WidgetTone.BAD, board.tone)
+        assertEquals(1, board.failed)
+    }
+
+    @Test
+    fun `窄卡片短文案只留下次时间，完整排班留给宽卡片`() {
+        val now = Calendar.getInstance().apply {
+            set(2026, 10, 24, 9, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val next = now + 5 * 3600_000 + 37 * 60_000
+        val board = describeBoard(
+            listOf(account("heybox:0", nextAt = next)),
+            scheduled = true,
+            now = now,
+        )
+        assertEquals("下次 14:37", board.brief)
+        assertEquals("下次 14:37 · 尚未排定", board.schedule)
     }
 }

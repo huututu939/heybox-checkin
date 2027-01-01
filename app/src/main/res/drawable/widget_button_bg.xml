@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Native 主操作：glow 胶囊按钮。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="@color/widget_ink" />
+    <solid android:color="@color/widget_glow" />
     <corners android:radius="100dp" />
 </shape>

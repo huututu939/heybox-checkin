@@ -143,6 +143,15 @@ internal data class WidgetBoard(
     val tone: WidgetTone,
     /** 只有一个待执行账号时，按钮直接签它；多个时按钮打开 App。 */
     val runRefId: String? = null,
+    /** 正常进度：已完成数 / 有效账号总数；`total == 0` 表示没有可统计的账号。 */
+    val done: Int = 0,
+    val total: Int = 0,
+    /** 要处理的账号数（登录过期或没有凭据）。 */
+    val needsLogin: Int = 0,
+    /** 今天执行失败、还没签上的账号数。 */
+    val failed: Int = 0,
+    /** 窄卡片（2×2 右上角）用的短排班文案：只留时间，过长提示收短。 */
+    val brief: String = schedule,
 )
 
 /**
@@ -197,12 +206,21 @@ internal fun describeBoard(
         pendingCount == 0 -> "已完成"
         else -> "$done/$total"
     }
+    val brief = when {
+        needsLogin > 0 -> "重新登录"
+        total == 0 && paused > 0 -> "$paused 个已暂停"
+        total == 0 -> "打开 App 添加平台"
+        !scheduled -> "定时未开启"
+        nextAt <= 0L -> "尚未排定"
+        com.heybox.checkin.data.NextKindText.isExpired(nextAt, now) -> "闹钟已过期"
+        else -> "下次 ${shortTime(nextAt, now)}"
+    }
     val delta = when {
-        needsLogin > 0 -> "$needsLogin 个账号需要重新登录"
+        needsLogin > 0 -> "$needsLogin 个账号需重登"
         total == 0 && paused > 0 -> "$paused 个账号已暂停"
         total == 0 -> "打开 App 添加平台"
         pendingCount == 0 -> "今天的签到都完成了"
-        failed > 0 -> "$failed 个失败，点开看原因"
+        failed > 0 -> "$failed 个失败，点开看"
         else -> "还有 $pendingCount 个待执行"
     }
     val action = when {
@@ -226,5 +244,10 @@ internal fun describeBoard(
         action = action,
         tone = tone,
         runRefId = runRefId,
+        done = done,
+        total = total,
+        needsLogin = needsLogin,
+        failed = failed,
+        brief = brief,
     )
 }

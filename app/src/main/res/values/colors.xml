@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 桌面小组件用的静态色板。RemoteViews 拿不到 Compose 的 Ink token，只能落成资源；
-         夜间值见 values-night/colors.xml，跟随系统深浅。 -->
-    <color name="widget_canvas">#F4F3F0</color>
-    <color name="widget_surface">#FFFFFF</color>
-    <color name="widget_line">#E4E1DA</color>
-    <color name="widget_ink">#15181A</color>
-    <color name="widget_muted">#5F666B</color>
-    <color name="widget_accent">#A05A12</color>
-    <color name="widget_on_accent">#FFF7EC</color>
+    <!-- 桌面小组件用的静态色板：对齐 App 内 Native token（深色值见 values-night/colors.xml）。
+         RemoteViews 拿不到 Compose 的 Ink，只能落成资源。 -->
+    <color name="widget_surface_top">#F5FFFFFF</color>
+    <color name="widget_surface_bottom">#EBF6F6F4</color>
+    <color name="widget_rim">#DCDCD8</color>
+    <color name="widget_well">#ECECE9</color>
+    <color name="widget_ink">#111113</color>
+    <color name="widget_ink2">#626267</color>
+    <color name="widget_tint">#B4791F</color>
+    <color name="widget_accent_text">#8F5C12</color>
+    <color name="widget_glow">#F2C97A</color>
+    <color name="widget_on_glow">#111113</color>
+    <color name="widget_success">#3F7D58</color>
+    <color name="widget_error">#BB4029</color>
 </resources>
