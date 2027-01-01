@@ -31,14 +31,29 @@ class RewardAuditTest {
         signed: Boolean = true,
         unpaid: Boolean = false,
         summary: String = "签到成功",
+    ) = recordAt(at(daysAgo), platform, rewards, signed, unpaid, summary)
+
+    private fun recordAt(
+        at: Long,
+        platform: Platform,
+        rewards: Map<String, Long>,
+        signed: Boolean = true,
+        unpaid: Boolean = false,
+        summary: String = "签到成功",
     ) = RunRecord.fromPlatform(
-        at = at(daysAgo),
+        at = at,
         platform = platform,
         success = signed,
         summary = summary,
         rewards = rewards,
         signUnpaid = unpaid,
     )
+
+    /** 固定到月中，避免每月 1 号跑测试时「昨天」落到上个月。 */
+    private fun noon(year: Int, month: Int, day: Int): Long = Calendar.getInstance().apply {
+        set(year, month - 1, day, 12, 10, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
 
     private fun account(ref: AccountRef, label: String) = AccountEntry(
         ref = ref,
@@ -148,22 +163,43 @@ class RewardAuditTest {
 
     @Test
     fun `对账报告按账号汇总本月未入账与可核对账号`() {
+        val now = noon(2026, 12, 16)
+        val yesterday = noon(2026, 12, 15)
         val heybox = account(AccountRef.heybox(0), "夜航")
         val tieba = account(AccountRef(Platform.TIEBA, 0), "贴吧号")
         val histories = mapOf(
             heybox.ref to listOf(
-                record(1, Platform.HEYBOX, emptyMap(), unpaid = true),
-                record(0, Platform.HEYBOX, emptyMap()),
+                recordAt(yesterday, Platform.HEYBOX, emptyMap(), unpaid = true),
+                recordAt(now, Platform.HEYBOX, emptyMap()),
             ),
-            tieba.ref to listOf(record(0, Platform.TIEBA, mapOf("forums" to 3L))),
+            tieba.ref to listOf(recordAt(now, Platform.TIEBA, mapOf("forums" to 3L))),
         )
 
-        val report = rewardAuditReport(listOf(heybox, tieba), histories, at(0, 12))
+        val report = rewardAuditReport(listOf(heybox, tieba), histories, now)
 
         assertEquals(3, report.signedDays)
         assertEquals(1, report.unpaidDays)
         assertEquals(1, report.auditableAccounts)
         assertEquals(1, report.issueAccounts)
         assertTrue(report.hasIssue)
+    }
+
+    @Test
+    fun `对账报告只统计本月记录`() {
+        val now = noon(2027, 1, 1)
+        val lastMonth = noon(2026, 12, 31)
+        val heybox = account(AccountRef.heybox(0), "夜航")
+        val histories = mapOf(
+            heybox.ref to listOf(
+                recordAt(lastMonth, Platform.HEYBOX, emptyMap(), unpaid = true),
+                recordAt(now, Platform.HEYBOX, emptyMap()),
+            ),
+        )
+
+        val report = rewardAuditReport(listOf(heybox), histories, now)
+
+        assertEquals(1, report.signedDays)
+        assertEquals(0, report.unpaidDays)
+        assertFalse(report.hasIssue)
     }
 }

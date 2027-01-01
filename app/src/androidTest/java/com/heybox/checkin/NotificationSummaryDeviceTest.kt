@@ -5,6 +5,8 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
+import android.service.notification.StatusBarNotification
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.heybox.checkin.data.TodayProgress
@@ -12,6 +14,7 @@ import com.heybox.checkin.work.Notifications
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +39,22 @@ class NotificationSummaryDeviceTest {
             }
         }
         manager.cancelAll()
+        assertTrue("通知权限没有授予，后面的断言都会失败", manager.areNotificationsEnabled())
+    }
+
+    /** 通知栏更新偶尔比 notify() 晚一拍，轮询等它出现，避免设备慢时误报。 */
+    private fun awaitSummary(
+        timeoutMs: Long = 1_000,
+        predicate: (StatusBarNotification) -> Boolean = { true },
+    ): StatusBarNotification? {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (true) {
+            val found = manager.activeNotifications.firstOrNull {
+                it.id == Notifications.SUMMARY_ID && predicate(it)
+            }
+            if (found != null || SystemClock.uptimeMillis() >= deadline) return found
+            Thread.sleep(20)
+        }
     }
 
     @Test
@@ -46,7 +65,7 @@ class NotificationSummaryDeviceTest {
             accountLabel = "哔哩哔哩 · 大号",
             text = "经验 +15 · 硬币 328",
         )
-        val first = manager.activeNotifications.firstOrNull { it.id == Notifications.SUMMARY_ID }
+        val first = awaitSummary()
         assertNotNull("汇总通知应该已经发出", first)
         assertEquals("今日签到 · 已完成 12/36", first!!.title())
         assertEquals("点开看今日进度", first.text())
@@ -55,9 +74,11 @@ class NotificationSummaryDeviceTest {
 
         // 第二个账号完成：还是同一条，不新增
         Notifications.successSummary(context, progress = TodayProgress(done = 13, total = 36))
-        val second = manager.activeNotifications.filter { it.id == Notifications.SUMMARY_ID }
-        assertEquals("同一编号只应该有一条通知", 1, second.size)
-        assertEquals("今日签到 · 已完成 13/36", second.single().title())
+        val second = awaitSummary { it.title() == "今日签到 · 已完成 13/36" }
+        assertNotNull("同一条通知应该原地更新到 13/36", second)
+        val sameId = manager.activeNotifications.filter { it.id == Notifications.SUMMARY_ID }
+        assertEquals("同一编号只应该有一条通知", 1, sameId.size)
+        assertEquals("今日签到 · 已完成 13/36", sameId.single().title())
     }
 
     @Test
@@ -65,9 +86,9 @@ class NotificationSummaryDeviceTest {
         Notifications.successSummary(context, progress = TodayProgress(done = 35, total = 36))
         Notifications.successSummary(context, progress = TodayProgress(done = 36, total = 36))
 
-        val notification = manager.activeNotifications.first { it.id == Notifications.SUMMARY_ID }
-        assertEquals("今日签到全部完成", notification.title())
-        assertEquals("36 个账号都签好了 · 点开看今日收益", notification.text())
+        val notification = awaitSummary { it.title() == "今日签到全部完成" }
+        assertNotNull("全部完成时应该换成全部完成的标题", notification)
+        assertEquals("36 个账号都签好了 · 点开看今日收益", notification!!.text())
         assertNoProgress(notification)
     }
 
@@ -80,8 +101,9 @@ class NotificationSummaryDeviceTest {
             text = "经验 +135 · H币 +420 · 电池 +2",
         )
 
-        val notification = manager.activeNotifications.first { it.id == Notifications.SUMMARY_ID }
-        assertEquals("今日签到完成 · 小黑盒 · 账号 1", notification.title())
+        val notification = awaitSummary()
+        assertNotNull("单账号完成通知应该已经发出", notification)
+        assertEquals("今日签到完成 · 小黑盒 · 账号 1", notification!!.title())
         assertEquals("经验 +135 · H币 +420 · 电池 +2", notification.text())
         assertNoProgress(notification)
     }

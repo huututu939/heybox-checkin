@@ -13,6 +13,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -85,6 +86,23 @@ class BackupMediaStoreTest {
         return accountId
     }
 
+    /**
+     * 每条用例从「目录里只有自己上一轮留下的备份」开始。
+     *
+     * 只删自己能看见的行；卸载重装留下的孤儿行（归属标记被清空）不动，
+     * 「看不见的旧文件」那条用例正是要在这种处境里跑。
+     */
+    @Before
+    fun 清理自己写的备份() {
+        ownedNames().forEach { name ->
+            context.contentResolver.delete(
+                collection,
+                "${MediaStore.MediaColumns.RELATIVE_PATH}=? AND ${MediaStore.MediaColumns.DISPLAY_NAME}=?",
+                arrayOf("$dir/", name),
+            )
+        }
+    }
+
     @After
     fun 收尾() {
         created.forEach { name ->
@@ -125,7 +143,7 @@ class BackupMediaStoreTest {
     fun 目录里已有同名备份时覆盖同一份而不是新建() {
         val name = "盒签备份-同名测试-${System.currentTimeMillis()}.json"
         created += name
-        context.contentResolver.insert(
+        val uri = context.contentResolver.insert(
             collection,
             ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
@@ -133,10 +151,17 @@ class BackupMediaStoreTest {
                 put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
             },
         )
-        writeOnce("same")
+        assertNotNull("应该能先造出一份已有的备份文件", uri)
+        // 已有备份得是能读的合法备份；写入方遇到读不出来的文件会跳过这次写入以免覆盖别人的内容
+        context.contentResolver.openOutputStream(uri!!, "wt")?.use {
+            it.write("""{"app":"heybox-checkin","schema":2,"accounts":[]}""".toByteArray(Charsets.UTF_8))
+        }
+        val accountId = writeOnce("same")
         val names = ownedNames()
         Log.i(TAG, "覆盖同名后目录里的行：$names")
         assertEquals("应该覆盖原来那份而不是再建一份，实际：$names", 1, names.size)
+        val raw = HistoryBackup.readRaw(context)
+        assertTrue("覆盖后应该能读回新写入的账号：$raw", raw.orEmpty().contains(accountId))
     }
 
     @Test
