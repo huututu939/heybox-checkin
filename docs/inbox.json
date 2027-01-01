@@ -51,6 +51,15 @@
       "pinned": false
     },
     {
+      "id": "star-2027-01",
+      "title": "给盒签点个 Star",
+      "body": "如果盒签帮到了你，欢迎到 GitHub 给项目点个 Star。\n\nStar 能让更多人发现盒签，也是继续维护的动力。",
+      "published_at": "2027-01-01T21:25:06+08:00",
+      "level": "info",
+      "pinned": true,
+      "link": "https://github.com/huututu939/heybox-checkin"
+    },
+    {
       "id": "qq-group-2026-12",
       "title": "QQ 交流群",
       "body": "盒签 QQ 交流群：336256127。\n\n有问题或建议欢迎加群；反馈签到异常时，附上「关于盒签 → 遇到问题 → 生成诊断包」导出的文件。",
