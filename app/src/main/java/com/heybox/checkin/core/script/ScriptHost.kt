@@ -24,6 +24,10 @@ import java.util.concurrent.atomic.AtomicInteger
  * 网络请求全部走传入的 [Transport]（生产环境是 BudgetTransport + LoggingTransport + RetryingTransport），
  * 并复用 [NetworkGuard] 的 https / 私网 / 回环 / 云元数据校验；脚本声明的域名白名单逐跳校验。
  * 宿主线程上也套一层 `AppLog.withRuntimeSecrets`，避免 LoggingTransport 把凭据写进日志。
+ *
+ * 已知限制（DNS rebinding）：发起请求前按 [resolve] 解析域名并拒绝私网 / 回环 / 云元数据地址，
+ * 但 `HttpURLConnection` 建立连接时会重新解析 DNS。校验通过后、真正连接前 DNS 结果若被换成内网地址，
+ * 这一层拦不住（TOCTOU 窗口）；白名单域名由用户导入时确认，https 证书仍校验目标主机名。
  */
 internal class ScriptHost(
     private val context: Context,
@@ -238,10 +242,10 @@ internal class ScriptHost(
                     url = nextUrl
                     continue
                 }
-                if (e.body.toByteArray(Charsets.UTF_8).size > MAX_RESPONSE_BYTES) {
+                if (e.rawBody.toByteArray(Charsets.UTF_8).size > MAX_RESPONSE_BYTES) {
                     throw ScriptHttpException("响应体超过 ${MAX_RESPONSE_BYTES / 1024 / 1024} MB")
                 }
-                return responseToJson(e.status, e.responseHeaders, e.body)
+                return responseToJson(e.status, e.responseHeaders, e.rawBody)
             }
         }
         throw ScriptHttpException("重定向超过 $MAX_REDIRECTS 次")

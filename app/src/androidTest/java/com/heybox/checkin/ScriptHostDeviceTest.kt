@@ -166,6 +166,29 @@ class ScriptHostDeviceTest {
     }
 
     @Test
+    fun 非2xx长响应体完整交给脚本() {
+        val longBody = """{"code":"RISK","message":"${"x".repeat(300)}","tail":"END"}"""
+        val fake = FakeTransport {
+            throw HeyboxHttpException(
+                status = 429,
+                body = longBody.take(200),
+                responseHeaders = mapOf("x-err" to listOf("rate")),
+                rawBody = longBody,
+            )
+        }
+        val result = run(
+            "host-http-429-long",
+            """
+            const r = await host.http({ url: 'https://api.example.com/limited' });
+            return { summary: r.status + ':' + r.body.length + ':' + r.body.slice(-8) };
+            """,
+            fake,
+        )
+        assertTrue(result.summary, result.success)
+        assertEquals("429:${longBody.length}:${longBody.takeLast(8)}", result.summary)
+    }
+
+    @Test
     fun 白名单内重定向逐跳跟随() {
         val fake = FakeTransport { request ->
             when (request.url) {

@@ -188,7 +188,7 @@ object HttpTransport : Transport {
             .map { (name, values) -> name.lowercase() to values.orEmpty() }
             .toMap()
         conn.disconnect()
-        if (code !in 200..299) throw HeyboxHttpException(code, text.take(200), headers)
+        if (code !in 200..299) throw HeyboxHttpException(code, text.take(200), headers, rawBody = text)
         return TransportResponse(text, headers, code)
     }
 }
@@ -204,10 +204,15 @@ internal fun decodeResponseBody(bytes: ByteArray): String {
     return bytes.toString(Charsets.UTF_8)
 }
 
+/**
+ * 非 2xx 响应。[body] 截断到 200 字符用于错误提示；[rawBody] 保留完整正文，
+ * 供脚本宿主把非 2xx 响应完整交给脚本（仍受脚本自己的 2 MB 响应上限约束）。
+ */
 class HeyboxHttpException(
     override val status: Int,
     val body: String,
     val responseHeaders: Map<String, List<String>> = emptyMap(),
+    val rawBody: String = body,
 ) :
     Exception("HTTP $status: $body"),
     HttpStatusException
