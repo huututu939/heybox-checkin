@@ -134,8 +134,14 @@ class RecipeYamlTest {
         val files = dir.listFiles { file -> file.extension == "yaml" }?.toList().orEmpty()
         assertTrue(files.isNotEmpty())
         files.forEach { file ->
-            val recipe = RecipeYaml.parse(file.readText(Charsets.UTF_8))
-            assertTrue(recipe.id.isNotBlank())
+            val text = file.readText(Charsets.UTF_8)
+            if (text.contains("schema: heybox-script/1")) {
+                val script = com.heybox.checkin.core.script.ScriptYaml.parse(text, builtIn = false)
+                assertTrue(script.id.isNotBlank())
+            } else {
+                val recipe = RecipeYaml.parse(text)
+                assertTrue(recipe.id.isNotBlank())
+            }
         }
     }
 

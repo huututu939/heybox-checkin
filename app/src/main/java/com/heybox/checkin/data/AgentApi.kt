@@ -19,6 +19,10 @@ import com.heybox.checkin.core.recipe.RecipeValidationException
 import com.heybox.checkin.core.recipe.RecipeYaml
 import com.heybox.checkin.core.recipe.UrlProbeHttp
 import com.heybox.checkin.core.recipe.initiallyRequiredCredentialKeys
+import com.heybox.checkin.core.platform.PlatformRunResult
+import com.heybox.checkin.core.script.Script
+import com.heybox.checkin.core.script.ScriptValidationException
+import com.heybox.checkin.core.script.ScriptYaml
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.InetAddress
@@ -39,6 +43,24 @@ internal data class AgentRecipeSummary(
     val updatedAt: Long = 0L,
 )
 
+/** 脚本摘要（给 Agent 看的，不含任何凭据值）。 */
+internal data class AgentScriptSummary(
+    val id: String,
+    val name: String,
+    val version: Int,
+    val baseUrl: String,
+    val domains: List<String>,
+    val yaml: String,
+    val enabled: Boolean,
+    val pendingUpdate: Boolean,
+    val credentialKeys: CredentialSpec,
+    val hasCredentials: Boolean,
+    val slot: Int? = null,
+    val paused: Boolean = false,
+    val timeoutMs: Long = 60_000L,
+    val updatedAt: Long = 0L,
+)
+
 internal data class AgentAccountSummary(
     val slot: Int,
     val recipeId: String,
@@ -48,6 +70,7 @@ internal data class AgentAccountSummary(
     val paused: Boolean,
     val lastResult: String?,
     val lastRunAt: Long?,
+    val kind: CustomKind = CustomKind.RECIPE,
 )
 
 /** AgentApi 的存储边界：生产用 CustomStore/PlatformStore，单测用内存实现。 */
@@ -62,6 +85,14 @@ internal interface AgentRepository {
     fun setCredentials(recipeId: String, origin: String, values: Map<String, String>)
     fun allowHttpDomains(): Set<String>
     fun accounts(): List<AgentAccountSummary>
+
+    /* 脚本：默认空实现，只支持配方的仓库可以不管 */
+    fun scriptDrafts(): List<AgentScriptSummary> = emptyList()
+    fun scriptsEnabled(): List<AgentScriptSummary> = emptyList()
+    fun scriptDraft(id: String): AgentScriptSummary? = null
+    fun scriptEnabledById(id: String): AgentScriptSummary? = null
+    fun putScriptDraft(yaml: String): AgentScriptSummary = throw UnsupportedOperationException("脚本草稿不可用")
+    fun deleteScriptDraft(id: String): Boolean = false
 }
 
 internal class AndroidAgentRepository(context: Context) : AgentRepository {
@@ -114,12 +145,55 @@ internal class AndroidAgentRepository(context: Context) : AgentRepository {
         )
     }
 
-    private fun isScriptId(id: String): Boolean =
-        id.startsWith(com.heybox.checkin.core.script.BUILTIN_SCRIPT_ID_PREFIX) ||
-            store.accounts().any { it.kind == CustomKind.SCRIPT && it.recipeId == id }
+    private fun scriptCredentialsComplete(script: Script): Boolean {
+        val required = script.requiredCredentialKeys()
+        if (required.isEmpty()) return true
+        val stored = store.credentialsFor(script.id, script.origin)
+        return required.all { !stored[it].isNullOrBlank() }
+    }
+
+    private fun scriptDraftSummary(draft: CustomDraft): AgentScriptSummary {
+        val script = runCatching { ScriptYaml.parse(draft.yaml, builtIn = false) }.getOrNull()
+        val spec = script?.credential ?: CredentialSpec()
+        return AgentScriptSummary(
+            id = draft.recipeId,
+            name = draft.name,
+            version = script?.version ?: 0,
+            baseUrl = draft.baseUrl,
+            domains = script?.domains ?: emptyList(),
+            yaml = draft.yaml,
+            enabled = false,
+            pendingUpdate = draft.pendingForEnabled,
+            credentialKeys = spec,
+            hasCredentials = script != null && scriptCredentialsComplete(script),
+            timeoutMs = script?.timeoutMs ?: 60_000L,
+            updatedAt = draft.updatedAt,
+        )
+    }
+
+    private fun scriptEnabledSummary(account: CustomAccount): AgentScriptSummary? {
+        val script = store.scriptFor(account) ?: return null
+        val ref = AccountRef(Platform.CUSTOM, account.slot)
+        return AgentScriptSummary(
+            id = account.recipeId,
+            name = account.name,
+            version = script.version,
+            baseUrl = account.baseUrl,
+            domains = script.domains,
+            yaml = account.yaml,
+            enabled = true,
+            pendingUpdate = false,
+            credentialKeys = script.credential,
+            hasCredentials = scriptCredentialsComplete(script),
+            slot = account.slot,
+            paused = platformStore.paused(ref),
+            timeoutMs = script.timeoutMs,
+            updatedAt = account.enabledAt,
+        )
+    }
 
     override fun drafts(): List<AgentRecipeSummary> =
-        store.drafts().filterNot { isScriptId(it.recipeId) }.map(::draftSummary)
+        store.drafts().filter { it.kind == CustomKind.RECIPE }.map(::draftSummary)
 
     override fun enabled(): List<AgentRecipeSummary> =
         store.accounts().filter { it.kind == CustomKind.RECIPE }.map(::enabledSummary)
@@ -131,40 +205,68 @@ internal class AndroidAgentRepository(context: Context) : AgentRepository {
     override fun putDraft(yaml: String): AgentRecipeSummary = draftSummary(store.putDraft(yaml))
 
     override fun deleteDraft(id: String): Boolean {
-        val existed = store.draft(id) != null
-        if (existed) store.removeDraft(id)
-        return existed
+        val draft = store.drafts().firstOrNull { it.recipeId == id && it.kind == CustomKind.RECIPE } ?: return false
+        store.removeDraft(draft.recipeId)
+        return true
     }
 
     override fun credentials(recipeId: String, origin: String): Map<String, String> =
-        if (isScriptId(recipeId)) emptyMap() else store.credentialsFor(recipeId, origin)
+        if (recipeId.startsWith(com.heybox.checkin.core.script.BUILTIN_SCRIPT_ID_PREFIX)) {
+            emptyMap()
+        } else {
+            store.credentialsFor(recipeId, origin)
+        }
 
     override fun setCredentials(recipeId: String, origin: String, values: Map<String, String>) {
-        if (isScriptId(recipeId)) {
-            throw IllegalArgumentException("脚本凭据不能通过配方接口修改")
+        if (recipeId.startsWith(com.heybox.checkin.core.script.BUILTIN_SCRIPT_ID_PREFIX)) {
+            throw IllegalArgumentException("内置脚本凭据不能通过 Agent 接口修改")
         }
         store.setCredentials(recipeId, origin, values)
     }
 
     override fun allowHttpDomains(): Set<String> = store.allowHttpDomains()
 
-    override fun accounts(): List<AgentAccountSummary> = store.accounts()
-        .filter { it.kind == CustomKind.RECIPE }
-        .map { account ->
+    override fun accounts(): List<AgentAccountSummary> = store.accounts().map { account ->
         val ref = AccountRef(Platform.CUSTOM, account.slot)
-        val recipe = store.parseRecipe(account.yaml)
-        val spec = recipe?.credential ?: CredentialSpec()
-        val origin = recipe?.origin ?: NetworkGuard.originOf(account.baseUrl)
+        val hasCredentials = when (account.kind) {
+            CustomKind.RECIPE -> {
+                val recipe = store.parseRecipe(account.yaml)
+                val origin = recipe?.origin ?: NetworkGuard.originOf(account.baseUrl)
+                recipe != null && credentialsComplete(recipe, account.recipeId, origin)
+            }
+            CustomKind.SCRIPT -> store.hasCredentials(ref)
+        }
         AgentAccountSummary(
             slot = account.slot,
             recipeId = account.recipeId,
             name = account.name,
             baseUrl = account.baseUrl,
-            hasCredentials = recipe != null && credentialsComplete(recipe, account.recipeId, origin),
+            hasCredentials = hasCredentials,
             paused = platformStore.paused(ref),
             lastResult = platformStore.lastResult(ref),
             lastRunAt = runCatching { platformStore.history(ref).firstOrNull()?.at }.getOrNull(),
+            kind = account.kind,
         )
+    }
+
+    override fun scriptDrafts(): List<AgentScriptSummary> =
+        store.drafts().filter { it.kind == CustomKind.SCRIPT }.map(::scriptDraftSummary)
+
+    override fun scriptsEnabled(): List<AgentScriptSummary> =
+        store.accounts()
+            .filter { it.kind == CustomKind.SCRIPT && !it.builtin }
+            .mapNotNull(::scriptEnabledSummary)
+
+    override fun scriptDraft(id: String): AgentScriptSummary? = scriptDrafts().firstOrNull { it.id == id }
+
+    override fun scriptEnabledById(id: String): AgentScriptSummary? = scriptsEnabled().firstOrNull { it.id == id }
+
+    override fun putScriptDraft(yaml: String): AgentScriptSummary = scriptDraftSummary(store.putScriptDraft(yaml))
+
+    override fun deleteScriptDraft(id: String): Boolean {
+        val draft = store.drafts().firstOrNull { it.recipeId == id && it.kind == CustomKind.SCRIPT } ?: return false
+        store.removeDraft(draft.recipeId)
+        return true
     }
 }
 
@@ -174,7 +276,7 @@ internal sealed interface AgentOutcome {
 }
 
 /**
- * Agent 本机接口的 9 个方法实现。
+ * Agent 本机接口的实现：配方方法 + 脚本方法（LIST_SCRIPTS / GET_SCRIPT / PUT_SCRIPT / DELETE_SCRIPT / TEST_SCRIPT）。
  *
  * 只作用于 CUSTOM 槽位：只能写草稿，没有启用/停用方法；不回显任何凭据值。
  */
@@ -185,6 +287,10 @@ internal class AgentApi(
     private val probeHttp: ProbeHttp = UrlProbeHttp,
     private val resolve: (String) -> List<InetAddress> = NetworkGuard::defaultResolve,
     private val now: () -> Long = System::currentTimeMillis,
+    /** TEST_SCRIPT 的脚本执行器；生产环境由 AgentService 注入 ScriptRunner。 */
+    private val runScript: (Script, Map<String, String>) -> PlatformRunResult = { _, _ ->
+        PlatformRunResult.failure("脚本运行器不可用", FailureKind.OTHER)
+    },
 ) {
     val quota = AgentProtocol.WindowQuota(now)
     private val probeDomains = mutableSetOf<String>()
@@ -212,6 +318,17 @@ internal class AgentApi(
             )
             AgentAuditLog.record(AgentAuditEntry(now(), method, hint, false, error.code))
             AgentOutcome.Failed(error)
+        } catch (e: ScriptValidationException) {
+            val error = AgentApiException(
+                "VALIDATION_FAILED",
+                e.message ?: "脚本校验失败",
+                JSONObject().apply {
+                    put("field", e.field)
+                    put("message", e.message ?: "")
+                },
+            )
+            AgentAuditLog.record(AgentAuditEntry(now(), method, hint, false, error.code))
+            AgentOutcome.Failed(error)
         } catch (e: Exception) {
             val error = AgentApiException("INTERNAL", "内部错误（${e.javaClass.simpleName}）")
             AgentAuditLog.record(AgentAuditEntry(now(), method, hint, false, error.code))
@@ -229,6 +346,11 @@ internal class AgentApi(
         "TEST_RECIPE" -> testRecipe(params)
         "PROBE" -> probe(params)
         "LIST_CUSTOM_ACCOUNTS" -> listCustomAccounts()
+        "LIST_SCRIPTS" -> listScripts()
+        "GET_SCRIPT" -> getScript(params)
+        "PUT_SCRIPT" -> putScript(params)
+        "DELETE_SCRIPT" -> deleteScript(params)
+        "TEST_SCRIPT" -> testScript(params)
         else -> throw AgentApiException("METHOD_NOT_FOUND", "未知方法：$method")
     }
 
@@ -268,10 +390,8 @@ internal class AgentApi(
             )
         }
         val enabledJson = JSONArray()
-        val usedSlots = mutableSetOf<Int>()
         for (item in repo.enabled()) {
             val slot = item.slot ?: 0
-            usedSlots += slot
             enabledJson.put(
                 JSONObject()
                     .put("slot", slot)
@@ -285,7 +405,7 @@ internal class AgentApi(
         return JSONObject()
             .put("drafts", draftsJson)
             .put("enabled", enabledJson)
-            .put("slotsUsed", usedSlots.size)
+            .put("slotsUsed", slotsUsed())
             .put("slotsMax", MAX_CUSTOM_SLOTS)
     }
 
@@ -334,19 +454,36 @@ internal class AgentApi(
 
     private fun setCredential(params: JSONObject): JSONObject {
         val id = requireId(params)
-        val summary = repo.draft(id) ?: repo.enabledById(id)
-            ?: throw AgentApiException("NOT_FOUND", "找不到配方：$id")
-        val recipe = parseRecipe(summary)
-        val origin = recipe.origin.takeIf { it.isNotEmpty() }
-            ?: throw AgentApiException("VALIDATION_FAILED", "配方 baseUrl 无法解析")
+        val recipeSummary = repo.draft(id) ?: repo.enabledById(id)
+        val scriptSummary = if (recipeSummary == null) repo.scriptDraft(id) ?: repo.scriptEnabledById(id) else null
+        val spec: CredentialSpec
+        val origin: String
+        val label: String
+        when {
+            recipeSummary != null -> {
+                val recipe = parseRecipe(recipeSummary)
+                spec = recipe.credential
+                origin = recipe.origin.takeIf { it.isNotEmpty() }
+                    ?: throw AgentApiException("VALIDATION_FAILED", "配方 baseUrl 无法解析")
+                label = "配方"
+            }
+            scriptSummary != null -> {
+                val script = parseScript(scriptSummary)
+                spec = script.credential
+                origin = script.origin.takeIf { it.isNotEmpty() }
+                    ?: throw AgentApiException("VALIDATION_FAILED", "脚本 domains 无法解析")
+                label = "脚本"
+            }
+            else -> throw AgentApiException("NOT_FOUND", "找不到配方或脚本：$id")
+        }
         val updates = LinkedHashMap<String, String>()
         val removeKeys = mutableSetOf<String>()
         val savedNames = mutableListOf<String>()
         val clearedNames = mutableListOf<String>()
 
         for ((kind, declared) in listOf(
-            "cookies" to recipe.credential.cookies.toSet(),
-            "secrets" to recipe.credential.secrets.toSet(),
+            "cookies" to spec.cookies.toSet(),
+            "secrets" to spec.secrets.toSet(),
         )) {
             if (!params.has(kind) || params.isNull(kind)) continue
             val obj = params.optJSONObject(kind)
@@ -357,7 +494,7 @@ internal class AgentApi(
                 if (key !in declared) {
                     throw AgentApiException(
                         "VALIDATION_FAILED",
-                        "凭据键 $key 未在配方的 $kind 里声明",
+                        "凭据键 $key 未在${label}的 $kind 里声明",
                         JSONObject().put("field", "credential.$kind.$key"),
                     )
                 }
@@ -430,6 +567,121 @@ internal class AgentApi(
         return result
     }
 
+    private fun listScripts(): JSONObject {
+        val draftsJson = JSONArray()
+        for (draft in repo.scriptDrafts()) {
+            draftsJson.put(
+                JSONObject()
+                    .put("id", draft.id)
+                    .put("name", draft.name)
+                    .put("version", draft.version)
+                    .put("baseUrl", draft.baseUrl)
+                    .put("domains", stringsJson(draft.domains))
+                    .put("updatedAt", draft.updatedAt)
+                    .put("credentialKeys", credentialKeysJson(draft.credentialKeys))
+                    .put("hasCredentials", draft.hasCredentials)
+                    .put("pendingUpdateForEnabled", draft.pendingUpdate),
+            )
+        }
+        val enabledJson = JSONArray()
+        for (item in repo.scriptsEnabled()) {
+            val slot = item.slot ?: 0
+            enabledJson.put(
+                JSONObject()
+                    .put("slot", slot)
+                    .put("id", item.id)
+                    .put("name", item.name)
+                    .put("version", item.version)
+                    .put("baseUrl", item.baseUrl)
+                    .put("domains", stringsJson(item.domains))
+                    .put("hasCredentials", item.hasCredentials)
+                    .put("paused", item.paused),
+            )
+        }
+        return JSONObject()
+            .put("drafts", draftsJson)
+            .put("enabled", enabledJson)
+            .put("slotsUsed", slotsUsed())
+            .put("slotsMax", MAX_CUSTOM_SLOTS)
+    }
+
+    private fun getScript(params: JSONObject): JSONObject {
+        val id = requireId(params)
+        val draft = repo.scriptDraft(id)
+        val enabled = repo.scriptEnabledById(id)
+        if (draft == null && enabled == null) throw AgentApiException("NOT_FOUND", "找不到脚本：$id")
+        val chosen = draft ?: enabled!!
+        val script = parseScript(chosen)
+        return JSONObject()
+            .put("id", id)
+            .put("status", if (draft != null) "draft" else "enabled")
+            .put("yaml", scrubScriptCredentials(chosen) { chosen.yaml })
+            .put("enabled", enabled != null)
+            .put("version", script.version)
+            .put("domains", stringsJson(script.domains))
+            .put("timeoutMs", script.timeoutMs)
+            .put("credentialKeys", credentialKeysJson(script.credential))
+            .put("hasCredentials", chosen.hasCredentials)
+    }
+
+    private fun putScript(params: JSONObject): JSONObject {
+        val yaml = requireString(params, "yaml")
+        if (yaml.toByteArray(Charsets.UTF_8).size > 256 * 1024) {
+            throw AgentApiException("VALIDATION_FAILED", "脚本 YAML 超过大小上限", JSONObject().put("field", ""))
+        }
+        val parsed = ScriptYaml.parse(yaml, builtIn = false)
+        val existed = repo.scriptDraft(parsed.id) != null || repo.scriptEnabledById(parsed.id) != null
+        val saved = repo.putScriptDraft(yaml)
+        return JSONObject()
+            .put("id", saved.id)
+            .put("name", saved.name)
+            .put("version", saved.version)
+            .put("baseUrl", saved.baseUrl)
+            .put("domains", stringsJson(saved.domains))
+            .put("status", if (existed) "draft_updated" else "draft_created")
+            .put("warnings", JSONArray())
+    }
+
+    private fun deleteScript(params: JSONObject): JSONObject {
+        val id = requireId(params)
+        if (repo.scriptDraft(id) != null) {
+            repo.deleteScriptDraft(id)
+            return JSONObject().put("id", id).put("deleted", true)
+        }
+        if (repo.scriptEnabledById(id) != null) {
+            throw AgentApiException("ENABLED_SCRIPT", "已启用脚本不能删除；请先在 App 里停用或删除")
+        }
+        throw AgentApiException("NOT_FOUND", "找不到脚本：$id")
+    }
+
+    private fun testScript(params: JSONObject): JSONObject {
+        val id = requireId(params)
+        val summary = repo.scriptDraft(id) ?: repo.scriptEnabledById(id)
+            ?: throw AgentApiException("NOT_FOUND", "找不到脚本：$id")
+        val script = parseScript(summary)
+        val credentials = repo.credentials(id, script.origin)
+        val run = runScript(script, credentials)
+        val tasksJson = JSONObject()
+        run.tasks.forEach { (key, value) -> tasksJson.put(key, value) }
+        val rewardsJson = JSONObject()
+        run.rewards.forEach { (key, value) -> rewardsJson.put(key, value) }
+        val result = JSONObject()
+            .put("success", run.success)
+            .put("summary", scrub(credentials, run.summary))
+            .put("tasks", tasksJson)
+            .put("rewards", rewardsJson)
+            .put("balance", run.balance ?: JSONObject.NULL)
+        if (run.success) {
+            result.put("error", JSONObject.NULL)
+        } else {
+            val error = JSONObject()
+                .put("code", run.errorKind?.key ?: "other")
+                .put("message", scrub(credentials, run.error ?: run.summary))
+            result.put("error", error)
+        }
+        return result
+    }
+
     private fun probe(params: JSONObject): JSONObject {
         val method = if (params.has("method") && !params.isNull("method")) {
             val value = params.opt("method") as? String ?: throw AgentApiException("BAD_REQUEST", "参数 method 必须是字符串")
@@ -477,6 +729,7 @@ internal class AgentApi(
             accounts.put(
                 JSONObject()
                     .put("slot", item.slot)
+                    .put("kind", if (item.kind == CustomKind.SCRIPT) "script" else "recipe")
                     .put("recipeId", item.recipeId)
                     .put("name", item.name)
                     .put("baseUrl", item.baseUrl)
@@ -490,6 +743,18 @@ internal class AgentApi(
     }
 
     /* ------------------------------------------------------------ 工具 */
+
+    private fun slotsUsed(): Int = repo.accounts().map { it.slot }.toSet().size
+
+    private fun parseScript(summary: AgentScriptSummary): Script = try {
+        ScriptYaml.parse(summary.yaml, builtIn = false)
+    } catch (e: ScriptValidationException) {
+        throw AgentApiException(
+            "VALIDATION_FAILED",
+            e.message ?: "脚本校验失败",
+            JSONObject().apply { put("field", e.field); put("message", e.message ?: "") },
+        )
+    }
 
     private fun parseRecipe(summary: AgentRecipeSummary): Recipe = try {
         RecipeYaml.parse(summary.yaml)
@@ -538,6 +803,12 @@ internal class AgentApi(
         return scrub(credentials, block())
     }
 
+    private fun scrubScriptCredentials(summary: AgentScriptSummary, block: () -> String): String {
+        val script = runCatching { ScriptYaml.parse(summary.yaml, builtIn = false) }.getOrNull()
+        val credentials = if (script != null) repo.credentials(summary.id, script.origin) else emptyMap()
+        return scrub(credentials, block())
+    }
+
     private fun targetHint(method: String, params: JSONObject): String = when (method) {
         "PROBE" -> runCatching { URI(params.optString("url")).host }.getOrNull() ?: ""
         else -> if (params.has("id") && !params.isNull("id")) params.optString("id").take(80) else ""
@@ -546,7 +817,7 @@ internal class AgentApi(
     private fun targetOf(method: String, params: JSONObject, result: JSONObject): String? = when (method) {
         "PROBE" -> runCatching { URI(params.optString("url")).host }.getOrNull()
         "PUT_RECIPE" -> result.optString("id").takeIf { it.isNotBlank() }
-        "LIST_RECIPES", "LIST_CUSTOM_ACCOUNTS", "PING" -> ""
+        "LIST_RECIPES", "LIST_SCRIPTS", "LIST_CUSTOM_ACCOUNTS", "PING" -> ""
         else -> result.optString("id").takeIf { it.isNotBlank() } ?: targetHint(method, params)
     }
 }

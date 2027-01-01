@@ -6,12 +6,18 @@ import com.heybox.checkin.core.TransportResponse
 import com.heybox.checkin.core.recipe.CredentialSpec
 import com.heybox.checkin.core.recipe.RecipeValidationException
 import com.heybox.checkin.core.recipe.RecipeYaml
+import com.heybox.checkin.core.platform.PlatformRunResult
+import com.heybox.checkin.core.script.Script
+import com.heybox.checkin.core.script.ScriptYaml
 import com.heybox.checkin.data.AgentAccountSummary
 import com.heybox.checkin.data.AgentApi
 import com.heybox.checkin.data.AgentAuditLog
 import com.heybox.checkin.data.AgentOutcome
 import com.heybox.checkin.data.AgentRecipeSummary
 import com.heybox.checkin.data.AgentRepository
+import com.heybox.checkin.data.AgentScriptSummary
+import com.heybox.checkin.data.CustomKind
+import com.heybox.checkin.data.FailureKind
 import com.heybox.checkin.core.recipe.ProbeHttpResponse
 import com.heybox.checkin.data.AgentProtocol
 import org.json.JSONObject
@@ -28,6 +34,8 @@ class AgentApiTest {
     private class FakeRepo : AgentRepository {
         val drafts = LinkedHashMap<String, AgentRecipeSummary>()
         val enabled = LinkedHashMap<String, AgentRecipeSummary>()
+        val scriptDrafts = LinkedHashMap<String, AgentScriptSummary>()
+        val scriptsEnabled = LinkedHashMap<String, AgentScriptSummary>()
         val credentials = mutableMapOf<String, MutableMap<String, String>>()
         val accounts = mutableListOf<AgentAccountSummary>()
         var allowHttp: Set<String> = emptySet()
@@ -92,6 +100,65 @@ class AgentApiTest {
 
         override fun allowHttpDomains(): Set<String> = allowHttp
         override fun accounts(): List<AgentAccountSummary> = accounts
+
+        private fun scriptSummary(
+            id: String,
+            yaml: String,
+            enabled: Boolean,
+            slot: Int? = null,
+            pending: Boolean = false,
+        ): AgentScriptSummary {
+            val script = runCatching { ScriptYaml.parse(yaml, builtIn = false) }.getOrNull()
+            val spec = script?.credential ?: CredentialSpec()
+            val origin = script?.origin
+            val stored = if (origin != null) credentials["$id@$origin"].orEmpty() else emptyMap()
+            return AgentScriptSummary(
+                id = id,
+                name = script?.name ?: id,
+                version = script?.version ?: 0,
+                baseUrl = script?.baseUrl ?: "",
+                domains = script?.domains ?: emptyList(),
+                yaml = yaml,
+                enabled = enabled,
+                pendingUpdate = pending,
+                credentialKeys = spec,
+                hasCredentials = script != null &&
+                    (spec.allKeys.isEmpty() || spec.allKeys.all { !stored[it].isNullOrBlank() }),
+                slot = slot,
+                timeoutMs = script?.timeoutMs ?: 60_000L,
+            )
+        }
+
+        fun seedScriptDraft(yaml: String, pending: Boolean = false): AgentScriptSummary {
+            val id = ScriptYaml.parse(yaml, builtIn = false).id
+            val s = scriptSummary(id, yaml, enabled = false, pending = pending)
+            scriptDrafts[id] = s
+            return s
+        }
+
+        fun seedScriptEnabled(yaml: String, slot: Int): AgentScriptSummary {
+            val id = ScriptYaml.parse(yaml, builtIn = false).id
+            val s = scriptSummary(id, yaml, enabled = true, slot = slot)
+            scriptsEnabled[id] = s
+            accounts += AgentAccountSummary(slot, id, s.name, s.baseUrl, s.hasCredentials, false, null, null, CustomKind.SCRIPT)
+            return s
+        }
+
+        override fun scriptDrafts(): List<AgentScriptSummary> = scriptDrafts.values.toList()
+        override fun scriptsEnabled(): List<AgentScriptSummary> = scriptsEnabled.values.toList()
+        override fun scriptDraft(id: String): AgentScriptSummary? = scriptDrafts[id]
+        override fun scriptEnabledById(id: String): AgentScriptSummary? = scriptsEnabled[id]
+
+        override fun putScriptDraft(yaml: String): AgentScriptSummary {
+            val id = ScriptYaml.parse(yaml, builtIn = false).id
+            val existing = scriptDrafts[id]
+            val pending = scriptsEnabled.containsKey(id) || (existing?.pendingUpdate ?: false)
+            val s = scriptSummary(id, yaml, enabled = false, pending = pending)
+            scriptDrafts[id] = s
+            return s
+        }
+
+        override fun deleteScriptDraft(id: String): Boolean = scriptDrafts.remove(id) != null
     }
 
     private class FakeTransport(
@@ -175,6 +242,21 @@ class AgentApiTest {
 
     private val public = InetAddress.getByName("93.184.216.34")
 
+    private val scriptYaml = """
+        schema: heybox-script/1
+        id: example-script.daily
+        name: 示例脚本
+        version: 2
+        domains: [example.com]
+        credential:
+          cookies: [session]
+          secrets: [sign_key]
+        timeout_ms: 20000
+        script: |
+          const res = await host.http({ url: 'https://example.com/sign' });
+          return { summary: 'ok ' + res.status };
+    """.trimIndent()
+
     @Before
     fun setup() {
         repo = FakeRepo()
@@ -196,6 +278,9 @@ class AgentApiTest {
         },
         resolve: (String) -> List<InetAddress> = { listOf(public) },
         now: () -> Long = { 1781517600000L },
+        runScript: (Script, Map<String, String>) -> PlatformRunResult = { _, _ ->
+            PlatformRunResult.failure("脚本运行器不可用", FailureKind.OTHER)
+        },
     ) = AgentApi(
         repo = repo,
         appVersion = "2.14.0",
@@ -203,6 +288,7 @@ class AgentApiTest {
         probeHttp = probeHttp,
         resolve = resolve,
         now = now,
+        runScript = runScript,
     )
 
     private fun ok(outcome: AgentOutcome): JSONObject {
@@ -222,8 +308,9 @@ class AgentApiTest {
         assertEquals("2.14.0", result.getString("version"))
         assertEquals("HEYBOX-AGENT/1", result.getString("protocol"))
         val methods = result.getJSONArray("methods")
-        assertEquals(9, methods.length())
+        assertEquals(14, methods.length())
         assertEquals("PING", methods.getString(0))
+        assertTrue(methods.listStrings().containsAll(listOf("LIST_SCRIPTS", "GET_SCRIPT", "PUT_SCRIPT", "DELETE_SCRIPT", "TEST_SCRIPT")))
         val limits = result.getJSONObject("limits")
         assertEquals(60, limits.getInt("requestsPerMinute"))
         assertEquals(600, limits.getInt("requestsPerWindow"))
@@ -446,5 +533,140 @@ class AgentApiTest {
         assertTrue(entries[0].ok)
         assertEquals("GET_RECIPE", entries[1].method)
         assertEquals("example-site.daily", entries[1].target)
+    }
+
+    @Test
+    fun `PUT_SCRIPT 校验并写草稿，GET_SCRIPT 与 LIST_SCRIPTS 不回显凭据值`() {
+        val a = api()
+        val bad = failed(a.handle("PUT_SCRIPT", JSONObject().put("yaml", scriptYaml.replace("heybox-script/1", "nope"))))
+        assertEquals("VALIDATION_FAILED", bad.code)
+        assertEquals("schema", bad.details?.optString("field"))
+
+        val first = ok(a.handle("PUT_SCRIPT", JSONObject().put("yaml", scriptYaml)))
+        assertEquals("example-script.daily", first.getString("id"))
+        assertEquals("draft_created", first.getString("status"))
+        assertEquals(2, first.getInt("version"))
+        assertEquals("example.com", first.getJSONArray("domains").getString(0))
+
+        val second = ok(a.handle("PUT_SCRIPT", JSONObject().put("yaml", scriptYaml)))
+        assertEquals("draft_updated", second.getString("status"))
+
+        repo.credentials["example-script.daily@https://example.com:443"] =
+            mutableMapOf("session" to "secret-script-session")
+        val listed = ok(a.handle("LIST_SCRIPTS", JSONObject()))
+        assertFalse(listed.toString().contains("secret-script-session"))
+        assertEquals(1, listed.getJSONArray("drafts").length())
+        assertEquals(0, listed.getJSONArray("enabled").length())
+        assertEquals("example-script.daily", listed.getJSONArray("drafts").getJSONObject(0).getString("id"))
+
+        val draft = ok(a.handle("GET_SCRIPT", JSONObject().put("id", "example-script.daily")))
+        assertEquals("draft", draft.getString("status"))
+        assertEquals(2, draft.getInt("version"))
+        assertEquals(20000, draft.getInt("timeoutMs"))
+        assertEquals("session", draft.getJSONObject("credentialKeys").getJSONArray("cookies").getString(0))
+        assertFalse(draft.toString().contains("secret-script-session"))
+
+        val nf = failed(a.handle("GET_SCRIPT", JSONObject().put("id", "missing")))
+        assertEquals("NOT_FOUND", nf.code)
+    }
+
+    @Test
+    fun `DELETE_SCRIPT 只能删草稿`() {
+        val a = api()
+        repo.seedScriptDraft(scriptYaml)
+        val deleted = ok(a.handle("DELETE_SCRIPT", JSONObject().put("id", "example-script.daily")))
+        assertTrue(deleted.getBoolean("deleted"))
+        assertTrue(repo.scriptDrafts.isEmpty())
+
+        val enabledYaml = scriptYaml.replace("example-script.daily", "enabled-script")
+        repo.seedScriptEnabled(enabledYaml, slot = 0)
+        val error = failed(a.handle("DELETE_SCRIPT", JSONObject().put("id", "enabled-script")))
+        assertEquals("ENABLED_SCRIPT", error.code)
+        val nf = failed(a.handle("DELETE_SCRIPT", JSONObject().put("id", "missing")))
+        assertEquals("NOT_FOUND", nf.code)
+    }
+
+    @Test
+    fun `SET_CREDENTIAL 支持脚本并按声明键校验`() {
+        val a = api()
+        repo.seedScriptDraft(scriptYaml)
+        val saved = ok(
+            a.handle(
+                "SET_CREDENTIAL",
+                JSONObject().put("id", "example-script.daily").put("cookies", JSONObject().put("session", "secret-session-val")),
+            ),
+        )
+        assertFalse(saved.toString().contains("secret-session-val"))
+        assertEquals(listOf("cookies.session"), saved.getJSONArray("saved").listStrings())
+        assertTrue(repo.credentials["example-script.daily@https://example.com:443"]!!.containsKey("session"))
+
+        val badKey = failed(
+            a.handle(
+                "SET_CREDENTIAL",
+                JSONObject().put("id", "example-script.daily").put("secrets", JSONObject().put("other", "x")),
+            ),
+        )
+        assertEquals("VALIDATION_FAILED", badKey.code)
+        assertEquals("credential.secrets.other", badKey.details?.optString("field"))
+
+        val nf = failed(a.handle("SET_CREDENTIAL", JSONObject().put("id", "missing")))
+        assertEquals("NOT_FOUND", nf.code)
+    }
+
+    @Test
+    fun `TEST_SCRIPT 返回与配方对齐的结果并脱敏`() {
+        repo.seedScriptDraft(scriptYaml)
+        repo.credentials["example-script.daily@https://example.com:443"] =
+            mutableMapOf("session" to "secret-session-val", "sign_key" to "secret-key-val")
+        var calledWith: Map<String, String>? = null
+        val a = api(runScript = { _, creds ->
+            calledWith = creds
+            PlatformRunResult(
+                success = true,
+                summary = "脚本完成 secret-session-val",
+                tasks = mapOf("checkin" to "finish"),
+                rewards = mapOf("points" to 5L),
+                balance = 42L,
+            )
+        })
+        val result = ok(a.handle("TEST_SCRIPT", JSONObject().put("id", "example-script.daily")))
+        assertTrue(result.getBoolean("success"))
+        assertTrue(result.getString("summary").startsWith("脚本完成 "))
+        assertFalse(result.toString().contains("secret-session-val"))
+        assertFalse(result.toString().contains("secret-key-val"))
+        assertEquals("finish", result.getJSONObject("tasks").getString("checkin"))
+        assertEquals(5L, result.getJSONObject("rewards").getLong("points"))
+        assertEquals(42L, result.getLong("balance"))
+        assertTrue(result.isNull("error"))
+        assertEquals(mapOf("session" to "secret-session-val", "sign_key" to "secret-key-val"), calledWith)
+
+        val failing = api(runScript = { _, _ ->
+            PlatformRunResult.failure("脚本执行超时", FailureKind.OTHER)
+        })
+        val failResult = ok(failing.handle("TEST_SCRIPT", JSONObject().put("id", "example-script.daily")))
+        assertFalse(failResult.getBoolean("success"))
+        assertEquals("other", failResult.getJSONObject("error").getString("code"))
+        assertTrue(failResult.getJSONObject("error").getString("message").contains("脚本执行超时"))
+
+        val nf = failed(a.handle("TEST_SCRIPT", JSONObject().put("id", "missing")))
+        assertEquals("NOT_FOUND", nf.code)
+    }
+
+    @Test
+    fun `LIST_CUSTOM_ACCOUNTS 包含脚本并带类型，槽位计数把脚本算进去`() {
+        repo.seedEnabled(t0Yaml, slot = 3)
+        repo.seedScriptEnabled(scriptYaml, slot = 5)
+        val result = ok(api().handle("LIST_CUSTOM_ACCOUNTS", JSONObject()))
+        val accounts = result.getJSONArray("accounts")
+        assertEquals(2, accounts.length())
+        val kinds = (0 until accounts.length()).associate { accounts.getJSONObject(it).getString("kind") to accounts.getJSONObject(it).getInt("slot") }
+        assertEquals(mapOf("recipe" to 3, "script" to 5), kinds)
+
+        val recipes = ok(api().handle("LIST_RECIPES", JSONObject()))
+        assertEquals(2, recipes.getInt("slotsUsed"))
+        val scripts = ok(api().handle("LIST_SCRIPTS", JSONObject()))
+        assertEquals(1, scripts.getJSONArray("enabled").length())
+        assertEquals(2, scripts.getInt("slotsUsed"))
+        assertEquals(5, scripts.getJSONArray("enabled").getJSONObject(0).getInt("slot"))
     }
 }

@@ -9,6 +9,8 @@ import android.content.Intent
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.heybox.checkin.R
+import com.heybox.checkin.core.platform.Platforms
+import com.heybox.checkin.core.script.ScriptRunner
 import com.heybox.checkin.data.AgentApi
 import com.heybox.checkin.data.AgentAuditLog
 import com.heybox.checkin.data.AgentModeState
@@ -60,6 +62,14 @@ class AgentService : Service() {
             val api = AgentApi(
                 repo = AndroidAgentRepository(this),
                 appVersion = com.heybox.checkin.BuildConfig.VERSION_NAME,
+                runScript = { script, credentials ->
+                    ScriptRunner.runDaily(
+                        context = this,
+                        script = script,
+                        credentials = credentials,
+                        transport = Platforms.transport(this),
+                    )
+                },
             )
             AgentAuditLog.clear()
             val srv = AgentServer(

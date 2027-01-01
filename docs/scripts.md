@@ -144,4 +144,4 @@ YAML 文件（含 `script`）整体不超过 256 KB；不允许锚点、别名�
 
 - 历史备份与换机迁移会带上用户脚本的 YAML（含源码）；内置脚本只记 id 与版本号
 - KV 不进历史备份，也不进换机迁移
-- Agent 模式只管理配方，不能读写脚本与脚本凭据
+- Agent 模式也可以写脚本草稿：`LIST_SCRIPTS` / `GET_SCRIPT` / `PUT_SCRIPT` / `DELETE_SCRIPT` / `TEST_SCRIPT`（与配方方法分开，凭据共用 `SET_CREDENTIAL`）。Agent 只能写草稿，启用仍要在 App 的「脚本」Tab 里核对域名与凭据后确认

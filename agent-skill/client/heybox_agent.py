@@ -7,6 +7,7 @@
 
 命令：ping / list-recipes / get-recipe ID / put-recipe FILE / delete-recipe ID /
 test-recipe ID / set-credential ID [--cookie k=v]... [--secret k=v]... /
+list-scripts / get-script ID / put-script FILE / delete-script ID / test-script ID /
 probe URL [--method GET] [--header "K: V"]... [--data TEXT] / accounts
 
 握手：App 先发 HEYBOX-AGENT/1 与 NONCE；客户端回 AUTH = HMAC-SHA256(token, nonce)
@@ -136,7 +137,7 @@ class AgentClient:
             raise AgentError(err.get("code", "INTERNAL"), err.get("message", "请求失败"), err.get("details"))
         return resp.get("result")
 
-    # 9 个方法 -------------------------------------------------------------
+    # 配方方法 -------------------------------------------------------------
 
     def ping(self):
         return self.request("PING")
@@ -174,6 +175,23 @@ class AgentClient:
 
     def list_custom_accounts(self):
         return self.request("LIST_CUSTOM_ACCOUNTS")
+
+    # 脚本方法 -------------------------------------------------------------
+
+    def list_scripts(self):
+        return self.request("LIST_SCRIPTS")
+
+    def get_script(self, script_id):
+        return self.request("GET_SCRIPT", {"id": script_id})
+
+    def put_script(self, yaml_text):
+        return self.request("PUT_SCRIPT", {"yaml": yaml_text})
+
+    def delete_script(self, script_id):
+        return self.request("DELETE_SCRIPT", {"id": script_id})
+
+    def test_script(self, script_id):
+        return self.request("TEST_SCRIPT", {"id": script_id})
 
 
 def parse_kv(items):
@@ -228,6 +246,20 @@ def main(argv=None):
     p_probe.add_argument("--header", action="append", default=[], metavar="NAME: VALUE")
     p_probe.add_argument("--data", default=None)
 
+    sub.add_parser("list-scripts")
+
+    p_get_script = sub.add_parser("get-script")
+    p_get_script.add_argument("id")
+
+    p_put_script = sub.add_parser("put-script")
+    p_put_script.add_argument("file")
+
+    p_del_script = sub.add_parser("delete-script")
+    p_del_script.add_argument("id")
+
+    p_test_script = sub.add_parser("test-script")
+    p_test_script.add_argument("id")
+
     args = parser.parse_args(argv)
     try:
         with AgentClient(args.pairing) as client:
@@ -257,6 +289,17 @@ def main(argv=None):
                     headers=parse_header(args.header) if args.header else None,
                     body=args.data,
                 )
+            elif args.command == "list-scripts":
+                result = client.list_scripts()
+            elif args.command == "get-script":
+                result = client.get_script(args.id)
+            elif args.command == "put-script":
+                with open(args.file, "r", encoding="utf-8") as fh:
+                    result = client.put_script(fh.read())
+            elif args.command == "delete-script":
+                result = client.delete_script(args.id)
+            elif args.command == "test-script":
+                result = client.test_script(args.id)
             else:
                 raise ValueError("未知命令")
             print(json.dumps(result, ensure_ascii=False, indent=2))

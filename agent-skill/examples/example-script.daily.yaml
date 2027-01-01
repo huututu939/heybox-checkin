@@ -1,0 +1,65 @@
+schema: heybox-script/1
+id: example-script.daily
+name: 示例脚本签到
+version: 1
+domains:
+  - example-site.invalid
+credential:
+  cookies:
+    - session
+  secrets:
+    - sign_key
+timeout_ms: 30000
+note: 用 JavaScript 写的签到示例；example-site.invalid 为虚构域名
+script: |
+  const ts = String(host.now);
+  const sign = host.crypto.md5(ts + ':' + host.credentials.sign_key);
+  const headers = {
+    'Content-Type': 'application/json',
+    'X-Timestamp': ts,
+    'X-Sign': sign,
+    'Cookie': 'session=' + host.credentials.session
+  };
+  const statusRes = await host.http({
+    method: 'GET',
+    url: 'https://example-site.invalid/api/user/sign/status',
+    headers: headers
+  });
+  let status = {};
+  try {
+    status = JSON.parse(statusRes.body);
+  } catch (e) {
+    status = {};
+  }
+  if (statusRes.status !== 200 || status.code !== 0) {
+    return { summary: '查询失败：HTTP ' + statusRes.status };
+  }
+  if (status.data && status.data.signed) {
+    return {
+      summary: '今日已签',
+      tasks: { checkin: 'finish' },
+      balance: status.data.balance || 0
+    };
+  }
+  const signRes = await host.http({
+    method: 'POST',
+    url: 'https://example-site.invalid/api/user/sign',
+    headers: headers,
+    body: JSON.stringify({ date: new Date(host.now).toISOString().slice(0, 10) })
+  });
+  let result = {};
+  try {
+    result = JSON.parse(signRes.body);
+  } catch (e) {
+    result = {};
+  }
+  if (signRes.status === 200 && result.code === 0) {
+    const gained = (result.data && result.data.points) || 0;
+    return {
+      summary: '签到成功，积分 +' + gained,
+      tasks: { checkin: 'finish' },
+      rewards: { points: gained },
+      balance: (result.data && result.data.balance) || 0
+    };
+  }
+  return { summary: '签到失败：' + (result.message || ('HTTP ' + signRes.status)) };

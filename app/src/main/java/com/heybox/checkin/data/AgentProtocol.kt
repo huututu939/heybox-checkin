@@ -38,6 +38,7 @@ internal object AgentProtocol {
     val METHODS = listOf(
         "PING", "LIST_RECIPES", "GET_RECIPE", "PUT_RECIPE", "DELETE_RECIPE",
         "SET_CREDENTIAL", "TEST_RECIPE", "PROBE", "LIST_CUSTOM_ACCOUNTS",
+        "LIST_SCRIPTS", "GET_SCRIPT", "PUT_SCRIPT", "DELETE_SCRIPT", "TEST_SCRIPT",
     )
 
     private val random = SecureRandom()

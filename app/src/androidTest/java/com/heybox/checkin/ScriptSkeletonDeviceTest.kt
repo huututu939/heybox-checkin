@@ -2,10 +2,15 @@ package com.heybox.checkin
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.heybox.checkin.core.PreparedRequest
+import com.heybox.checkin.core.Transport
+import com.heybox.checkin.core.TransportResponse
 import com.heybox.checkin.core.platform.Platforms
 import com.heybox.checkin.core.script.ScriptRunner
 import com.heybox.checkin.core.script.ScriptYaml
 import com.heybox.checkin.data.AccountRef
+import com.heybox.checkin.data.AgentApi
+import com.heybox.checkin.data.AgentOutcome
 import com.heybox.checkin.data.AndroidAgentRepository
 import com.heybox.checkin.data.BackupRestore
 import com.heybox.checkin.data.HistoryBackup
@@ -20,6 +25,7 @@ import com.heybox.checkin.data.CustomStore
 import com.heybox.checkin.data.Platform
 import com.heybox.checkin.data.PlatformOptions
 import com.heybox.checkin.data.PlatformStore
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -166,27 +172,95 @@ class ScriptSkeletonDeviceTest {
         }
     }
     @Test
-    fun Agent配方接口看不到脚本且不能改脚本凭据() {
+    fun Agent支持脚本草稿与凭据但配方接口仍隔离() {
         val store = CustomStore(context)
         val slot = AccountRegistry.freeSlot(context, Platform.CUSTOM)
         assertNotNull(slot)
         val agentYaml = scriptYaml.replace("skel-test-script", "skel-agent-script")
         val script = ScriptYaml.parse(agentYaml)
         val ref = AccountRef(Platform.CUSTOM, slot!!)
+        val draftYaml = scriptYaml.replace("skel-test-script", "skel-agent-draft")
         try {
             assertNotNull(store.enableScript(script, agentYaml, slot, builtin = false))
             val repo = AndroidAgentRepository(context)
+            // 配方接口只看得到配方
             assertTrue(repo.enabled().none { it.id == script.id })
-            assertTrue(repo.accounts().none { it.recipeId == script.id })
-            assertTrue(repo.credentials(script.id, script.origin).isEmpty())
+            // 脚本接口看得到已启用脚本；账号列表里带 kind
+            assertEquals(script.id, repo.scriptEnabledById(script.id)?.id)
+            assertTrue(repo.accounts().any { it.recipeId == script.id && it.kind == CustomKind.SCRIPT })
+            // 脚本凭据可通过 Agent 读写
+            repo.setCredentials(script.id, script.origin, mapOf("token" to "agent-token"))
+            assertEquals("agent-token", repo.credentials(script.id, script.origin)["token"])
+
+            // Agent 写的脚本草稿进草稿区并按 kind 区分：配方接口看不到，脚本接口可读可删
+            val saved = repo.putScriptDraft(draftYaml)
+            assertEquals("skel-agent-draft", saved.id)
+            assertEquals(CustomKind.SCRIPT, store.drafts().first { it.recipeId == saved.id }.kind)
+            assertTrue(repo.drafts().none { it.id == saved.id })
+            assertEquals(saved.id, repo.scriptDraft(saved.id)?.id)
+            assertTrue(repo.deleteScriptDraft(saved.id))
+            assertNull(repo.scriptDraft(saved.id))
+
+            // 配方接口仍拒绝脚本 YAML
             try {
-                repo.setCredentials(script.id, script.origin, mapOf("token" to "x"))
-                fail("Agent 配方方法应该拒绝写脚本凭据")
-            } catch (e: IllegalArgumentException) {
-                assertTrue(e.message.orEmpty().contains("脚本凭据"))
+                store.putDraft(draftYaml)
+                fail("配方草稿接口应该拒绝脚本 YAML")
+            } catch (e: com.heybox.checkin.core.recipe.RecipeValidationException) {
+                assertTrue(e.field.isNotEmpty())
             }
         } finally {
             store.remove(ref)
+            store.removeDraft("skel-agent-draft")
+        }
+    }
+
+    @Test
+    fun Agent脚本接口能写草稿设凭据试运行并删掉() {
+        val store = CustomStore(context)
+        val id = "skel-agent-api-${System.currentTimeMillis()}"
+        val yaml = scriptYaml.replace("skel-test-script", id)
+        val transport = object : Transport {
+            override fun execute(request: PreparedRequest): String = executeWithHeaders(request).body
+            override fun executeWithHeaders(request: PreparedRequest): TransportResponse =
+                TransportResponse("""{"ok":true}""", emptyMap(), 200)
+        }
+        val api = AgentApi(
+            repo = AndroidAgentRepository(context),
+            appVersion = "2.14.0",
+            transport = transport,
+            resolve = { listOf(java.net.InetAddress.getByName("93.184.216.34")) },
+            runScript = { script, creds -> ScriptRunner.runDaily(context, script, creds, transport) },
+        )
+        try {
+            val put = api.handle("PUT_SCRIPT", JSONObject().put("yaml", yaml))
+            assertTrue((put as AgentOutcome.Ok).result.getString("id") == id)
+            val creds = api.handle(
+                "SET_CREDENTIAL",
+                JSONObject().put("id", id)
+                    .put("cookies", JSONObject().put("session", "s1"))
+                    .put("secrets", JSONObject().put("token", "abcd")),
+            )
+            assertTrue(creds is AgentOutcome.Ok)
+            val test = api.handle("TEST_SCRIPT", JSONObject().put("id", id))
+            val result = (test as AgentOutcome.Ok).result
+            assertTrue(result.getString("summary"), result.getBoolean("success"))
+            assertEquals("脚本完成 4", result.getString("summary"))
+            assertEquals("finish", result.getJSONObject("tasks").getString("checkin"))
+            assertEquals(99L, result.getLong("balance"))
+            // 试运行不落成账号；删掉草稿后草稿区干净
+            assertNull(store.accounts().firstOrNull { it.recipeId == id })
+            val del = api.handle("DELETE_SCRIPT", JSONObject().put("id", id))
+            assertTrue((del as AgentOutcome.Ok).result.getBoolean("deleted"))
+            assertNull(store.drafts().firstOrNull { it.recipeId == id })
+        } finally {
+            store.removeDraft(id)
+            val script = ScriptYaml.parse(yaml)
+            store.setCredentials(id, script.origin, emptyMap())
+            store.accounts().filter { it.recipeId == id }.forEach { account ->
+                val ref = AccountRef(Platform.CUSTOM, account.slot)
+                store.remove(ref)
+                PlatformStore(context).remove(ref)
+            }
         }
     }
 

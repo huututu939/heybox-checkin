@@ -53,14 +53,14 @@ import java.util.Locale
 import androidx.compose.ui.text.font.FontWeight
 
 private const val INSTALL_PROMPT =
-    "请安装并阅读盒签自定义配方 Skill：https://github.com/huututu939/heybox-checkin/tree/main/agent-skill" +
+    "请安装并阅读盒签自定义配方与脚本 Skill：https://github.com/huututu939/heybox-checkin/tree/main/agent-skill" +
         "（Gitee 镜像：https://gitee.com/hututu00/heybox-checkin/tree/master/agent-skill）。" +
         "装好后按 SKILL.md 的说明操作，并用配对串连接盒签。"
 
 /**
  * Agent 模式：开关、配对串、配额、审计日志与「电脑怎么连」引导。
  *
- * 只连 CUSTOM 槽位；Agent 只能写草稿，启用必须用户在配方页点。
+ * 只连 CUSTOM 槽位；Agent 只能写草稿，启用必须用户在配方页或脚本页点。
  * 手机不显示二维码——电脑端不需要扫码，复制配对串给它即可。
  */
 @Composable
@@ -248,10 +248,10 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                     AgentGlyph(iconSize = 34)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("让电脑上的 Agent 写配方", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink, fontSize = 14.sp)
+                        Text("让电脑上的 Agent 写配方与脚本", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink, fontSize = 14.sp)
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            "通过局域网给盒签提交配方草稿、跑协议探针、查状态。",
+                            "通过局域网给盒签提交配方或脚本草稿、跑协议探针、查状态。",
                             style = AppType.rowSub,
                             color = Ink.ink2,
                         )
@@ -259,7 +259,7 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 AgentRuleRow("只能写草稿", "启用 / 停用必须你在 App 里点")
-                AgentRuleRow("读不到凭据", "只回配方结构与凭据键名")
+                AgentRuleRow("读不到凭据", "只回配方 / 脚本结构与凭据键名")
             }
             Spacer(Modifier.height(10.dp))
             AgentNotice(
@@ -336,7 +336,7 @@ internal fun AgentModeScreen(onBack: () -> Unit) {
                 Text("3 · 电脑连上后", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink, fontSize = 13.5.sp)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "Agent 写的配方会出现在草稿，启用仍由你在 App 里确认。",
+                    "Agent 写的配方与脚本会出现在各自草稿，启用仍由你在 App 里确认。",
                     style = AppType.rowSub,
                     color = Ink.ink2,
                     lineHeight = 18.sp,

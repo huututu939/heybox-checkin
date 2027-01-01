@@ -11,6 +11,7 @@ import com.heybox.checkin.core.script.BuiltinScripts
 import com.heybox.checkin.core.script.MAX_SCRIPT_YAML_BYTES
 import com.heybox.checkin.core.script.Script
 import com.heybox.checkin.core.script.ScriptKv
+import com.heybox.checkin.core.script.ScriptValidationException
 import com.heybox.checkin.core.script.ScriptYaml
 import org.json.JSONArray
 import org.json.JSONObject
@@ -37,14 +38,15 @@ internal data class CustomAccount(
     val builtin: Boolean = false,
 )
 
-/** 一份配方草稿：粘贴/导入或 Agent 写入，尚未启用或待用户确认更新。 */
+/** 一份配方或脚本草稿：粘贴/导入或 Agent 写入，尚未启用或待用户确认更新。 */
 internal data class CustomDraft(
     val recipeId: String,
+    val kind: CustomKind = CustomKind.RECIPE,
     val name: String,
     val baseUrl: String,
     val yaml: String,
     val updatedAt: Long,
-    /** 同 id 的配方已经启用：这是「待确认更新」草稿，不是新配方。 */
+    /** 同 id 的配方或脚本已经启用：这是「待确认更新」草稿，不是新条目。 */
     val pendingForEnabled: Boolean = false,
 )
 
@@ -136,6 +138,7 @@ internal class CustomStore(context: Context) {
         if (slot !in 0 until MAX_CUSTOM_SLOTS) return null
         if (recipe.id.startsWith(BUILTIN_SCRIPT_ID_PREFIX)) return null
         if (accounts().any { it.kind == CustomKind.SCRIPT && it.recipeId == recipe.id }) return null
+        if (drafts().any { it.kind == CustomKind.SCRIPT && it.recipeId == recipe.id }) return null
         val list = accounts().toMutableList()
         val existing = list.firstOrNull { it.slot == slot }
         val alias = if (existing != null && existing.recipeId == recipe.id) existing.alias else ""
@@ -184,7 +187,7 @@ internal class CustomStore(context: Context) {
         if (!builtin) {
             val parsed = runCatching { ScriptYaml.parse(yaml, builtIn = false) }.getOrNull() ?: return null
             if (parsed.id != script.id) return null
-            if (drafts().any { it.recipeId == script.id }) return null
+            if (drafts().any { it.kind == CustomKind.RECIPE && it.recipeId == script.id }) return null
         }
         val list = accounts().toMutableList()
         if (list.any { it.kind == CustomKind.RECIPE && it.recipeId == script.id }) return null
@@ -277,8 +280,14 @@ internal class CustomStore(context: Context) {
                 val id = item.optString("id").trim().takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                 val yaml = item.optString("yaml")
                 if (yaml.isBlank()) return@mapNotNull null
+                val kind = when (item.optString("kind")) {
+                    "script" -> CustomKind.SCRIPT
+                    "recipe" -> CustomKind.RECIPE
+                    else -> draftKindOf(yaml)
+                }
                 CustomDraft(
                     recipeId = id,
+                    kind = kind,
                     name = item.optString("name").trim().take(40),
                     baseUrl = item.optString("baseUrl").trim().take(240),
                     yaml = yaml,
@@ -289,9 +298,17 @@ internal class CustomStore(context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    /** 旧版本草稿没有 kind 字段：按 YAML 是否满足脚本 schema 判断。 */
+    private fun draftKindOf(yaml: String): CustomKind =
+        if (runCatching { ScriptYaml.parse(yaml, builtIn = false) }.isSuccess) {
+            CustomKind.SCRIPT
+        } else {
+            CustomKind.RECIPE
+        }
+
     fun draft(recipeId: String): CustomDraft? = drafts().firstOrNull { it.recipeId == recipeId }
 
-    /** 保存一份草稿；超过上限淘汰最旧的。YAML 不合法时抛 [RecipeValidationException]。 */
+    /** 保存一份配方草稿；超过上限淘汰最旧的。YAML 不合法时抛 [RecipeValidationException]。 */
     fun putDraft(yaml: String, now: Long = System.currentTimeMillis()): CustomDraft {
         val recipe = RecipeYaml.parse(yaml)
         if (recipe.id.startsWith(BUILTIN_SCRIPT_ID_PREFIX)) {
@@ -300,23 +317,59 @@ internal class CustomStore(context: Context) {
         if (accounts().any { it.kind == CustomKind.SCRIPT && it.recipeId == recipe.id }) {
             throw RecipeValidationException("id", "脚本已使用这个 id")
         }
+        if (drafts().any { it.kind == CustomKind.SCRIPT && it.recipeId == recipe.id }) {
+            throw RecipeValidationException("id", "脚本草稿已使用这个 id")
+        }
         val list = drafts().toMutableList()
         list.removeAll { it.recipeId == recipe.id }
         val draft = CustomDraft(
             recipeId = recipe.id,
+            kind = CustomKind.RECIPE,
             name = recipe.name,
             baseUrl = recipe.baseUrl,
             yaml = yaml,
             updatedAt = now,
             pendingForEnabled = accounts().any { it.recipeId == recipe.id },
         )
-        list += draft
+        persistDrafts(list + draft)
+        return draft
+    }
+
+    /** 保存一份脚本草稿（Agent 写入）；超过上限淘汰最旧的。YAML 不合法时抛 [ScriptValidationException]。 */
+    fun putScriptDraft(yaml: String, now: Long = System.currentTimeMillis()): CustomDraft {
+        if (yaml.toByteArray(Charsets.UTF_8).size > MAX_SCRIPT_YAML_BYTES) {
+            throw ScriptValidationException("", "脚本 YAML 超过 ${MAX_SCRIPT_YAML_BYTES / 1024} KB")
+        }
+        val script = ScriptYaml.parse(yaml, builtIn = false)
+        if (accounts().any { it.kind == CustomKind.RECIPE && it.recipeId == script.id }) {
+            throw ScriptValidationException("id", "配方已使用这个 id")
+        }
+        if (drafts().any { it.kind == CustomKind.RECIPE && it.recipeId == script.id }) {
+            throw ScriptValidationException("id", "配方草稿已使用这个 id")
+        }
+        val list = drafts().toMutableList()
+        list.removeAll { it.recipeId == script.id }
+        val draft = CustomDraft(
+            recipeId = script.id,
+            kind = CustomKind.SCRIPT,
+            name = script.name,
+            baseUrl = script.baseUrl,
+            yaml = yaml,
+            updatedAt = now,
+            pendingForEnabled = accounts().any { it.kind == CustomKind.SCRIPT && it.recipeId == script.id },
+        )
+        persistDrafts(list + draft)
+        return draft
+    }
+
+    private fun persistDrafts(list: List<CustomDraft>) {
         val capped = list.sortedByDescending { it.updatedAt }.take(MAX_DRAFTS)
         val array = JSONArray()
         capped.forEach { item ->
             array.put(
                 JSONObject().apply {
                     put("id", item.recipeId)
+                    put("kind", if (item.kind == CustomKind.SCRIPT) "script" else "recipe")
                     put("name", item.name)
                     put("baseUrl", item.baseUrl)
                     put("yaml", item.yaml)
@@ -325,25 +378,13 @@ internal class CustomStore(context: Context) {
             )
         }
         prefs.edit().putString(KEY_DRAFTS, array.toString()).apply()
-        return draft
     }
 
     fun removeDraft(recipeId: String) {
-        val list = drafts().filterNot { it.recipeId == recipeId }
-        if (list.size == drafts().size) return
-        val array = JSONArray()
-        list.forEach { item ->
-            array.put(
-                JSONObject().apply {
-                    put("id", item.recipeId)
-                    put("name", item.name)
-                    put("baseUrl", item.baseUrl)
-                    put("yaml", item.yaml)
-                    put("updatedAt", item.updatedAt)
-                },
-            )
-        }
-        prefs.edit().putString(KEY_DRAFTS, array.toString()).apply()
+        val all = drafts()
+        val list = all.filterNot { it.recipeId == recipeId }
+        if (list.size == all.size) return
+        persistDrafts(list)
     }
 
     /* ------------------------------------------------------------ 凭据 */

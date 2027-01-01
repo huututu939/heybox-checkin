@@ -66,6 +66,7 @@ import com.heybox.checkin.core.recipe.RecipeValidationException
 import com.heybox.checkin.core.recipe.RecipeYaml
 import com.heybox.checkin.core.recipe.initiallyRequiredCredentialKeys
 import com.heybox.checkin.core.script.Script
+import com.heybox.checkin.core.script.ScriptYaml
 import com.heybox.checkin.data.CustomKind
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AgentModeState
@@ -105,6 +106,8 @@ private sealed interface CustomRoute {
         val script: Script,
         val yaml: String,
         val builtin: Boolean,
+        /** 来自脚本 Tab 的待确认草稿（Agent 写入）：返回时回列表而不是导入页。 */
+        val fromDraft: Boolean = false,
     ) : CustomRoute
     data class ScriptDetail(val slot: Int) : CustomRoute
     data class ScriptLogs(val slot: Int) : CustomRoute
@@ -179,7 +182,7 @@ internal fun CustomRecipeScreen(
             }
             is CustomRoute.ScriptReview -> {
                 listTab = CustomListTab.SCRIPT
-                if (current.builtin) CustomRoute.List else CustomRoute.ScriptImport(current.yaml)
+                if (current.builtin || current.fromDraft) CustomRoute.List else CustomRoute.ScriptImport(current.yaml)
             }
             is CustomRoute.ScriptDetail -> {
                 closeScriptDetail()
@@ -216,6 +219,12 @@ internal fun CustomRecipeScreen(
             onScriptImport = { yaml -> route = CustomRoute.ScriptImport(yaml = yaml.orEmpty()) },
             onOpenScriptAccount = { route = CustomRoute.ScriptDetail(it.slot) },
             onOpenBuiltinScript = { script -> route = CustomRoute.ScriptReview(script, "", builtin = true) },
+            onOpenScriptDraft = { draft ->
+                val script = runCatching { ScriptYaml.parse(draft.yaml, builtIn = false) }.getOrNull()
+                if (script != null) {
+                    route = CustomRoute.ScriptReview(script, draft.yaml, builtin = false, fromDraft = true)
+                }
+            },
         )
         is CustomRoute.Import -> RecipeImportPage(
             context = context,
@@ -313,6 +322,7 @@ private fun CustomRecipeListPage(
     onScriptImport: (String?) -> Unit,
     onOpenScriptAccount: (CustomAccount) -> Unit,
     onOpenBuiltinScript: (Script) -> Unit,
+    onOpenScriptDraft: (CustomDraft) -> Unit,
 ) {
     val accounts = remember(tick) {
         store.accounts().filter { it.kind == CustomKind.RECIPE }
@@ -320,7 +330,9 @@ private fun CustomRecipeListPage(
     val accountReady = remember(tick) {
         accounts.associate { it.slot to store.hasCredentials(AccountRef(Platform.CUSTOM, it.slot)) }
     }
-    val drafts = remember(tick) { store.drafts() }
+    val drafts = remember(tick) {
+        store.drafts().filter { it.kind == CustomKind.RECIPE }
+    }
 
     Column(
         modifier = Modifier
@@ -350,6 +362,7 @@ private fun CustomRecipeListPage(
                 onImport = onScriptImport,
                 onOpenAccount = onOpenScriptAccount,
                 onOpenBuiltin = onOpenBuiltinScript,
+                onOpenDraft = onOpenScriptDraft,
             )
             Spacer(Modifier.height(30.dp))
             return@Column

@@ -53,6 +53,7 @@ import com.heybox.checkin.core.script.ScriptYaml
 import com.heybox.checkin.data.AccountRef
 import com.heybox.checkin.data.AccountRegistry
 import com.heybox.checkin.data.CustomAccount
+import com.heybox.checkin.data.CustomDraft
 import com.heybox.checkin.data.CustomKind
 import com.heybox.checkin.data.CustomStore
 import com.heybox.checkin.data.MAX_CUSTOM_SLOTS
@@ -78,16 +79,20 @@ internal fun ScriptListContent(
     onImport: (String?) -> Unit,
     onOpenAccount: (CustomAccount) -> Unit,
     onOpenBuiltin: (Script) -> Unit,
+    onOpenDraft: (CustomDraft) -> Unit,
 ) {
     val accounts = remember(tick) {
         store.accounts().filter { it.kind == CustomKind.SCRIPT }
+    }
+    val drafts = remember(tick) {
+        store.drafts().filter { it.kind == CustomKind.SCRIPT }
     }
     val builtins = remember(tick) { BuiltinScripts.loadAll(context) }
     val ready = remember(tick) {
         accounts.associate { it.slot to store.hasCredentials(AccountRef(Platform.CUSTOM, it.slot)) }
     }
 
-    if (accounts.isEmpty() && builtins.isEmpty()) {
+    if (accounts.isEmpty() && drafts.isEmpty() && builtins.isEmpty()) {
         PanelBlock {
             Text(
                 "还没有自定义脚本",
@@ -96,6 +101,14 @@ internal fun ScriptListContent(
             )
         }
         Spacer(Modifier.height(14.dp))
+    }
+
+    if (drafts.isNotEmpty()) {
+        GroupLabel("待确认草稿 · ${drafts.size}")
+        drafts.forEach { draft ->
+            ScriptDraftRow(draft = draft, onClick = { onOpenDraft(draft) })
+            Spacer(Modifier.height(10.dp))
+        }
     }
 
     if (accounts.isNotEmpty()) {
@@ -181,6 +194,51 @@ private fun ScriptAccountRow(
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
+        Spacer(Modifier.width(6.dp))
+        Text("›", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink2, fontSize = 18.sp)
+    }
+}
+
+@Composable
+private fun ScriptDraftRow(draft: CustomDraft, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pressScale(source, pressedScale = 0.98f)
+            .glass(AppRadius.Panel, raised = true)
+            .clickable(interactionSource = source, onClick = onClick, role = Role.Button)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ScriptGlyph(iconSize = 32)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                draft.name.ifBlank { draft.recipeId },
+                style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                color = Ink.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                if (draft.pendingForEnabled) "更新待确认 · 点开核对" else "草稿 · 点开核对后启用",
+                style = AppType.rowSub,
+                color = Ink.ink2,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "待确认",
+            style = AppType.caption,
+            color = Ink.accentText,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
         Spacer(Modifier.width(6.dp))
         Text("›", style = AppType.rowTitle.copy(fontWeight = FontWeight.SemiBold), color = Ink.ink2, fontSize = 18.sp)
     }
